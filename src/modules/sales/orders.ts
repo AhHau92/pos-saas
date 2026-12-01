@@ -5,6 +5,18 @@
 
 export type OrderStatusValue = "OPEN" | "COMPLETED" | "CANCELLED";
 
+/** Reservation = items in stock set aside now; pre-order = items not in stock yet. Separate pages and numbers. */
+export type OrderKindValue = "RESERVE" | "PREORDER";
+
+export const ORDER_KIND_LABELS: Record<OrderKindValue, string> = { RESERVE: "Reservation", PREORDER: "Pre-order" };
+export const ORDER_KIND_PLURAL: Record<OrderKindValue, string> = { RESERVE: "Reservations", PREORDER: "Pre-orders" };
+export const ORDER_KIND_PATHS: Record<OrderKindValue, string> = { RESERVE: "/reservations", PREORDER: "/pre-orders" };
+
+/** Page of an order, e.g. /reservations/abc or /pre-orders/abc */
+export function orderHref(kind: OrderKindValue, id: string): string {
+  return `${ORDER_KIND_PATHS[kind]}/${id}`;
+}
+
 export const ORDER_STATUS_LABELS: Record<OrderStatusValue, string> = {
   OPEN: "Open",
   COMPLETED: "Collected",

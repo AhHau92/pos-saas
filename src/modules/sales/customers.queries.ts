@@ -86,7 +86,17 @@ export type CustomerDetail = {
   /** Phones / devices bought (for warranty checks) */
   devices: { saleId: string; saleNumber: string; soldAt: string; description: string; imei: string; refunded: boolean }[];
   tradeIns: { id: string; number: string; createdAt: string; totalCents: number; devices: number; settlement: "PAYOUT" | "SALE_CREDIT" }[];
-  orders: { id: string; number: string; createdAt: string; status: "OPEN" | "COMPLETED" | "CANCELLED"; description: string; priceCents: number; depositCents: number }[];
+  /** Reservations and pre-orders */
+  orders: {
+    id: string;
+    number: string;
+    kind: "RESERVE" | "PREORDER";
+    createdAt: string;
+    status: "OPEN" | "COMPLETED" | "CANCELLED";
+    description: string;
+    priceCents: number;
+    depositCents: number;
+  }[];
   repairs: { id: string; number: string; createdAt: string; status: RepairStatusValue; device: string; problem: string; chargeCents: number }[];
 };
 
@@ -149,6 +159,7 @@ export async function getCustomerDetail(db: TenantTx, id: string): Promise<Custo
     orders: c.orders.map((o) => ({
       id: o.id,
       number: o.number,
+      kind: o.kind,
       createdAt: o.createdAt.toISOString(),
       status: o.status,
       description: o.description,

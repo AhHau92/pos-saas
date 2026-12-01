@@ -2,13 +2,18 @@ import type { ReactNode } from "react";
 import { AppShell, type NavItem } from "@/components/shell/app-shell";
 import { requireTenantContext } from "@/lib/auth/context";
 import { can, type Role } from "@/lib/auth/permissions";
+import { getOpenOrderCounts } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
 
 function buildNav(role: Role): NavItem[] {
   const nav: NavItem[] = [{ href: "/dashboard", label: "Dashboard", icon: "dashboard" }];
   if (can(role, "pos.sell")) nav.push({ href: "/pos", label: "POS", icon: "pos" });
   if (can(role, "sales.view")) nav.push({ href: "/sales", label: "Sales", icon: "receipt" });
-  if (can(role, "orders.create")) nav.push({ href: "/orders", label: "Orders & deposits", icon: "bookmark" });
+  if (can(role, "orders.create")) {
+    // two separate lists; the badge = how many are still open at this outlet
+    nav.push({ href: "/reservations", label: "Reservations", icon: "bookmark", countKey: "reservations" });
+    nav.push({ href: "/pre-orders", label: "Pre-orders", icon: "clock", countKey: "preorders" });
+  }
   if (can(role, "repairs.manage")) nav.push({ href: "/repairs", label: "Repairs", icon: "wrench" });
   if (can(role, "cash.view")) nav.push({ href: "/cash", label: "Cash drawer", icon: "cash" });
   if (can(role, "tradeins.view")) nav.push({ href: "/trade-ins", label: "Trade-ins", icon: "phone" });
@@ -56,7 +61,10 @@ function buildNav(role: Role): NavItem[] {
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const ctx = await requireTenantContext();
-  const profile = await getBusinessProfile(ctx.db);
+  const [profile, counts] = await Promise.all([
+    getBusinessProfile(ctx.db),
+    can(ctx.role, "orders.create") ? getOpenOrderCounts(ctx.db, ctx.outletId) : Promise.resolve({}),
+  ]);
   return (
     <AppShell
       appName={process.env.NEXT_PUBLIC_APP_NAME || "Phone POS"}
@@ -65,6 +73,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       outlet={ctx.outlet}
       outlets={ctx.outlets}
       nav={buildNav(ctx.role)}
+      counts={counts}
     >
       {children}
     </AppShell>

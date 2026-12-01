@@ -39,7 +39,7 @@ import {
   tradeInTotal,
 } from "../src/modules/sales/tradein";
 import { effectiveTax } from "../src/modules/outlets/tax";
-import { depositTax, netDeposit, orderItemReady, orderSummary, orderTotal, overdueDays } from "../src/modules/sales/orders";
+import { depositTax, netDeposit, orderHref, orderItemReady, orderSummary, orderTotal, overdueDays } from "../src/modules/sales/orders";
 import {
   canMoveRepair,
   daysSince,
@@ -645,4 +645,9 @@ test("orders with several items: total, list summary, ready", () => {
   assert.equal(orderItemReady({ serialized: true, stockUnitId: null, quantity: 1, reservedQuantity: 0 }), false);
   assert.equal(orderItemReady({ serialized: false, stockUnitId: null, quantity: 2, reservedQuantity: 2 }), true);
   assert.equal(orderItemReady({ serialized: false, stockUnitId: null, quantity: 2, reservedQuantity: 0 }), false);
+});
+
+test("reservations and pre-orders live on separate pages", () => {
+  assert.equal(orderHref("RESERVE", "abc"), "/reservations/abc");
+  assert.equal(orderHref("PREORDER", "abc"), "/pre-orders/abc");
 });

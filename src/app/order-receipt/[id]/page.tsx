@@ -38,13 +38,15 @@ export default async function OrderReceiptPage({ params, searchParams }: { param
           <div className="mt-1">{o.outletName}</div>
           {o.outletAddress ? <div className="whitespace-pre-line">{o.outletAddress}</div> : null}
           {o.outletPhone ? <div>Tel: {o.outletPhone}</div> : null}
-          <div className="mt-2 text-xs font-bold">DEPOSIT RECEIPT</div>
-          {o.status === "CANCELLED" ? <div className="font-bold">*** ORDER CANCELLED ***</div> : null}
+          <div className="mt-2 text-xs font-bold">DEPOSIT RECEIPT · {o.kind === "PREORDER" ? "PRE-ORDER" : "RESERVATION"}</div>
+          {o.status === "CANCELLED" ? <div className="font-bold">*** CANCELLED ***</div> : null}
           {o.status === "COMPLETED" ? <div className="font-bold">*** COLLECTED {o.sale?.number ?? ""} ***</div> : null}
         </div>
 
         <div className="my-2 border-t border-dashed border-black" />
-        <div>Order: {o.number}</div>
+        <div>
+          {o.kind === "PREORDER" ? "Pre-order" : "Reservation"}: {o.number}
+        </div>
         <div>Date: {formatDateTime(o.createdAt)}</div>
         <div>Customer: {o.customer.name}</div>
         {o.customer.phone ? <div>Tel: {maskPhone(o.customer.phone)}</div> : null}
@@ -94,7 +96,9 @@ export default async function OrderReceiptPage({ params, searchParams }: { param
             <span>{money(balance)}</span>
           </div>
         ) : null}
-        {o.status === "OPEN" && o.holdUntil ? <div className="mt-1">Kept for you until {formatDate(o.holdUntil)}.</div> : null}
+        {o.status === "OPEN" && o.holdUntil ? (
+          <div className="mt-1">{o.kind === "PREORDER" ? `Expected by ${formatDate(o.holdUntil)}.` : `Kept for you until ${formatDate(o.holdUntil)}.`}</div>
+        ) : null}
 
         <div className="my-2 border-t border-dashed border-black" />
         <div className="text-[10px]">

@@ -582,7 +582,8 @@ export function PosTerminal({
         {order ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
             <span>
-              Collecting order <strong>{order.number}</strong> for {order.customer.name} — deposit {money(order.depositCents)} is taken off the total.
+              Collecting {order.kind === "PREORDER" ? "pre-order" : "reservation"} <strong>{order.number}</strong> for {order.customer.name} — deposit{" "}
+              {money(order.depositCents)} is taken off the total.
             </span>
             <button type="button" className="text-xs text-indigo-700 underline" onClick={dropOrder}>
               Not now

@@ -8,7 +8,7 @@ import { requireTenantContext } from "@/lib/auth/context";
 import { can } from "@/lib/auth/permissions";
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/time";
-import { getCustomerDetail } from "@/modules/sales";
+import { getCustomerDetail, ORDER_KIND_LABELS, orderHref } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
 
 export const metadata: Metadata = { title: "Customer" };
@@ -124,12 +124,13 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
 
       {c.orders.length > 0 ? (
         <Card>
-          <CardHeader title="Orders & deposits" />
+          <CardHeader title="Reservations & pre-orders" />
           <ul className="divide-y divide-slate-100 text-sm">
             {c.orders.map((o) => (
               <li key={o.id} className="flex justify-between gap-3 px-5 py-2.5">
                 <span>
-                  <Link href={`/orders/${o.id}`} className="text-indigo-600 hover:underline">
+                  <span className="text-slate-500">{ORDER_KIND_LABELS[o.kind]}</span>{" "}
+                  <Link href={orderHref(o.kind, o.id)} className="text-indigo-600 hover:underline">
                     {o.number}
                   </Link>{" "}
                   · {formatDate(o.createdAt)} · {o.description}{" "}

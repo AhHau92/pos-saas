@@ -1,8 +1,9 @@
 /**
- * Customer orders: a deposit for one or more items. Each item is
- *  - a phone / IMEI-or-serial product: reserved now (RESERVED — only this order can sell it) or ordered
- *    (the IMEI is assigned when it arrives);
- *  - a quantity product (case, charger …): set aside from the outlet's stock now (HOLD) or ordered.
+ * Customer orders with a deposit — two separate kinds (own pages and numbers):
+ *  - RESERVE (reservation, RSV-…): items in stock, set aside now — a phone by its IMEI (RESERVED, only this order can
+ *    sell it), a quantity product (case, charger …) taken off sale (HOLD);
+ *  - PREORDER (pre-order, PRE-…): models not in stock yet — when one arrives its phone is assigned (IMEI) or its
+ *    quantity set aside, on the pre-order.
  * All items are collected together at the POS, where the deposit is a payment on the sale. While the order is open,
  * items can be added / removed / re-priced and the keep-until date changed — the deposits stay (OrderChange log).
  * Cancelling (manager) refunds the deposit or keeps it — the manager decides.
@@ -23,7 +24,7 @@ import { variantLabel } from "@/modules/products";
 import { getBusinessProfile } from "@/modules/settings";
 import { cashSessionFor } from "./cash.service";
 import { resolveSaleCustomer, saleCustomerSchema } from "./customers.service";
-import { depositTax, netDeposit, orderSummary, orderTotal } from "./orders";
+import { depositTax, netDeposit, ORDER_KIND_LABELS, orderSummary, orderTotal, type OrderKindValue } from "./orders";
 import { loadTenderMethod } from "./payment-methods.service";
 
 const paymentSchema = z.object({
@@ -32,15 +33,17 @@ const paymentSchema = z.object({
   reference: optionalText(80),
 });
 
-/** A phone in stock: reserve this IMEI / serial now. */
+/** Reservation: a phone in stock — reserve this IMEI / serial now. */
 const unitItemSchema = z.object({ kind: z.literal("unit"), identifier: z.string().trim().min(1).max(40), unitPriceCents: centsSchema });
-/** A product: quantity products are set aside from stock now (`reserve`) or ordered; phones are ordered (IMEI later). */
+/**
+ * A product. Reservation: a quantity product, set aside from stock now. Pre-order: any model (phones get their IMEI
+ * when they arrive, one line per phone; quantity products are set aside when they arrive).
+ */
 const variantItemSchema = z.object({
   kind: z.literal("variant"),
   variantId: idSchema,
   quantity: z.number().int().min(1).max(99),
   unitPriceCents: centsSchema,
-  reserve: z.boolean().optional(),
 });
 /** Change order: an item already on the order (new price / quantity) */
 const existingItemSchema = z.object({
@@ -54,6 +57,7 @@ const newItemSchema = z.discriminatedUnion("kind", [unitItemSchema, variantItemS
 type NewItem = z.infer<typeof newItemSchema>;
 
 const createSchema = z.object({
+  kind: z.enum(["RESERVE", "PREORDER"]),
   customer: saleCustomerSchema,
   items: z.array(newItemSchema).min(1, "Add at least one item").max(30, "At most 30 items per order"),
   holdUntil: optionalText(10),
@@ -83,9 +87,11 @@ async function lockOrder(tx: TenantTx, id: string) {
 type LockedOrder = Awaited<ReturnType<typeof lockOrder>>;
 type OrderItemRow = LockedOrder["items"][number];
 
-function assertOpenHere(ctx: ServiceContext, order: { number: string; status: string; outletId: string }, action: string) {
-  if (order.status !== "OPEN") throw new ConflictError(`${order.number} is ${order.status.toLowerCase()}`);
-  if (order.outletId !== ctx.outletId) throw new ValidationError(`Switch to the order's outlet to ${action}`);
+const kindName = (kind: OrderKindValue) => ORDER_KIND_LABELS[kind].toLowerCase();
+
+function assertOpenHere(ctx: ServiceContext, order: { number: string; kind: OrderKindValue; status: string; outletId: string }, action: string) {
+  if (order.status !== "OPEN") throw new ConflictError(`${order.number} is ${order.status === "COMPLETED" ? "collected" : "cancelled"}`);
+  if (order.outletId !== ctx.outletId) throw new ValidationError(`Switch to the ${kindName(order.kind)}'s outlet to ${action}`);
 }
 
 function readHoldUntil(value: string | null | undefined): Date | null {
@@ -157,11 +163,17 @@ function rowText(item: OrderItemRow): string {
   });
 }
 
-/** Checks new items: phones must be in stock at the order's outlet; products active and not services. */
-async function resolveItems(tx: TenantTx, outletId: string, inputs: NewItem[], taken: Set<string>): Promise<ResolvedItem[]> {
+/**
+ * Checks new items. Reservation: phones by IMEI, in stock at the order's outlet; quantity products set aside now.
+ * Pre-order: models only (nothing is taken from stock now). Products must be active and not services.
+ */
+async function resolveItems(tx: TenantTx, outletId: string, kind: OrderKindValue, inputs: NewItem[], taken: Set<string>): Promise<ResolvedItem[]> {
   const out: ResolvedItem[] = [];
   for (const input of inputs) {
     if (input.kind === "unit") {
+      if (kind === "PREORDER") {
+        throw new ValidationError("A pre-order is for items not in stock yet — to keep a phone that is here, make a reservation");
+      }
       const unit = await findUnitByIdentifier(tx, input.identifier);
       if (!unit) throw new NotFoundError(`${input.identifier} was not found`);
       const name = unit.imei ?? unit.serialNumber ?? input.identifier;
@@ -189,6 +201,7 @@ async function resolveItems(tx: TenantTx, outletId: string, inputs: NewItem[], t
     if (variant.product.type === "SERVICE" || variant.product.isSystem) throw new ValidationError(`${variant.product.name}: services cannot be ordered with a deposit`);
     const description = variantLabel(variant.product.name, variant);
     if (variant.product.type === "SERIALIZED") {
+      if (kind === "RESERVE") throw new ValidationError(`${description}: scan or choose the phone (IMEI) to reserve — or make a pre-order`);
       // one line per phone — each gets its IMEI when it arrives
       for (let i = 0; i < input.quantity; i++) {
         out.push({ variantId: variant.id, stockUnitId: null, identifier: null, serialized: true, quantity: 1, reserve: 0, description, unitPriceCents: input.unitPriceCents });
@@ -200,7 +213,8 @@ async function resolveItems(tx: TenantTx, outletId: string, inputs: NewItem[], t
         identifier: null,
         serialized: false,
         quantity: input.quantity,
-        reserve: input.reserve ? input.quantity : 0,
+        // a reservation takes the quantity off sale now; a pre-order when it arrives
+        reserve: kind === "RESERVE" ? input.quantity : 0,
         description,
         unitPriceCents: input.unitPriceCents,
       });
@@ -286,11 +300,12 @@ export async function createOrder(ctx: ServiceContext, input: unknown): Promise<
       const customer = await tx.customer.findUniqueOrThrow({ where: { id: customerId } });
       if (!customer.phone) throw new ValidationError("Enter the customer's phone number — needed to contact them when the order is ready");
 
-      const items = await resolveItems(tx, outlet.id, data.items, new Set());
-      const number = await nextDocumentNumber(tx, "ORD");
+      const items = await resolveItems(tx, outlet.id, data.kind, data.items, new Set());
+      const number = await nextDocumentNumber(tx, data.kind === "PREORDER" ? "PRE" : "RSV");
       const order = await tx.customerOrder.create({
         data: {
           number,
+          kind: data.kind,
           outletId: outlet.id,
           customerId,
           description: orderSummary(items),
@@ -332,6 +347,7 @@ export async function assignOrderItem(ctx: ServiceContext, orderId: string, inpu
   return ctx.db.$transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
     assertOpenHere(ctx, order, "do this");
+    if (order.kind !== "PREORDER") throw new ValidationError("Only pre-order items arrive later");
     const item = order.items.find((i) => i.id === data.itemId);
     if (!item) throw new NotFoundError("Item not found on this order");
     let summary: string;
@@ -460,7 +476,7 @@ export async function changeOrder(ctx: ServiceContext, orderId: string, input: u
 
       // 3. new items
       const taken = new Set(order.items.filter((i) => keep.has(i.id) && i.stockUnitId).map((i) => i.stockUnitId!));
-      const added = await resolveItems(tx, order.outletId, newInputs, taken);
+      const added = await resolveItems(tx, order.outletId, order.kind, newInputs, taken);
       const nextSort = order.items.reduce((m, i) => Math.max(m, i.sortOrder), -1) + 1;
       await addItems(tx, ctx, order, order.customer.name, added, nextSort);
       for (const item of added) changes.push(`Added: ${itemText({ ...item, reserved: item.reserve })}`);
@@ -538,24 +554,24 @@ export async function prepareOrderCollection(
   lines: { variantId: string; stockUnitId?: string | null; quantity: number }[],
 ): Promise<{ id: string; number: string; depositCents: number; customerId: string }> {
   const order = await lockOrder(tx, orderId);
-  if (order.status !== "OPEN") throw new ConflictError(`Order ${order.number} is ${order.status.toLowerCase()}`);
-  if (order.outletId !== ctx.outletId) throw new ValidationError(`Order ${order.number} is collected at its own outlet — switch outlet first`);
-  if (order.items.length === 0) throw new ValidationError(`Order ${order.number} has no items`);
+  if (order.status !== "OPEN") throw new ConflictError(`${order.number} is ${order.status === "COMPLETED" ? "already collected" : "cancelled"}`);
+  if (order.outletId !== ctx.outletId) throw new ValidationError(`${order.number} is collected at its own outlet — switch outlet first`);
+  if (order.items.length === 0) throw new ValidationError(`${order.number} has no items`);
 
   const inCart = new Map<string, number>();
   for (const l of lines) if (!l.stockUnitId) inCart.set(l.variantId, (inCart.get(l.variantId) ?? 0) + l.quantity);
   const needed = new Map<string, { quantity: number; description: string }>();
   for (const item of order.items) {
     if (item.variant.product.type === "SERIALIZED") {
-      if (!item.stockUnitId) throw new ValidationError(`Order ${order.number}: assign the phone for ${item.description} first (it has not arrived yet)`);
-      if (!lines.some((l) => l.stockUnitId === item.stockUnitId)) throw new ValidationError(`${rowText(item)} of order ${order.number} is not in the cart`);
+      if (!item.stockUnitId) throw new ValidationError(`${order.number}: assign the phone for ${item.description} first (it has not arrived yet)`);
+      if (!lines.some((l) => l.stockUnitId === item.stockUnitId)) throw new ValidationError(`${rowText(item)} of ${order.number} is not in the cart`);
     } else {
       const n = needed.get(item.variantId);
       needed.set(item.variantId, { quantity: (n?.quantity ?? 0) + item.quantity, description: item.description });
     }
   }
   for (const [variantId, n] of needed) {
-    if ((inCart.get(variantId) ?? 0) < n.quantity) throw new ValidationError(`${n.description} × ${n.quantity} of order ${order.number} is not in the cart`);
+    if ((inCart.get(variantId) ?? 0) < n.quantity) throw new ValidationError(`${n.description} × ${n.quantity} of ${order.number} is not in the cart`);
   }
   for (const item of order.items) await releaseItem(tx, ctx, order, item, `Collected — order ${order.number}`);
   return { id: order.id, number: order.number, depositCents: netDeposit(order.payments), customerId: order.customerId };
@@ -582,4 +598,23 @@ export async function backfillOrderItems(db: TenantTx): Promise<number> {
     });
   }
   return legacy.length;
+}
+
+/**
+ * Orders made before reservations and pre-orders were separate all became RESERVE: the ones still waiting for an item
+ * are pre-orders. (A reservation never has a waiting item, so this is safe to run again.) Returns how many changed.
+ */
+export async function classifyOrderKinds(db: TenantTx): Promise<number> {
+  const rows = await db.customerOrder.findMany({
+    where: { kind: "RESERVE" },
+    select: {
+      id: true,
+      items: { select: { stockUnitId: true, quantity: true, reservedQuantity: true, variant: { select: { product: { select: { type: true } } } } } },
+    },
+  });
+  const waiting = rows.filter((o) =>
+    o.items.some((i) => (i.variant.product.type === "SERIALIZED" ? !i.stockUnitId : i.reservedQuantity < i.quantity)),
+  );
+  for (const o of waiting) await db.customerOrder.update({ where: { id: o.id }, data: { kind: "PREORDER" } });
+  return waiting.length;
 }

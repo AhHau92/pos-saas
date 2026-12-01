@@ -993,10 +993,19 @@ enum OrderPaymentKind {
 
 /// A customer's deposit for one item: a specific phone (reserved, RESERVED) or a SKU not in stock yet (pre-order).
 /// Collected at the POS: the deposit is a payment on the sale. See docs/04-business-flows.md §12.
+/// Two separate things, with their own pages and numbers
+enum OrderKind {
+  /// Items in stock, set aside for the customer now (phones RESERVED, accessories HOLD)
+  RESERVE
+  /// Items not in stock yet, ordered for the customer (phone assigned / item set aside when it arrives)
+  PREORDER
+}
+
 model CustomerOrder {
   id               String          @id @default(cuid())
-  /// ORD-2026-00001
+  /// RSV-2026-00001 (reservation) / PRE-2026-00001 (pre-order); older orders ORD-…
   number           String          @unique
+  kind             OrderKind       @default(RESERVE)
   outletId         String
   outlet           Outlet          @relation(fields: [outletId], references: [id])
   customerId       String
@@ -1033,6 +1042,7 @@ model CustomerOrder {
   items            CustomerOrderItem[]
 
   @@index([outletId, status])
+  @@index([outletId, kind, status])
   @@index([customerId])
   @@index([stockUnitId])
   @@index([createdAt])

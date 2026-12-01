@@ -82,8 +82,10 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
 - Reports (`src/modules/reports`): revenue excl. GST − `SaleItem.unitCostCents`; refunds count on their own day/outlet.
 - Unit statuses: only `IN_STOCK` sells / transfers. `RESERVED` (customer order), `IN_REPAIR`, `ON_HOLD` are off sale with
   `statusNote`; change them only with `setUnitStatus` (writes HOLD/RELEASE movements). `RESERVED` is changed only by orders.
-- Customer orders (`src/modules/sales/orders*.ts`): one or more `CustomerOrderItem`s — a phone (reserved unit, or to order
-  and assigned later) or a quantity product (`holdStock` / `releaseStock` = HOLD / RELEASE, or to order). Deposits are
+- Customer orders (`src/modules/sales/orders*.ts`) are two separate things with their own pages, numbers and menu counts:
+  `kind` RESERVE (/reservations, RSV-: items in stock — reserved units, quantity products held with `holdStock`) and
+  PREORDER (/pre-orders, PRE-: models not in stock — `assignOrderItem` reserves / holds them when they arrive). Never mix
+  them in one order. Each has one or more `CustomerOrderItem`s; `holdStock` / `releaseStock` = HOLD / RELEASE. Deposits are
   `OrderPayment`s with their GST share (`depositTax`), in the cash drawer when cash; collecting at the POS passes `orderId`
   to checkout, which releases every item and adds a payment with the system `isDeposit` method. Cancel = manager decides
   the refund; the rest is `forfeitedCents`. `changeOrder` adds / removes / re-prices items with the deposits kept and

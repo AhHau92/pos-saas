@@ -12,11 +12,12 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Alert } from "@/components/ui/primitives";
 import { apiRequest, errorMessage } from "@/lib/client-api";
 import { formatMoney } from "@/lib/money";
-import type { OrderItemView } from "@/modules/sales/client";
+import { ORDER_KIND_LABELS, orderHref, type OrderItemView, type OrderKindValue } from "@/modules/sales/client";
 
 type Dialog = "deposit" | "change" | "cancel" | null;
 
-function toDraft(item: OrderItemView): OrderLineDraft {
+function toDraft(kind: OrderKindValue, item: OrderItemView): OrderLineDraft {
+  const arrived = kind === "PREORDER" ? "Arrived" : item.serialized ? "Reserved" : "Set aside";
   return {
     key: item.id,
     existingId: item.id,
@@ -27,14 +28,15 @@ function toDraft(item: OrderItemView): OrderLineDraft {
     serialized: item.serialized,
     quantity: item.quantity,
     unitPriceCents: item.unitPriceCents,
-    reserve: item.reservedQuantity > 0,
     onHand: null,
-    state: item.serialized ? (item.identifier ? `Reserved ${item.identifier}` : "Pre-order") : item.ready ? "Set aside" : "Pre-order",
+    state: item.ready ? `${arrived}${item.identifier ? ` ${item.identifier}` : ""}` : "Waiting for stock",
+    waiting: !item.ready,
   };
 }
 
 export function OrderActions({
   orderId,
+  kind,
   currency,
   balanceCents,
   depositCents,
@@ -46,6 +48,7 @@ export function OrderActions({
   notes,
 }: {
   orderId: string;
+  kind: OrderKindValue;
   currency: string;
   balanceCents: number;
   depositCents: number;
@@ -60,6 +63,7 @@ export function OrderActions({
 }) {
   const router = useRouter();
   const money = (c: number) => formatMoney(c, currency);
+  const label = ORDER_KIND_LABELS[kind];
   const [dialog, setDialog] = useState<Dialog>(null);
   const [amountCents, setAmountCents] = useState(0);
   const [methodId, setMethodId] = useState(paymentMethods[0]?.id ?? "");
@@ -78,7 +82,7 @@ export function OrderActions({
     setReason("");
     setAmountCents(next === "cancel" ? depositCents : 0);
     if (next === "change") {
-      setLines(items.map(toDraft));
+      setLines(items.map((i) => toDraft(kind, i)));
       setNewHoldUntil(holdUntil);
       setNewNotes(notes);
     }
@@ -100,7 +104,7 @@ export function OrderActions({
 
   async function saveChange() {
     setError(null);
-    if (lines.length === 0) return setError("An order needs at least one item — cancel it instead");
+    if (lines.length === 0) return setError(`A ${label.toLowerCase()} needs at least one item — cancel it instead`);
     const total = orderLinesTotal(lines);
     if (total < depositCents) return setError(`The deposit paid (${money(depositCents)}) is more than the new total (${money(total)})`);
     setBusy(true);
@@ -110,7 +114,7 @@ export function OrderActions({
         body: { items: orderLinesPayload(lines), holdUntil: newHoldUntil || null, notes: newNotes.trim() || null },
       });
       setDialog(null);
-      if (result.reprint) router.push(`/orders/${orderId}?changed=1`);
+      if (result.reprint) router.push(`${orderHref(kind, orderId)}?changed=1`);
       else router.refresh();
     } catch (err) {
       setError(errorMessage(err));
@@ -130,7 +134,7 @@ export function OrderActions({
           </Link>
         ) : null}
         <Button variant="secondary" onClick={() => open("change")}>
-          Change order
+          Change {label.toLowerCase()}
         </Button>
         {balanceCents > 0 ? (
           <Button variant="secondary" onClick={() => open("deposit")}>
@@ -142,7 +146,7 @@ export function OrderActions({
         </Link>
         {canCancel ? (
           <Button variant="danger" onClick={() => open("cancel")}>
-            Cancel order
+            Cancel {label.toLowerCase()}
           </Button>
         ) : null}
       </div>
@@ -184,7 +188,7 @@ export function OrderActions({
 
       <Modal
         open={dialog === "change"}
-        title="Change order"
+        title={`Change ${label.toLowerCase()}`}
         size="xl"
         onClose={() => setDialog(null)}
         footer={
@@ -201,9 +205,11 @@ export function OrderActions({
         <div className="space-y-4">
           {error ? <Alert>{error}</Alert> : null}
           <p className="text-sm text-slate-600">
-            Add or remove items, change prices. The deposit ({money(depositCents)}) stays on the order. Removed phones and set-aside items go back on sale.
+            {kind === "RESERVE"
+              ? `Add or remove items, change prices. The deposit (${money(depositCents)}) stays on the reservation. Removed phones and accessories go back on sale.`
+              : `Add or remove models, change prices. The deposit (${money(depositCents)}) stays on the pre-order. An arrived item that is removed goes back on sale.`}
           </p>
-          <OrderItemsEditor currency={currency} lines={lines} onChange={setLines} />
+          <OrderItemsEditor kind={kind} currency={currency} lines={lines} onChange={setLines} />
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="text-sm">
               <div className="text-xs font-medium text-slate-700">Balance on collection</div>
@@ -221,12 +227,12 @@ export function OrderActions({
 
       <Modal
         open={dialog === "cancel"}
-        title="Cancel order"
+        title={`Cancel ${label.toLowerCase()}`}
         onClose={() => setDialog(null)}
         footer={
           <>
             <Button variant="secondary" onClick={() => setDialog(null)}>
-              Keep order
+              Keep {label.toLowerCase()}
             </Button>
             <Button
               variant="danger"
@@ -240,7 +246,7 @@ export function OrderActions({
                 })
               }
             >
-              Cancel order
+              Cancel {label.toLowerCase()}
             </Button>
           </>
         }

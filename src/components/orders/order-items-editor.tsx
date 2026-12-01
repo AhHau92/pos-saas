@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { inputClass, selectClass } from "@/components/ui/form";
+import { inputClass } from "@/components/ui/form";
 import { Icon } from "@/components/ui/icons";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Alert, Badge } from "@/components/ui/primitives";
@@ -10,17 +10,14 @@ import { apiRequest, errorMessage } from "@/lib/client-api";
 import { formatMoney } from "@/lib/money";
 import type { AvailableUnit } from "@/modules/inventory/client";
 import type { VariantSearchResult } from "@/modules/products/client";
-import type { PosLookupResult } from "@/modules/sales/client";
+import type { OrderKindValue, PosLookupResult } from "@/modules/sales/client";
 
-/** reserve = an item in stock here, set aside now; preorder = not in stock yet, ordered for the customer */
-export type OrderItemMode = "reserve" | "preorder";
-
-/** One line of an order while it is being made / changed. */
+/** One line of a reservation / pre-order while it is being made / changed. */
 export type OrderLineDraft = {
   key: string;
-  /** An item already on the order (Change order); null = new */
+  /** An item already on the order (Change); null = new */
   existingId: string | null;
-  /** New line: the phone in stock to reserve (IMEI / serial) */
+  /** New reservation line: the phone in stock to reserve (IMEI / serial) */
   identifier: string | null;
   variantId: string;
   description: string;
@@ -29,12 +26,12 @@ export type OrderLineDraft = {
   serialized: boolean;
   quantity: number;
   unitPriceCents: number;
-  /** New quantity product: set aside from this outlet's stock now (false = pre-order) */
-  reserve: boolean;
   /** Quantity products: for sale here when added (null = unknown) */
   onHand: number | null;
-  /** Existing item: how it stands, e.g. "Reserved 3599…", "Set aside", "Pre-order" */
+  /** Existing item: how it stands, e.g. "Reserved 3599…", "Set aside", "Waiting", "Arrived" */
   state?: string;
+  /** Existing item that is still waiting for stock (pre-order) */
+  waiting?: boolean;
 };
 
 let seq = 0;
@@ -44,46 +41,30 @@ export function orderLinesTotal(lines: OrderLineDraft[]): number {
   return lines.reduce((s, l) => s + l.quantity * l.unitPriceCents, 0);
 }
 
-const MODES: { value: OrderItemMode; label: string; hint: string; placeholder: string }[] = [
-  {
-    value: "reserve",
-    label: "Reserve from stock",
-    hint: "Scan the phone or search the product. It is set aside now — nobody else can buy it.",
-    placeholder: "Scan IMEI / serial, or search product name / SKU…",
-  },
-  {
-    value: "preorder",
-    label: "Pre-order (not in stock yet)",
-    hint: "Search the model. When it arrives, scan its IMEI (or set it aside) on the order.",
-    placeholder: "Search the model to pre-order — name / SKU…",
-  },
-];
-
 /**
- * Order items: reserve what is in stock (scan an IMEI / serial, or search a product by name / SKU), or pre-order
- * what is not in yet. Phones, tablets, watches and accessories — with or without IMEI.
+ * Items of a reservation (what is in stock here: scan the phone or search the product — it is set aside now) or of a
+ * pre-order (search the model — nothing is taken from stock until it arrives). With or without IMEI.
  */
 export function OrderItemsEditor({
+  kind,
   currency,
   lines,
   onChange,
-  initialMode = "reserve",
 }: {
+  kind: OrderKindValue;
   currency: string;
   lines: OrderLineDraft[];
   onChange: (lines: OrderLineDraft[]) => void;
-  initialMode?: OrderItemMode;
 }) {
   const money = (c: number) => formatMoney(c, currency);
-  const [mode, setMode] = useState<OrderItemMode>(initialMode);
+  const reserve = kind === "RESERVE";
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<PosLookupResult | null>(null);
   const [searching, setSearching] = useState(false);
   const [picker, setPicker] = useState<{ variant: VariantSearchResult; units: AvailableUnit[] | null } | null>(null);
-  const [notice, setNotice] = useState<{ tone: "red" | "amber"; text: string } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const latest = useRef("");
   const searchRef = useRef<HTMLInputElement | null>(null);
-  const modeInfo = MODES.find((m) => m.value === mode)!;
 
   // live search while typing (IMEI → that phone; otherwise name / SKU / barcode)
   useEffect(() => {
@@ -99,7 +80,7 @@ export function OrderItemsEditor({
         const found = await apiRequest<PosLookupResult>(`/api/orders/lookup?q=${encodeURIComponent(text)}`);
         if (latest.current.trim() === text) setResult(found);
       } catch (err) {
-        if (latest.current.trim() === text) setNotice({ tone: "red", text: errorMessage(err) });
+        if (latest.current.trim() === text) setNotice(errorMessage(err));
       } finally {
         setSearching(false);
       }
@@ -116,11 +97,11 @@ export function OrderItemsEditor({
     window.setTimeout(() => searchRef.current?.focus(), 0);
   }
 
-  function add(line: Omit<OrderLineDraft, "key" | "existingId">, message: string | null = null) {
-    setNotice(message ? { tone: "amber", text: message } : null);
-    // the same quantity product again (same way): one more on its line
+  function add(line: Omit<OrderLineDraft, "key" | "existingId">) {
+    setNotice(null);
+    // the same quantity product again: one more on its new line
     if (!line.serialized) {
-      const same = lines.find((l) => !l.existingId && !l.serialized && l.variantId === line.variantId && l.reserve === line.reserve);
+      const same = lines.find((l) => !l.existingId && !l.serialized && l.variantId === line.variantId);
       if (same) {
         onChange(lines.map((l) => (l.key === same.key ? { ...l, quantity: Math.min(99, l.quantity + line.quantity) } : l)));
         clearSearch();
@@ -133,48 +114,35 @@ export function OrderItemsEditor({
 
   function addUnit(unit: { identifier: string; variantId: string; label: string; sku: string; priceCents: number }) {
     if (taken.has(unit.identifier)) {
-      setNotice({ tone: "red", text: `${unit.identifier} is already on the order` });
+      setNotice(`${unit.identifier} is already on this reservation`);
       return;
     }
-    add({ identifier: unit.identifier, variantId: unit.variantId, description: unit.label, sku: unit.sku, serialized: true, quantity: 1, unitPriceCents: unit.priceCents, reserve: false, onHand: null });
-  }
-
-  function addPreorder(v: VariantSearchResult) {
-    add({
-      identifier: null,
-      variantId: v.variantId,
-      description: v.label,
-      sku: v.sku,
-      serialized: v.productType === "SERIALIZED",
-      quantity: 1,
-      unitPriceCents: v.priceCents,
-      reserve: false,
-      onHand: v.onHand,
-    });
+    add({ identifier: unit.identifier, variantId: unit.variantId, description: unit.label, sku: unit.sku, serialized: true, quantity: 1, unitPriceCents: unit.priceCents, onHand: null });
   }
 
   async function chooseVariant(v: VariantSearchResult) {
     setNotice(null);
-    if (mode === "preorder") {
-      addPreorder(v);
+    const line = { identifier: null, variantId: v.variantId, description: v.label, sku: v.sku, quantity: 1, unitPriceCents: v.priceCents, onHand: v.onHand };
+    if (!reserve) {
+      add({ ...line, serialized: v.productType === "SERIALIZED" });
       return;
     }
     if (v.productType === "NON_SERIALIZED") {
-      const inStock = (v.onHand ?? 0) >= 1;
-      add(
-        { identifier: null, variantId: v.variantId, description: v.label, sku: v.sku, serialized: false, quantity: 1, unitPriceCents: v.priceCents, reserve: inStock, onHand: v.onHand },
-        inStock ? null : `${v.label}: none for sale here — added as a pre-order`,
-      );
+      if ((v.onHand ?? 0) < 1) {
+        setNotice(`${v.label}: none for sale here — make a pre-order for items that are not in stock`);
+        return;
+      }
+      add({ ...line, serialized: false });
       return;
     }
-    // a phone: choose the one in stock to reserve
+    // a phone: choose the one to reserve
     setPicker({ variant: v, units: null });
     try {
       const units = await apiRequest<AvailableUnit[]>(`/api/inventory/units/available?variantId=${encodeURIComponent(v.variantId)}`);
       setPicker({ variant: v, units });
     } catch (err) {
       setPicker({ variant: v, units: [] });
-      setNotice({ tone: "red", text: errorMessage(err) });
+      setNotice(errorMessage(err));
     }
   }
 
@@ -189,24 +157,6 @@ export function OrderItemsEditor({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2 text-sm">
-        {MODES.map((m) => (
-          <button
-            key={m.value}
-            type="button"
-            onClick={() => {
-              setMode(m.value);
-              setPicker(null);
-              setNotice(null);
-              window.setTimeout(() => searchRef.current?.focus(), 0);
-            }}
-            className={`rounded-full border px-3 py-1 ${mode === m.value ? "border-indigo-200 bg-indigo-50 text-indigo-700" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
-          >
-            {m.label}
-          </button>
-        ))}
-      </div>
-      <p className="text-xs text-slate-500">{modeInfo.hint}</p>
       <div className="relative">
         <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">
           <Icon name="search" className="h-4 w-4" />
@@ -223,31 +173,42 @@ export function OrderItemsEditor({
             if (e.key !== "Enter") return;
             e.preventDefault();
             // scanner: Enter on a phone that can be reserved adds it at once
-            if (unitResult && unitResult.available) addUnit({ identifier: unitId, variantId: unitResult.variantId, label: unitResult.label, sku: unitResult.sku, priceCents: unitResult.priceCents });
+            if (reserve && unitResult && unitResult.available) {
+              addUnit({ identifier: unitId, variantId: unitResult.variantId, label: unitResult.label, sku: unitResult.sku, priceCents: unitResult.priceCents });
+            }
           }}
-          placeholder={modeInfo.placeholder}
+          placeholder={reserve ? "Scan IMEI / serial, or search product name / SKU…" : "Search the model to pre-order — name / SKU…"}
           className={`${inputClass} pl-9`}
         />
         {searching ? <span className="absolute inset-y-0 right-3 flex items-center text-xs text-slate-400">Searching…</span> : null}
       </div>
-      {notice ? <Alert tone={notice.tone}>{notice.text}</Alert> : null}
+      {notice ? <Alert tone="amber">{notice}</Alert> : null}
 
       {/* search results */}
       {unitResult ? (
-        <div className={`flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm ${unitResult.available ? "border-slate-200 bg-slate-50" : "border-rose-200 bg-rose-50"}`}>
-          <div>
-            <div className="font-medium">{unitResult.label}</div>
-            <div className="text-slate-600">
-              <span className="font-mono">{unitId}</span> · {money(unitResult.priceCents)}
+        reserve ? (
+          <div
+            className={`flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm ${unitResult.available ? "border-slate-200 bg-slate-50" : "border-rose-200 bg-rose-50"}`}
+          >
+            <div>
+              <div className="font-medium">{unitResult.label}</div>
+              <div className="text-slate-600">
+                <span className="font-mono">{unitId}</span> · {money(unitResult.priceCents)}
+              </div>
+              {unitResult.message ? <div className="mt-0.5 text-rose-700">{unitResult.message}</div> : null}
             </div>
-            {unitResult.message ? <div className="mt-0.5 text-rose-700">{unitResult.message}</div> : null}
+            {unitResult.available ? (
+              <Button size="sm" onClick={() => addUnit({ identifier: unitId, variantId: unitResult.variantId, label: unitResult.label, sku: unitResult.sku, priceCents: unitResult.priceCents })}>
+                Reserve this one
+              </Button>
+            ) : null}
           </div>
-          {unitResult.available ? (
-            <Button size="sm" onClick={() => addUnit({ identifier: unitId, variantId: unitResult.variantId, label: unitResult.label, sku: unitResult.sku, priceCents: unitResult.priceCents })}>
-              Reserve this one
-            </Button>
-          ) : null}
-        </div>
+        ) : (
+          <Alert tone="amber">
+            {unitId} is a phone that is already here ({unitResult.label}). To keep it for the customer, make a <strong>reservation</strong>. A pre-order is for models
+            not in stock yet — search the model name.
+          </Alert>
+        )
       ) : null}
       {result?.kind === "none" ? <p className="text-sm text-slate-500">{result.message}</p> : null}
       {variants.length > 0 && !picker ? (
@@ -264,11 +225,7 @@ export function OrderItemsEditor({
                 </span>
                 <span className="shrink-0 text-right">
                   <span className="block text-sm font-semibold tabular-nums">{money(v.priceCents)}</span>
-                  {mode === "preorder" ? (
-                    <span className="text-xs text-indigo-600">Pre-order</span>
-                  ) : v.onHand !== null ? (
-                    <span className={`text-xs ${v.onHand > 0 ? "text-emerald-600" : "text-slate-500"}`}>{v.onHand} here</span>
-                  ) : null}
+                  {v.onHand !== null ? <span className={`text-xs ${v.onHand > 0 ? "text-emerald-600" : "text-slate-500"}`}>{v.onHand} here</span> : null}
                 </span>
               </button>
             </li>
@@ -285,47 +242,40 @@ export function OrderItemsEditor({
           </div>
           {picker.units === null ? (
             <p className="text-slate-500">Loading phones in stock…</p>
-          ) : (
+          ) : pickable.length > 0 ? (
             <>
-              {pickable.length > 0 ? (
-                <>
-                  <div className="mb-1 text-xs text-slate-500">In stock here — choose the one to reserve:</div>
-                  <ul className="mb-3 max-h-48 divide-y divide-slate-100 overflow-y-auto rounded-md border border-slate-200">
-                    {pickable.map((u) => (
-                      <li key={u.id} className="flex items-center justify-between gap-3 px-3 py-1.5">
-                        <span>
-                          <span className="font-mono">{u.imei ?? u.serialNumber}</span>
-                          {u.grade ? <span className="ml-2 text-xs text-slate-500">Grade {u.grade}</span> : null}
-                          {u.batteryHealth ? <span className="ml-2 text-xs text-slate-500">Battery {u.batteryHealth}%</span> : null}
-                        </span>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() =>
-                            addUnit({ identifier: u.imei ?? u.serialNumber ?? "", variantId: picker.variant.variantId, label: picker.variant.label, sku: picker.variant.sku, priceCents: u.priceCents })
-                          }
-                        >
-                          Reserve · {money(u.priceCents)}
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              ) : (
-                <p className="mb-2 text-slate-600">None in stock here.</p>
-              )}
-              <Button size="sm" variant={pickable.length > 0 ? "secondary" : "primary"} onClick={() => addPreorder(picker.variant)}>
-                Pre-order this model instead
-              </Button>
+              <div className="mb-1 text-xs text-slate-500">In stock here — choose the one to reserve:</div>
+              <ul className="max-h-48 divide-y divide-slate-100 overflow-y-auto rounded-md border border-slate-200">
+                {pickable.map((u) => (
+                  <li key={u.id} className="flex items-center justify-between gap-3 px-3 py-1.5">
+                    <span>
+                      <span className="font-mono">{u.imei ?? u.serialNumber}</span>
+                      {u.grade ? <span className="ml-2 text-xs text-slate-500">Grade {u.grade}</span> : null}
+                      {u.batteryHealth ? <span className="ml-2 text-xs text-slate-500">Battery {u.batteryHealth}%</span> : null}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        addUnit({ identifier: u.imei ?? u.serialNumber ?? "", variantId: picker.variant.variantId, label: picker.variant.label, sku: picker.variant.sku, priceCents: u.priceCents })
+                      }
+                    >
+                      Reserve · {money(u.priceCents)}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
             </>
+          ) : (
+            <p className="text-slate-600">None in stock here — for a model that is not in yet, make a pre-order.</p>
           )}
         </div>
       ) : null}
 
-      {/* the order's lines */}
+      {/* the lines */}
       {lines.length === 0 ? (
         <p className="rounded-md border border-dashed border-slate-200 px-3 py-6 text-center text-sm text-slate-500">
-          No items yet. Phones, tablets, watches, accessories — with or without IMEI.
+          {reserve ? "No items yet. Scan the phone, or search the product (phones, tablets, accessories…)." : "No items yet. Search the model the customer wants."}
         </p>
       ) : (
         <ul className="divide-y divide-slate-100 rounded-md border border-slate-200">
@@ -336,27 +286,19 @@ export function OrderItemsEditor({
                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
                   <span>{l.sku}</span>
                   {l.existingId ? (
-                    <Badge tone={l.state === "Pre-order" ? "amber" : "purple"}>{l.state}</Badge>
-                  ) : l.serialized ? (
+                    <Badge tone={l.waiting ? "amber" : "purple"}>{l.state}</Badge>
+                  ) : reserve ? (
                     l.identifier ? (
                       <Badge tone="purple">Reserve {l.identifier}</Badge>
                     ) : (
-                      <Badge tone="amber">Pre-order — scan IMEI when it arrives</Badge>
+                      <Badge tone="purple">Set aside{l.onHand !== null ? ` · ${l.onHand} here` : ""}</Badge>
                     )
                   ) : (
-                    <select
-                      className={`${selectClass} w-auto py-0.5 text-xs`}
-                      value={l.reserve ? "reserve" : "preorder"}
-                      onChange={(e) => update(l.key, { reserve: e.target.value === "reserve" })}
-                      aria-label="Reserve or pre-order"
-                    >
-                      <option value="reserve">Set aside from stock{l.onHand !== null ? ` (${l.onHand} here)` : ""}</option>
-                      <option value="preorder">Pre-order</option>
-                    </select>
+                    <Badge tone="amber">{l.serialized ? "Pre-order — scan IMEI when it arrives" : "Pre-order"}</Badge>
                   )}
                 </div>
-                {!l.existingId && !l.serialized && l.reserve && l.onHand !== null && l.onHand < l.quantity ? (
-                  <div className="mt-0.5 text-xs text-rose-600">Only {l.onHand} for sale here — choose Pre-order for the rest</div>
+                {reserve && !l.existingId && !l.serialized && l.onHand !== null && l.onHand < l.quantity ? (
+                  <div className="mt-0.5 text-xs text-rose-600">Only {l.onHand} for sale here</div>
                 ) : null}
               </div>
               <div className="col-span-3 sm:col-span-2">
@@ -407,6 +349,6 @@ export function orderLinesPayload(lines: OrderLineDraft[]) {
       ? { kind: "existing" as const, id: l.existingId, quantity: l.quantity, unitPriceCents: l.unitPriceCents }
       : l.identifier
         ? { kind: "unit" as const, identifier: l.identifier, unitPriceCents: l.unitPriceCents }
-        : { kind: "variant" as const, variantId: l.variantId, quantity: l.quantity, unitPriceCents: l.unitPriceCents, reserve: l.serialized ? false : l.reserve },
+        : { kind: "variant" as const, variantId: l.variantId, quantity: l.quantity, unitPriceCents: l.unitPriceCents },
   );
 }

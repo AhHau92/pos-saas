@@ -2,16 +2,22 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { apiRequest, errorMessage } from "@/lib/client-api";
 import { ROLE_LABELS, type Role } from "@/lib/auth/permissions";
 import { Icon, type IconName } from "@/components/ui/icons";
+
+/** Sidebar numbers (open reservations / pre-orders at the current outlet), from /api/nav/counts */
+export type NavCountKey = "reservations" | "preorders";
+export type NavCounts = Partial<Record<NavCountKey, number>>;
 
 export type NavItem = {
   href: string;
   label: string;
   icon: IconName;
   children?: { href: string; label: string }[];
+  /** Show this count next to the label (hidden when 0) */
+  countKey?: NavCountKey;
 };
 
 type Props = {
@@ -21,6 +27,8 @@ type Props = {
   outlet: { id: string; code: string; name: string };
   outlets: { id: string; code: string; name: string }[];
   nav: NavItem[];
+  /** Counts at first render; refreshed on every page change and when the window gets focus */
+  counts: NavCounts;
   children: ReactNode;
 };
 
@@ -32,11 +40,29 @@ function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function AppShell({ appName, tenantName, user, outlet, outlets, nav, children }: Props) {
+export function AppShell({ appName, tenantName, user, outlet, outlets, nav, counts: initialCounts, children }: Props) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [switching, setSwitching] = useState(false);
+  const [counts, setCounts] = useState<NavCounts>(initialCounts);
+  const hasCounts = nav.some((item) => item.countKey);
+
+  const refreshCounts = useCallback(() => {
+    if (!hasCounts) return;
+    apiRequest<NavCounts>("/api/nav/counts")
+      .then(setCounts)
+      .catch(() => undefined);
+  }, [hasCounts]);
+
+  // the layout does not re-render on client navigation: keep the numbers fresh here
+  useEffect(() => {
+    refreshCounts();
+  }, [pathname, outlet.id, refreshCounts]);
+  useEffect(() => {
+    window.addEventListener("focus", refreshCounts);
+    return () => window.removeEventListener("focus", refreshCounts);
+  }, [refreshCounts]);
 
   async function switchOutlet(outletId: string) {
     setSwitching(true);
@@ -80,6 +106,14 @@ export function AppShell({ appName, tenantName, user, outlet, outlets, nav, chil
               >
                 <Icon name={item.icon} className="h-4.5 w-4.5 shrink-0" />
                 {item.label}
+                {item.countKey && (counts[item.countKey] ?? 0) > 0 ? (
+                  <span
+                    className="ml-auto min-w-5 rounded-full bg-indigo-500 px-1.5 text-center text-[11px] font-semibold leading-5 text-white"
+                    title="Still open at this outlet"
+                  >
+                    {counts[item.countKey]}
+                  </span>
+                ) : null}
               </Link>
               {active && item.children ? (
                 <div className="mb-1 ml-9 mt-0.5 space-y-0.5 border-l border-white/10 pl-3">

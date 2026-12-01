@@ -416,7 +416,7 @@ erDiagram
     }
 ```
 
-**订金 / 预留（Orders，见 04 §12）**
+**预留 / 预购（Reservations / Pre-orders，见 04 §12）**
 
 ```mermaid
 erDiagram
@@ -430,7 +430,8 @@ erDiagram
     CASH_SESSION ||--o{ ORDER_PAYMENT : "现金"
 
     CUSTOMER_ORDER {
-        string number UK "ORD-2026-00001"
+        string number UK "RSV-2026-00001 / PRE-2026-00001（旧 ORD-）"
+        enum kind "RESERVE（预留）/ PREORDER（预购）"
         string outletId FK
         string customerId FK
         enum status "OPEN / COMPLETED / CANCELLED"

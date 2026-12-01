@@ -1,7 +1,7 @@
 import type { Prisma } from "@/generated/tenant/client";
 import type { TenantTx } from "@/lib/db/tenant";
 import { NotFoundError } from "@/lib/errors";
-import { netDeposit, orderItemReady, type OrderStatusValue } from "./orders";
+import { netDeposit, orderItemReady, type OrderKindValue, type OrderStatusValue } from "./orders";
 
 /** One item of an order, as the pages show it. */
 export type OrderItemView = {
@@ -25,6 +25,7 @@ export type OrderItemView = {
 export type OrderListItem = {
   id: string;
   number: string;
+  kind: OrderKindValue;
   status: OrderStatusValue;
   createdAt: string;
   outletCode: string;
@@ -68,11 +69,12 @@ function toItemView(i: ItemRow): OrderItemView {
 
 export async function listOrders(
   db: TenantTx,
-  options: { outletId?: string; status?: OrderStatusValue; q?: string; take?: number } = {},
+  options: { kind?: OrderKindValue; outletId?: string; status?: OrderStatusValue; q?: string; take?: number } = {},
 ): Promise<OrderListItem[]> {
   const q = options.q?.trim();
   const digits = q?.replace(/\D/g, "") ?? "";
   const where: Prisma.CustomerOrderWhereInput = {
+    kind: options.kind,
     outletId: options.outletId,
     status: options.status,
     ...(q
@@ -106,6 +108,7 @@ export async function listOrders(
   return rows.map((o) => ({
     id: o.id,
     number: o.number,
+    kind: o.kind,
     status: o.status,
     createdAt: o.createdAt.toISOString(),
     outletCode: o.outlet.code,
@@ -168,6 +171,7 @@ export async function getOrderDetail(db: TenantTx, id: string): Promise<OrderDet
   return {
     id: o.id,
     number: o.number,
+    kind: o.kind,
     status: o.status,
     createdAt: o.createdAt.toISOString(),
     outletId: o.outletId,
@@ -222,6 +226,7 @@ export type PosOrderLine = {
 export type PosOrder = {
   id: string;
   number: string;
+  kind: OrderKindValue;
   customer: { id: string; name: string; phone: string | null; email: string | null };
   depositCents: number;
   lines: PosOrderLine[];
@@ -236,19 +241,20 @@ export async function getOrderForPos(db: TenantTx, id: string, outletId: string)
         include: { stockUnit: { select: { imei: true, serialNumber: true } }, variant: { select: { sku: true, product: { select: { type: true } } } } },
       } },
   });
-  if (!o) return { order: null, problem: "Order not found" };
-  if (o.status !== "OPEN") return { order: null, problem: `Order ${o.number} is ${o.status === "COMPLETED" ? "already collected" : "cancelled"}` };
-  if (o.outletId !== outletId) return { order: null, problem: `Order ${o.number} is at ${o.outlet.code} — switch to that outlet to collect it` };
-  if (o.items.length === 0) return { order: null, problem: `Order ${o.number} has no items` };
+  if (!o) return { order: null, problem: "Reservation / pre-order not found" };
+  if (o.status !== "OPEN") return { order: null, problem: `${o.number} is ${o.status === "COMPLETED" ? "already collected" : "cancelled"}` };
+  if (o.outletId !== outletId) return { order: null, problem: `${o.number} is at ${o.outlet.code} — switch to that outlet to collect it` };
+  if (o.items.length === 0) return { order: null, problem: `${o.number} has no items` };
   const waiting = o.items.filter((i) => i.variant.product.type === "SERIALIZED" && !i.stockUnitId);
   if (waiting.length > 0) {
-    return { order: null, problem: `Order ${o.number}: assign the phone for ${waiting.map((i) => i.description).join(", ")} first (not arrived yet)` };
+    return { order: null, problem: `${o.number}: assign the phone for ${waiting.map((i) => i.description).join(", ")} first (not arrived yet)` };
   }
   return {
     problem: null,
     order: {
       id: o.id,
       number: o.number,
+      kind: o.kind,
       customer: { id: o.customer.id, name: o.customer.name, phone: o.customer.phone, email: o.customer.email },
       depositCents: netDeposit(o.payments),
       lines: o.items.map((i) => ({
@@ -266,26 +272,57 @@ export async function getOrderForPos(db: TenantTx, id: string, outletId: string)
   };
 }
 
-export type OpenOrderSummary = { open: number; overdue: number; waitingForStock: number; depositsCents: number };
+export type OpenOrderSummary = {
+  reservations: { open: number; overdue: number; depositsCents: number };
+  /** waiting = an item has not arrived yet; ready = everything arrived, can be collected */
+  preorders: { open: number; waiting: number; ready: number; depositsCents: number };
+};
 
-/** Dashboard: open orders at these outlets. */
+/** Dashboard: open reservations and pre-orders at these outlets. */
 export async function getOpenOrderSummary(db: TenantTx, outletIds: string[], now: Date = new Date()): Promise<OpenOrderSummary> {
   const rows = await db.customerOrder.findMany({
     where: { status: "OPEN", outletId: { in: outletIds } },
     select: {
+      kind: true,
       holdUntil: true,
       payments: { select: { kind: true, amountCents: true } },
       items: { select: { stockUnitId: true, quantity: true, reservedQuantity: true, variant: { select: { product: { select: { type: true } } } } } },
     },
   });
+  const reservations = rows.filter((r) => r.kind === "RESERVE");
+  const preorders = rows.filter((r) => r.kind === "PREORDER");
+  const waiting = (r: (typeof rows)[number]) =>
+    r.items.some(
+      (i) => !orderItemReady({ serialized: i.variant.product.type === "SERIALIZED", stockUnitId: i.stockUnitId, quantity: i.quantity, reservedQuantity: i.reservedQuantity }),
+    );
   return {
-    open: rows.length,
-    overdue: rows.filter((r) => r.holdUntil && r.holdUntil < now).length,
-    waitingForStock: rows.filter((r) =>
-      r.items.some(
-        (i) => !orderItemReady({ serialized: i.variant.product.type === "SERIALIZED", stockUnitId: i.stockUnitId, quantity: i.quantity, reservedQuantity: i.reservedQuantity }),
-      ),
-    ).length,
-    depositsCents: rows.reduce((s, r) => s + netDeposit(r.payments), 0),
+    reservations: {
+      open: reservations.length,
+      overdue: reservations.filter((r) => r.holdUntil && r.holdUntil < now).length,
+      depositsCents: reservations.reduce((s, r) => s + netDeposit(r.payments), 0),
+    },
+    preorders: {
+      open: preorders.length,
+      waiting: preorders.filter(waiting).length,
+      ready: preorders.filter((r) => !waiting(r)).length,
+      depositsCents: preorders.reduce((s, r) => s + netDeposit(r.payments), 0),
+    },
   };
+}
+
+/** Sidebar: how many reservations / pre-orders are still open at this outlet. */
+export async function getOpenOrderCounts(db: TenantTx, outletId: string): Promise<{ reservations: number; preorders: number }> {
+  const rows = (await db.customerOrder.groupBy({
+    by: ["kind"],
+    where: { status: "OPEN", outletId },
+    _count: { _all: true },
+  })) as { kind: OrderKindValue; _count: { _all: number } }[];
+  const count = (kind: OrderKindValue) => rows.find((r) => r.kind === kind)?._count._all ?? 0;
+  return { reservations: count("RESERVE"), preorders: count("PREORDER") };
+}
+
+/** Which page an order lives on (old /orders/[id] links redirect there). */
+export async function findOrderKind(db: TenantTx, id: string): Promise<OrderKindValue | null> {
+  const row = await db.customerOrder.findUnique({ where: { id }, select: { kind: true } });
+  return row?.kind ?? null;
 }

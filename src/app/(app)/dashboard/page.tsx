@@ -136,26 +136,48 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
             )}
           </Card>
 
-          {orders && orders.open > 0 ? (
+          {orders && orders.reservations.open > 0 ? (
             <Card>
-              <CardHeader title="Orders & deposits" description={`${orders.open} open · deposits held ${money(orders.depositsCents)}`} />
-              <ul className="divide-y divide-slate-100 text-sm">
-                {orders.overdue > 0 ? (
+              <CardHeader
+                title="Reservations"
+                description={`${orders.reservations.open} open · deposits held ${money(orders.reservations.depositsCents)}`}
+              />
+              {orders.reservations.overdue > 0 ? (
+                <ul className="divide-y divide-slate-100 text-sm">
                   <li className="flex justify-between px-5 py-2.5">
                     <span className="text-rose-700">Past the keep-until date</span>
-                    <span className="font-medium tabular-nums">{orders.overdue}</span>
+                    <span className="font-medium tabular-nums">{orders.reservations.overdue}</span>
+                  </li>
+                </ul>
+              ) : null}
+              <div className="border-t border-slate-100 px-5 py-2.5 text-sm">
+                <Link href="/reservations" className="font-medium text-indigo-600 hover:underline">
+                  View reservations →
+                </Link>
+              </div>
+            </Card>
+          ) : null}
+
+          {orders && orders.preorders.open > 0 ? (
+            <Card>
+              <CardHeader title="Pre-orders" description={`${orders.preorders.open} open · deposits held ${money(orders.preorders.depositsCents)}`} />
+              <ul className="divide-y divide-slate-100 text-sm">
+                {orders.preorders.ready > 0 ? (
+                  <li className="flex justify-between px-5 py-2.5">
+                    <span className="text-emerald-700">Arrived — ready to collect</span>
+                    <span className="font-medium tabular-nums">{orders.preorders.ready}</span>
                   </li>
                 ) : null}
-                {orders.waitingForStock > 0 ? (
+                {orders.preorders.waiting > 0 ? (
                   <li className="flex justify-between px-5 py-2.5">
-                    <span className="text-amber-700">Orders with items not in yet</span>
-                    <span className="font-medium tabular-nums">{orders.waitingForStock}</span>
+                    <span className="text-amber-700">Waiting for stock</span>
+                    <span className="font-medium tabular-nums">{orders.preorders.waiting}</span>
                   </li>
                 ) : null}
               </ul>
               <div className="border-t border-slate-100 px-5 py-2.5 text-sm">
-                <Link href="/orders" className="font-medium text-indigo-600 hover:underline">
-                  View orders →
+                <Link href="/pre-orders" className="font-medium text-indigo-600 hover:underline">
+                  View pre-orders →
                 </Link>
               </div>
             </Card>

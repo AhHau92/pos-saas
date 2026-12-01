@@ -449,8 +449,8 @@ function StockTab({ report, money }: { report: StockReport; money: (c: number) =
           </ul>
           {report.setAside.pieces > 0 ? (
             <div className="border-t border-slate-100 px-5 py-3 text-sm">
-              <Link href="/orders" className="text-indigo-600 hover:underline">
-                Accessories set aside for orders
+              <Link href="/reservations" className="text-indigo-600 hover:underline">
+                Accessories set aside for customers
               </Link>
               : <span className="font-semibold tabular-nums">{report.setAside.pieces}</span> pcs · cost {money(report.setAside.costCents)}
             </div>
