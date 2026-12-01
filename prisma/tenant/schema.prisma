@@ -225,6 +225,7 @@ model Outlet {
   refunds        Refund[]
   tradeIns       TradeIn[]
   cashSessions   CashSession[]
+  orders         CustomerOrder[]
 }
 
 model User {
@@ -257,6 +258,9 @@ model User {
   cashSessionsClosed  CashSession[]       @relation("CashSessionClosedBy")
   cashMovements       CashMovement[]      @relation("CashMovementCreatedBy")
   importBatches       ImportBatch[]       @relation("ImportBatchCreatedBy")
+  ordersCreated       CustomerOrder[]     @relation("OrderCreatedBy")
+  ordersCancelled     CustomerOrder[]     @relation("OrderCancelledBy")
+  orderPayments       OrderPayment[]      @relation("OrderPaymentCreatedBy")
 }
 
 /// Running counters for document numbers (PO-2026-00001 ...)
@@ -328,6 +332,7 @@ model ProductVariant {
   transferItems      StockTransferItem[]
   saleItems          SaleItem[]
   tradeInItems       TradeInItem[]
+  orders             CustomerOrder[]
 
   @@index([productId])
 }
@@ -380,6 +385,7 @@ model StockUnit {
   transferItems StockTransferItem[]
   saleItems     SaleItem[]
   tradeInItems  TradeInItem[]
+  orders        CustomerOrder[]
 
   @@index([variantId, outletId, status])
   @@index([outletId, status])
@@ -604,6 +610,7 @@ model Customer {
   updatedAt DateTime @updatedAt
   sales     Sale[]
   tradeIns  TradeIn[]
+  orders    CustomerOrder[]
 }
 
 model PaymentMethod {
@@ -613,12 +620,15 @@ model PaymentMethod {
   isCash    Boolean   @default(false)
   /// System method for trade-in credit used in a sale (created automatically, hidden from tender buttons)
   isTradeIn Boolean   @default(false)
+  /// System method for a customer's deposit used in a sale (created automatically, hidden from tender buttons)
+  isDeposit Boolean   @default(false)
   isActive  Boolean   @default(true)
   sortOrder Int       @default(0)
   createdAt DateTime  @default(now())
   payments  Payment[]
   refunds   Refund[]
   tradeIns  TradeIn[]
+  orderPayments OrderPayment[]
 }
 
 model Sale {
@@ -662,6 +672,8 @@ model Sale {
   receiptEmails ReceiptEmail[]
   /// Trade-in used as part payment (换购)
   tradeIn       TradeIn?
+  /// Customer order (deposit) collected with this sale
+  order         CustomerOrder?
   /// Cash drawer session open at the outlet when the sale was made (cash payments count towards it)
   cashSessionId String?
   cashSession   CashSession? @relation(fields: [cashSessionId], references: [id])
@@ -872,6 +884,10 @@ model CashSession {
   cashSalesCents       Int?
   cashRefundsCents     Int?
   cashPayoutsCents     Int?
+  /// Deposits received in cash (snapshot)
+  cashDepositsCents    Int?
+  /// Deposits refunded in cash (snapshot)
+  cashDepositRefundsCents Int?
   cashInCents          Int?
   cashOutCents         Int?
   expectedCents        Int?
@@ -885,6 +901,7 @@ model CashSession {
   closingNote          String?
   createdAt            DateTime          @default(now())
   movements            CashMovement[]
+  orderPayments        OrderPayment[]
   sales                Sale[]
   refunds              Refund[]
   tradeIns             TradeIn[]
@@ -938,5 +955,88 @@ model ImportBatch {
   createdAt    DateTime   @default(now())
 
   @@index([createdAt])
+}
+
+// ───────────────────────── Customer orders: deposits / reservations (owned by sales) ─────────────────────────
+
+enum OrderStatus {
+  OPEN
+  COMPLETED
+  CANCELLED
+}
+
+enum OrderPaymentKind {
+  DEPOSIT
+  REFUND
+}
+
+/// A customer's deposit for one item: a specific phone (reserved, RESERVED) or a SKU not in stock yet (pre-order).
+/// Collected at the POS: the deposit is a payment on the sale. See docs/04-business-flows.md §12.
+model CustomerOrder {
+  id               String          @id @default(cuid())
+  /// ORD-2026-00001
+  number           String          @unique
+  outletId         String
+  outlet           Outlet          @relation(fields: [outletId], references: [id])
+  customerId       String
+  customer         Customer        @relation(fields: [customerId], references: [id])
+  status           OrderStatus     @default(OPEN)
+  variantId        String
+  variant          ProductVariant  @relation(fields: [variantId], references: [id])
+  /// The reserved phone (null = pre-order, no unit assigned yet)
+  stockUnitId      String?
+  stockUnit        StockUnit?      @relation(fields: [stockUnitId], references: [id])
+  /// Snapshot, e.g. "iPhone 16 Pro 256GB Black Titanium"
+  description      String
+  /// Agreed price incl. GST
+  priceCents       Int
+  /// Keep the phone until (optional)
+  holdUntil        DateTime?
+  notes            String?
+  saleId           String?         @unique
+  sale             Sale?           @relation(fields: [saleId], references: [id])
+  completedAt      DateTime?
+  cancelledAt      DateTime?
+  cancelledById    String?
+  cancelledBy      User?           @relation("OrderCancelledBy", fields: [cancelledById], references: [id])
+  cancelReason     String?
+  /// Kept by the shop when cancelled (deposits − refunds)
+  forfeitedCents   Int             @default(0)
+  createdById      String
+  createdBy        User            @relation("OrderCreatedBy", fields: [createdById], references: [id])
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  payments         OrderPayment[]
+
+  @@index([outletId, status])
+  @@index([customerId])
+  @@index([stockUnitId])
+  @@index([createdAt])
+}
+
+/// Money in (deposit) or out (refund when cancelled) for an order. GST on a part-payment deposit is
+/// accounted when it is received (IRAS), so its GST share is stored.
+model OrderPayment {
+  id              String           @id @default(cuid())
+  orderId         String
+  order           CustomerOrder    @relation(fields: [orderId], references: [id])
+  kind            OrderPaymentKind
+  paymentMethodId String
+  paymentMethod   PaymentMethod    @relation(fields: [paymentMethodId], references: [id])
+  methodName      String
+  /// Always positive (kind says in or out)
+  amountCents     Int
+  /// GST included in the amount
+  taxCents        Int              @default(0)
+  reference       String?
+  cashSessionId   String?
+  cashSession     CashSession?     @relation(fields: [cashSessionId], references: [id])
+  createdById     String
+  createdBy       User             @relation("OrderPaymentCreatedBy", fields: [createdById], references: [id])
+  createdAt       DateTime         @default(now())
+
+  @@index([orderId])
+  @@index([createdAt])
+  @@index([cashSessionId])
 }
 

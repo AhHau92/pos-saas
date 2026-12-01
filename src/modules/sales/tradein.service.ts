@@ -223,7 +223,7 @@ export async function createBuyBack(ctx: ServiceContext, input: unknown): Promis
   return ctx.db.$transaction(
     async (tx) => {
       const method = await tx.paymentMethod.findUnique({ where: { id: data.paymentMethodId } });
-      if (!method || !method.isActive || method.isTradeIn) throw new ValidationError("Choose how the customer is paid");
+      if (!method || !method.isActive || method.isTradeIn || method.isDeposit) throw new ValidationError("Choose how the customer is paid");
       // Paid in cash → it comes out of the open drawer
       const cashSessionId = await cashSessionFor(tx, ctx.outletId, { kind: "buyback", isCash: method.isCash });
       const result = await recordTradeIn(tx, ctx, data, {

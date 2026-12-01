@@ -23,5 +23,6 @@ export const GET = tenantRoute(async ({ req, ctx }) => {
     sku: unit.variant.sku,
     label: variantLabel(unit.variant.product.name, unit.variant),
     costCents: unit.costCents,
+    priceCents: unit.priceCents ?? unit.variant.priceCents,
   };
 });

@@ -189,6 +189,8 @@ export async function getCashSessionDetail(db: TenantTx, id: string): Promise<Ca
           cashSalesCents: s.cashSalesCents ?? 0,
           cashRefundsCents: s.cashRefundsCents ?? 0,
           cashPayoutsCents: s.cashPayoutsCents ?? 0,
+          cashDepositsCents: s.cashDepositsCents ?? 0,
+          cashDepositRefundsCents: s.cashDepositRefundsCents ?? 0,
           cashInCents: s.cashInCents ?? 0,
           cashOutCents: s.cashOutCents ?? 0,
         }

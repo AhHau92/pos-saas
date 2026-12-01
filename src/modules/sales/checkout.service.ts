@@ -9,7 +9,8 @@ import { getOutletTax } from "@/modules/outlets";
 import { getBusinessProfile } from "@/modules/settings";
 import { cashSessionFor } from "./cash.service";
 import { resolveSaleCustomer, saleCustomerSchema } from "./customers.service";
-import { ensureTradeInPaymentMethod } from "./payment-methods.service";
+import { completeOrderCollection, prepareOrderCollection } from "./orders.service";
+import { ensureDepositPaymentMethod, ensureTradeInPaymentMethod } from "./payment-methods.service";
 import { allocatePayments, priceLines } from "./pricing";
 import { buildReceiptHeader } from "./receipt";
 import { newReceiptToken } from "./receipt.service";
@@ -43,6 +44,8 @@ const checkoutSchema = z.object({
   receiptEmail: optionalEmail(),
   /** Optional: the customer's old device(s) as part payment (换购). GST is still on the full sale price. */
   tradeIn: tradeInInputSchema.optional().nullable(),
+  /** Optional: collect a customer order — its deposit is applied as a payment, the reserved phone is sold */
+  orderId: idSchema.optional().nullable(),
   notes: optionalText(500),
 });
 
@@ -100,10 +103,16 @@ export async function checkout(
       if (tradeInCredit > totals.totalCents) {
         throw new ValidationError("The trade-in is worth more than this sale — record it as a buy-back (Trade-ins) instead");
       }
-      const dueCents = totals.totalCents - tradeInCredit;
+      // collecting an order: release its reserved phone (so the line below can sell it) and use its deposit
+      const order = data.orderId ? await prepareOrderCollection(tx, ctx, data.orderId, data.lines) : null;
+      const depositCredit = order?.depositCents ?? 0;
+      if (tradeInCredit + depositCredit > totals.totalCents) {
+        throw new ValidationError("The deposit and trade-in are more than this sale — check the prices, or cancel the order and refund");
+      }
+      const dueCents = totals.totalCents - tradeInCredit - depositCredit;
 
       const methodIds = [...new Set(data.payments.map((p) => p.paymentMethodId))];
-      const methods = await tx.paymentMethod.findMany({ where: { id: { in: methodIds }, isActive: true, isTradeIn: false } });
+      const methods = await tx.paymentMethod.findMany({ where: { id: { in: methodIds }, isActive: true, isTradeIn: false, isDeposit: false } });
       const methodById = new Map(methods.map((m) => [m.id, m]));
       if (methods.length !== methodIds.length) throw new ValidationError("Unknown or inactive payment method");
       const allocation =
@@ -124,7 +133,9 @@ export async function checkout(
             );
 
       const receiptEmail = data.receiptEmail ? normalizeEmail(data.receiptEmail) : null;
-      const customerId = await resolveSaleCustomer(tx, data.customer, receiptEmail);
+      const customerId =
+        (await resolveSaleCustomer(tx, data.customer, receiptEmail)) ??
+        (order ? (await tx.customerOrder.findUniqueOrThrow({ where: { id: order.id } })).customerId : null);
       const number = await nextSaleNumber(tx, outlet.code);
       const sale = await tx.sale.create({
         data: {
@@ -138,7 +149,7 @@ export async function checkout(
           discountCents: totals.discountCents,
           taxCents: totals.taxCents,
           totalCents: totals.totalCents,
-          paidCents: allocation.paidCents + tradeInCredit,
+          paidCents: allocation.paidCents + tradeInCredit + depositCredit,
           changeCents: allocation.changeCents,
           taxRateBps: tax.taxRateBps,
           taxInclusive: tax.taxInclusive,
@@ -205,6 +216,23 @@ export async function checkout(
             },
           });
         }
+      }
+
+      if (order) {
+        if (depositCredit > 0) {
+          const method = await ensureDepositPaymentMethod(tx);
+          await tx.payment.create({
+            data: {
+              saleId: sale.id,
+              paymentMethodId: method.id,
+              methodName: method.name,
+              amountCents: depositCredit,
+              tenderedCents: null,
+              reference: order.number,
+            },
+          });
+        }
+        await completeOrderCollection(tx, order.id, sale.id);
       }
 
       if (allocation.payments.length > 0) {

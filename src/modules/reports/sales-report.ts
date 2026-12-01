@@ -53,6 +53,21 @@ export type SalesReport = {
   byCategory: (Figures & { category: string })[];
   byBrand: (Figures & { brand: string })[];
   payments: { methodName: string; receivedCents: number; refundedCents: number; netCents: number }[];
+  /** Customer order deposits in the period (GST on a part-payment deposit is due when it is received) */
+  deposits: {
+    receivedCents: number;
+    receivedTaxCents: number;
+    refundedCents: number;
+    refundedTaxCents: number;
+    /** Deposits used as payment on sales in this period (their GST was reported when received) */
+    appliedCents: number;
+    appliedTaxCents: number;
+    /** Kept by the shop on cancelled orders */
+    forfeitedCents: number;
+    byMethod: { methodName: string; receivedCents: number; refundedCents: number }[];
+  };
+  /** GST for the period: sales GST − refunds + GST on deposits received − refunded − already reported on collected deposits */
+  gstToReportCents: number;
 };
 
 type Line = {
@@ -108,7 +123,8 @@ export async function getSalesReport(db: TenantTx, filter: ReportFilter): Promis
   const outletFilter = filter.outletId ? { outletId: filter.outletId } : {};
   const period = { gte: filter.from, lt: filter.to };
 
-  const [sales, refunds, payments, outlets] = await Promise.all([
+  const orderOutlet = filter.outletId ? { order: { outletId: filter.outletId } } : {};
+  const [sales, refunds, payments, outlets, depositPayments, collected, cancelled] = await Promise.all([
     db.sale.findMany({
       where: { ...outletFilter, createdAt: period },
       select: {
@@ -165,6 +181,18 @@ export async function getSalesReport(db: TenantTx, filter: ReportFilter): Promis
       select: { methodName: true, amountCents: true },
     }),
     db.outlet.findMany({ select: { id: true, code: true, name: true } }),
+    db.orderPayment.findMany({
+      where: { ...orderOutlet, createdAt: period },
+      select: { kind: true, methodName: true, amountCents: true, taxCents: true },
+    }),
+    db.customerOrder.findMany({
+      where: { ...outletFilter, status: "COMPLETED", completedAt: period },
+      select: { payments: { select: { kind: true, amountCents: true, taxCents: true } } },
+    }),
+    db.customerOrder.findMany({
+      where: { ...outletFilter, status: "CANCELLED", cancelledAt: period },
+      select: { forfeitedCents: true },
+    }),
   ]);
 
   const outletById = new Map(outlets.map((o) => [o.id, o]));
@@ -231,6 +259,37 @@ export async function getSalesReport(db: TenantTx, filter: ReportFilter): Promis
     methodMap.set(r.methodName, m);
   }
 
+  const deposits = {
+    receivedCents: 0,
+    receivedTaxCents: 0,
+    refundedCents: 0,
+    refundedTaxCents: 0,
+    appliedCents: 0,
+    appliedTaxCents: 0,
+    forfeitedCents: cancelled.reduce((s, o) => s + o.forfeitedCents, 0),
+  };
+  const depositMethods = new Map<string, { receivedCents: number; refundedCents: number }>();
+  for (const p of depositPayments) {
+    const m = depositMethods.get(p.methodName) ?? { receivedCents: 0, refundedCents: 0 };
+    if (p.kind === "DEPOSIT") {
+      deposits.receivedCents += p.amountCents;
+      deposits.receivedTaxCents += p.taxCents;
+      m.receivedCents += p.amountCents;
+    } else {
+      deposits.refundedCents += p.amountCents;
+      deposits.refundedTaxCents += p.taxCents;
+      m.refundedCents += p.amountCents;
+    }
+    depositMethods.set(p.methodName, m);
+  }
+  for (const o of collected) {
+    for (const p of o.payments) {
+      const sign = p.kind === "DEPOSIT" ? 1 : -1;
+      deposits.appliedCents += sign * p.amountCents;
+      deposits.appliedTaxCents += sign * p.taxCents;
+    }
+  }
+
   finish(total);
   const byNet = <T extends Figures>(a: T, b: T) => b.netCents - a.netCents;
   return {
@@ -256,5 +315,10 @@ export async function getSalesReport(db: TenantTx, filter: ReportFilter): Promis
     payments: [...methodMap.entries()]
       .map(([methodName, m]) => ({ methodName, ...m, netCents: m.receivedCents - m.refundedCents }))
       .sort((a, b) => b.netCents - a.netCents),
+    deposits: {
+      ...deposits,
+      byMethod: [...depositMethods.entries()].map(([methodName, m]) => ({ methodName, ...m })).sort((a, b) => b.receivedCents - a.receivedCents),
+    },
+    gstToReportCents: total.taxCents + deposits.receivedTaxCents - deposits.refundedTaxCents - deposits.appliedTaxCents,
   };
 }

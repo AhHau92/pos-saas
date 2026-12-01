@@ -8,19 +8,23 @@ import { can } from "@/lib/auth/permissions";
 import { isMailConfigured } from "@/lib/mail";
 import { getOutletTax } from "@/modules/outlets";
 import { formatDateTime } from "@/lib/time";
-import { getCashDrawer, listPaymentMethods } from "@/modules/sales";
+import { firstParam, type SearchParams } from "@/lib/page";
+import { getCashDrawer, getOrderForPos, listPaymentMethods } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
 
 export const metadata: Metadata = { title: "POS" };
 
-export default async function PosPage() {
+export default async function PosPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
+  const orderId = firstParam((await searchParams).order);
   if (!can(ctx.role, "pos.sell")) return <NoAccess />;
   const [profile, methods, drawer] = await Promise.all([
     getBusinessProfile(ctx.db),
     listPaymentMethods(ctx.db),
     getCashDrawer(ctx.db, ctx.outletId),
   ]);
+  // ?order=… : collect a customer order (its deposit is applied)
+  const collecting = orderId && can(ctx.role, "orders.create") ? await getOrderForPos(ctx.db, orderId, ctx.outletId) : null;
 
   // Cash drawer must be opened (opening balance counted) before selling — Settings → Cash drawer
   if (profile.cashRequireOpenDrawer && !drawer.open) {
@@ -48,8 +52,9 @@ export default async function PosPage() {
   return (
     <div className="space-y-4">
       {methods.length === 0 ? <Alert tone="amber">No payment methods are active. Ask the owner to add one in Settings.</Alert> : null}
+      {collecting?.problem ? <Alert tone="amber">{collecting.problem}</Alert> : null}
       <PosTerminal
-        key={ctx.outletId}
+        key={`${ctx.outletId}-${collecting?.order?.id ?? ""}`}
         currency={profile.currency}
         taxName={profile.taxName}
         taxRateBps={tax.taxRateBps}
@@ -60,6 +65,7 @@ export default async function PosPage() {
         canTradeIn={can(ctx.role, "tradeins.create")}
         tradeInRules={{ requireSellerId: profile.tradeInRequireSellerId, requirePoliceCheck: profile.tradeInRequirePoliceCheck }}
         drawerLabel={drawer.open ? `${drawer.open.number} · since ${formatDateTime(drawer.open.openedAt)}` : null}
+        order={collecting?.order ?? null}
       />
     </div>
   );

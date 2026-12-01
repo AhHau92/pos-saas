@@ -31,7 +31,7 @@ export async function lockOpenCashSession(tx: TenantTx, outletId: string): Promi
 export async function cashSessionFor(
   tx: TenantTx,
   outletId: string,
-  options: { kind: "sale" | "refund" | "buyback"; isCash: boolean },
+  options: { kind: "sale" | "refund" | "buyback" | "deposit"; isCash: boolean },
 ): Promise<string | null> {
   const session = await lockOpenCashSession(tx, outletId);
   if (session) return session.id;
@@ -48,7 +48,7 @@ export async function cashSessionFor(
 
 /** Cash totals of a session, from the sales / refunds / buy-backs / cash movements linked to it. */
 export async function cashSessionTotals(db: TenantTx, sessionId: string, openingCents: number): Promise<CashTotals> {
-  const [sales, refunds, payouts, cashIn, cashOut] = await Promise.all([
+  const [sales, refunds, payouts, deposits, depositRefunds, cashIn, cashOut] = await Promise.all([
     db.payment.aggregate({
       _sum: { amountCents: true },
       where: { sale: { cashSessionId: sessionId }, paymentMethod: { isCash: true } },
@@ -61,6 +61,14 @@ export async function cashSessionTotals(db: TenantTx, sessionId: string, opening
       _sum: { totalCents: true },
       where: { cashSessionId: sessionId, settlement: "PAYOUT", paymentMethod: { isCash: true } },
     }),
+    db.orderPayment.aggregate({
+      _sum: { amountCents: true },
+      where: { cashSessionId: sessionId, kind: "DEPOSIT", paymentMethod: { isCash: true } },
+    }),
+    db.orderPayment.aggregate({
+      _sum: { amountCents: true },
+      where: { cashSessionId: sessionId, kind: "REFUND", paymentMethod: { isCash: true } },
+    }),
     db.cashMovement.aggregate({ _sum: { amountCents: true }, where: { sessionId, type: "CASH_IN" } }),
     db.cashMovement.aggregate({ _sum: { amountCents: true }, where: { sessionId, type: "CASH_OUT" } }),
   ]);
@@ -70,6 +78,8 @@ export async function cashSessionTotals(db: TenantTx, sessionId: string, opening
     cashSalesCents: n(sales._sum.amountCents),
     cashRefundsCents: n(refunds._sum.totalCents),
     cashPayoutsCents: n(payouts._sum.totalCents),
+    cashDepositsCents: n(deposits._sum.amountCents),
+    cashDepositRefundsCents: n(depositRefunds._sum.amountCents),
     cashInCents: n(cashIn._sum.amountCents),
     cashOutCents: n(cashOut._sum.amountCents),
   };
@@ -204,6 +214,8 @@ export async function closeCashDrawer(ctx: ServiceContext, input: unknown): Prom
         cashSalesCents: totals.cashSalesCents,
         cashRefundsCents: totals.cashRefundsCents,
         cashPayoutsCents: totals.cashPayoutsCents,
+        cashDepositsCents: totals.cashDepositsCents,
+        cashDepositRefundsCents: totals.cashDepositRefundsCents,
         cashInCents: totals.cashInCents,
         cashOutCents: totals.cashOutCents,
         expectedCents,

@@ -67,7 +67,7 @@ src/
 | inventory | `StockLevel`、`StockUnit`、`StockUnitEvent`、`InventoryMovement`、`StockAdjustment` | products |
 | purchasing | `Supplier`、`PurchaseOrder(+Item)`、`GoodsReceipt(+Item)` | inventory、products |
 | transfers | `StockTransfer(+Item)` | inventory、products |
-| sales | `Customer`、`PaymentMethod`、`Sale`、`SaleItem`、`Payment`、`Refund`、`RefundItem`、`ReceiptEmail`、`TradeIn`、`TradeInItem`、`CashSession`、`CashMovement`（钱箱，见 04 §7） | inventory、products、settings、outlets |
+| sales | `Customer`、`PaymentMethod`、`Sale`、`SaleItem`、`Payment`、`Refund`、`RefundItem`、`ReceiptEmail`、`TradeIn`、`TradeInItem`、`CashSession`、`CashMovement`（钱箱，见 04 §7）、`CustomerOrder`、`OrderPayment`（订金，见 04 §12） | inventory、products、settings、outlets |
 | reports | （只读）：Dashboard、销售 / 毛利、库存价值 / 在库天数、Trade-in 报表、Excel 导出 | inventory、products |
 | imports | `ImportBatch`（Excel 导入记录）。只读其他表做检查；写入都通过各模块的交易函数：`createProductTx` / `addVariantsTx`（products）、`createAdjustmentDocument` + `receiveStock`（inventory）、`insertCustomerTx`（sales） | products、inventory、sales |
 | lib（shared kernel） | `DocumentSequence`（单号流水）；`lib/mail.ts`（SMTP 寄信，环境变量设定） | – |

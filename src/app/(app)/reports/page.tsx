@@ -183,7 +183,15 @@ function SalesTab({ report, money }: { report: SalesReport; money: (c: number) =
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat label="Net sales (incl. GST)" value={money(t.netCents)} hint={`${t.salesCount} sales · average ${money(t.averageSaleCents)}`} />
         <Stat label="Gross profit" value={money(t.profitCents)} hint={`Margin ${(t.marginBps / 100).toFixed(1)}% of ${money(t.revenueCents)} excl. GST`} />
-        <Stat label="GST collected" value={money(t.taxCents)} hint={`Cost of goods ${money(t.costCents)}`} />
+        <Stat
+          label="GST for the period"
+          value={money(report.gstToReportCents)}
+          hint={
+            report.gstToReportCents !== t.taxCents
+              ? `Sales ${money(t.taxCents)}, deposits ${money(report.gstToReportCents - t.taxCents)}`
+              : `Cost of goods ${money(t.costCents)}`
+          }
+        />
         <Stat label="Refunds" value={money(t.refundsCents)} hint={`Discounts ${money(t.discountCents)} · ${t.quantity} items sold`} />
       </div>
 
@@ -304,6 +312,52 @@ function SalesTab({ report, money }: { report: SalesReport; money: (c: number) =
           />
         </Card>
       </div>
+      {report.deposits.receivedCents + report.deposits.refundedCents + report.deposits.appliedCents + report.deposits.forfeitedCents > 0 ? (
+        <Card>
+          <CardHeader
+            title="Customer deposits"
+            description="GST on a deposit is due when it is received; when the order is collected, that GST is not counted again"
+          />
+          <div className="grid gap-6 px-5 py-4 text-sm lg:grid-cols-2">
+            <dl className="space-y-1.5">
+              <div className="flex justify-between">
+                <dt className="text-slate-600">Deposits received</dt>
+                <dd className="tabular-nums">
+                  {money(report.deposits.receivedCents)} <span className="text-xs text-slate-500">(GST {money(report.deposits.receivedTaxCents)})</span>
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-slate-600">Deposits refunded</dt>
+                <dd className="tabular-nums">
+                  −{money(report.deposits.refundedCents)} <span className="text-xs text-slate-500">(GST {money(report.deposits.refundedTaxCents)})</span>
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-slate-600">Used on sales (collected orders)</dt>
+                <dd className="tabular-nums">
+                  {money(report.deposits.appliedCents)} <span className="text-xs text-slate-500">(GST {money(report.deposits.appliedTaxCents)})</span>
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-slate-600">Kept on cancelled orders</dt>
+                <dd className="tabular-nums">{money(report.deposits.forfeitedCents)}</dd>
+              </div>
+            </dl>
+            <ul className="space-y-1.5">
+              {report.deposits.byMethod.map((m) => (
+                <li key={m.methodName} className="flex justify-between">
+                  <span className="text-slate-600">{m.methodName}</span>
+                  <span className="tabular-nums">
+                    {money(m.receivedCents)}
+                    {m.refundedCents > 0 ? <span className="text-xs text-rose-600"> −{money(m.refundedCents)}</span> : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </Card>
+      ) : null}
+
       <p className="text-xs text-slate-500">
         Gross profit = sales without GST − cost of the items sold (cost saved on each sale). Refunds count on the day they were made;
         items put back in stock also take their cost back.

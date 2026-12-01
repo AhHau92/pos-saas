@@ -2,6 +2,7 @@ import type { Prisma } from "@/generated/tenant/client";
 import type { TenantTx } from "@/lib/db/tenant";
 import { NotFoundError } from "@/lib/errors";
 import { normalizePhone } from "./customers.service";
+import { netDeposit } from "./orders";
 
 export type CustomerListItem = {
   id: string;
@@ -84,6 +85,7 @@ export type CustomerDetail = {
   /** Phones / devices bought (for warranty checks) */
   devices: { saleId: string; saleNumber: string; soldAt: string; description: string; imei: string; refunded: boolean }[];
   tradeIns: { id: string; number: string; createdAt: string; totalCents: number; devices: number; settlement: "PAYOUT" | "SALE_CREDIT" }[];
+  orders: { id: string; number: string; createdAt: string; status: "OPEN" | "COMPLETED" | "CANCELLED"; description: string; priceCents: number; depositCents: number }[];
 };
 
 export async function getCustomerDetail(db: TenantTx, id: string): Promise<CustomerDetail> {
@@ -96,6 +98,7 @@ export async function getCustomerDetail(db: TenantTx, id: string): Promise<Custo
         include: { outlet: true, items: true },
       },
       tradeIns: { orderBy: { createdAt: "desc" }, take: 100, include: { _count: { select: { items: true } } } },
+      orders: { orderBy: { createdAt: "desc" }, take: 100, include: { payments: { select: { kind: true, amountCents: true } } } },
     },
   });
   if (!c) throw new NotFoundError("Customer not found");
@@ -139,6 +142,15 @@ export async function getCustomerDetail(db: TenantTx, id: string): Promise<Custo
       totalCents: t.totalCents,
       devices: t._count.items,
       settlement: t.settlement,
+    })),
+    orders: c.orders.map((o) => ({
+      id: o.id,
+      number: o.number,
+      createdAt: o.createdAt.toISOString(),
+      status: o.status,
+      description: o.description,
+      priceCents: o.priceCents,
+      depositCents: netDeposit(o.payments),
     })),
   };
 }

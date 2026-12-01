@@ -43,6 +43,19 @@ const fakeDb = {
     ],
   },
   outlet: { findMany: async () => [{ id: "o-hq", code: "HQ", name: "Headquarters" }, { id: "o-tpy", code: "TPY", name: "Toa Payoh" }] },
+  // a $300 deposit taken and a $100 deposit refunded in the period; an order collected using a $500 deposit
+  orderPayment: {
+    findMany: async () => [
+      { kind: "DEPOSIT", methodName: "Cash", amountCents: 30000, taxCents: 2477 },
+      { kind: "REFUND", methodName: "Cash", amountCents: 10000, taxCents: 826 },
+    ],
+  },
+  customerOrder: {
+    findMany: async ({ where }: { where: { status: string } }) =>
+      where.status === "COMPLETED"
+        ? [{ payments: [{ kind: "DEPOSIT", amountCents: 50000, taxCents: 4128 }] }]
+        : [{ forfeitedCents: 5000 }],
+  },
 } as unknown as TenantTx;
 
 test("sales report: totals, GST, profit with a restocked refund", async () => {
@@ -60,6 +73,21 @@ test("sales report: totals, GST, profit with a restocked refund", async () => {
   assert.equal(r.total.quantity, 1 + 2);
   assert.equal(r.total.discountCents, 5000);
   assert.equal(r.total.averageSaleCents, Math.round((109000 + 3500 + 5000) / 2));
+  // deposits: GST is due when a deposit is received; a collected deposit's GST was reported then
+  assert.deepEqual(
+    { ...r.deposits, byMethod: undefined },
+    {
+      receivedCents: 30000,
+      receivedTaxCents: 2477,
+      refundedCents: 10000,
+      refundedTaxCents: 826,
+      appliedCents: 50000,
+      appliedTaxCents: 4128,
+      forfeitedCents: 5000,
+      byMethod: undefined,
+    },
+  );
+  assert.equal(r.gstToReportCents, r.total.taxCents + 2477 - 826 - 4128);
 });
 
 test("sales report: by day uses the Singapore date, by outlet / staff / product / payments", async () => {

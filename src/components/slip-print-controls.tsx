@@ -3,7 +3,8 @@
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 
-export function SlipPrintControls({ autoPrint }: { autoPrint: boolean }) {
+/** Close / Print bar above an 80 mm slip (hidden when printing). */
+export function SlipPrintControls({ autoPrint, hint = "Print 2 copies: customer + shop" }: { autoPrint: boolean; hint?: string }) {
   useEffect(() => {
     if (!autoPrint) return;
     const timer = window.setTimeout(() => window.print(), 300);
@@ -15,7 +16,7 @@ export function SlipPrintControls({ autoPrint }: { autoPrint: boolean }) {
       <Button variant="secondary" size="sm" onClick={() => window.close()}>
         Close
       </Button>
-      <span className="text-xs text-slate-500">Print 2 copies: customer + shop</span>
+      <span className="text-xs text-slate-500">{hint}</span>
       <Button size="sm" onClick={() => window.print()}>
         Print
       </Button>

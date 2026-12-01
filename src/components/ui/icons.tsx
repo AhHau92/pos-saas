@@ -76,6 +76,7 @@ const PATHS = {
   ),
   store: <path d="M3 9l2-5h14l2 5M4 9v11h16V9M3 9h18M9 20v-6h6v6" />,
   chart: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
+  bookmark: <path d="M6 3h12v18l-6-4-6 4z" />,
   users: (
     <>
       <circle cx="9" cy="8" r="3.5" />

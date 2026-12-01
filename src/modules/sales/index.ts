@@ -88,3 +88,16 @@ export {
   type CashTotals,
   type CashMovementType,
 } from "./cash";
+// Customer orders: deposits / reservations
+export { createOrder, addOrderDeposit, assignOrderUnit, cancelOrder } from "./orders.service";
+export {
+  listOrders,
+  getOrderDetail,
+  getOrderForPos,
+  getOpenOrderSummary,
+  type OrderListItem,
+  type OrderDetail,
+  type PosOrder,
+  type OpenOrderSummary,
+} from "./orders.queries";
+export { ORDER_STATUS_LABELS, depositTax, netDeposit, overdueDays, type OrderStatusValue } from "./orders";

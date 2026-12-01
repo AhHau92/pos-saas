@@ -7,7 +7,7 @@ import { formatDateTime } from "@/lib/time";
 import { getOutletTax } from "@/modules/outlets";
 import { getTradeInDetail, SELLER_ID_LABELS, sellerDeclaration } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
-import { SlipPrintControls } from "./slip-print-controls";
+import { SlipPrintControls } from "@/components/slip-print-controls";
 
 export const metadata: Metadata = { title: "Trade-in slip" };
 

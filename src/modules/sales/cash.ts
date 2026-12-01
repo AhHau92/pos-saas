@@ -68,13 +68,26 @@ export type CashTotals = {
   cashRefundsCents: number;
   /** Buy-backs (trade-ins) paid in cash */
   cashPayoutsCents: number;
+  /** Deposits for customer orders received in cash */
+  cashDepositsCents: number;
+  /** Deposits refunded in cash (cancelled orders) */
+  cashDepositRefundsCents: number;
   cashInCents: number;
   cashOutCents: number;
 };
 
 /** Cash that should be in the drawer. */
 export function expectedCash(t: CashTotals): number {
-  return t.openingCents + t.cashSalesCents - t.cashRefundsCents - t.cashPayoutsCents + t.cashInCents - t.cashOutCents;
+  return (
+    t.openingCents +
+    t.cashSalesCents -
+    t.cashRefundsCents -
+    t.cashPayoutsCents +
+    t.cashDepositsCents -
+    t.cashDepositRefundsCents +
+    t.cashInCents -
+    t.cashOutCents
+  );
 }
 
 /** "Over $5.00" / "Short $12.30" / "Balanced" */

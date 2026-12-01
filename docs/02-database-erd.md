@@ -416,6 +416,43 @@ erDiagram
     }
 ```
 
+**订金 / 预留（Orders，见 04 §12）**
+
+```mermaid
+erDiagram
+    CUSTOMER ||--o{ CUSTOMER_ORDER : ""
+    CUSTOMER_ORDER ||--|{ ORDER_PAYMENT : "订金 / 退订金"
+    CUSTOMER_ORDER }o--o| STOCK_UNIT : "预留的手机"
+    CUSTOMER_ORDER |o--o| SALE : "取货"
+    CASH_SESSION ||--o{ ORDER_PAYMENT : "现金"
+
+    CUSTOMER_ORDER {
+        string number UK "ORD-2026-00001"
+        string outletId FK
+        string customerId FK
+        enum status "OPEN / COMPLETED / CANCELLED"
+        string variantId FK
+        string stockUnitId FK "预购时为空"
+        string description "快照"
+        int priceCents "约定价格（含 GST）"
+        datetime holdUntil
+        string saleId FK "取货的销售单（唯一）"
+        int forfeitedCents "取消时没收"
+        string cancelReason
+    }
+    ORDER_PAYMENT {
+        string orderId FK
+        enum kind "DEPOSIT / REFUND"
+        string paymentMethodId FK
+        int amountCents
+        int taxCents "包含的 GST（收到时报）"
+        string cashSessionId FK
+    }
+```
+
+- `PaymentMethod.isDeposit`：系统的「Deposit」付款方式（取货时订金当作付款），不显示在收银按钮。
+- `CashSession.cashDepositsCents` / `cashDepositRefundsCents`：关钱箱时的现金订金快照。
+
 - `Sale.cashSessionId`、`Refund.cashSessionId`、`TradeIn.cashSessionId`：交易当时这间店开着的钱箱（可为空：旧资料，或关掉「必须先开钱箱」时没开）。
 
 ### 2.7 组织与设置

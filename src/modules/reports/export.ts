@@ -48,7 +48,8 @@ export function salesReportWorkbook(report: SalesReport, title: string): Uint8Ar
         ["Gross sales (incl. GST)", $(t.salesCents)],
         ["Refunds", $(t.refundsCents)],
         ["Net sales (incl. GST)", $(t.netCents)],
-        ["GST", $(t.taxCents)],
+        ["GST on sales", $(t.taxCents)],
+        ["GST for the period (incl. deposits)", $(report.gstToReportCents)],
         ["Revenue (excl. GST)", $(t.revenueCents)],
         ["Cost of goods", $(t.costCents)],
         ["Gross profit", $(t.profitCents)],
@@ -85,6 +86,17 @@ export function salesReportWorkbook(report: SalesReport, title: string): Uint8Ar
       name: "By brand",
       columns: [{ header: "Brand", width: 20 }, ...FIGURE_COLUMNS.slice(1)],
       rows: report.byBrand.map((b) => [b.brand, ...figureCells(b).slice(1)]),
+    },
+    {
+      name: "Deposits",
+      columns: [{ header: "Customer deposits", width: 40 }, { header: "Amount", type: "money" }, { header: "GST", type: "money" }],
+      rows: [
+        ["Received", $(report.deposits.receivedCents), $(report.deposits.receivedTaxCents)],
+        ["Refunded", $(report.deposits.refundedCents), $(report.deposits.refundedTaxCents)],
+        ["Used on sales (GST reported when received)", $(report.deposits.appliedCents), $(report.deposits.appliedTaxCents)],
+        ["Kept on cancelled orders", $(report.deposits.forfeitedCents), null],
+        ...report.deposits.byMethod.map((m) => [`Received by ${m.methodName}`, $(m.receivedCents - m.refundedCents), null] as (string | number | null)[]),
+      ],
     },
     {
       name: "Payments",

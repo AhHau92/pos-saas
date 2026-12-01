@@ -43,7 +43,7 @@ export async function refundSale(
 
       const method = await tx.paymentMethod.findUnique({ where: { id: data.paymentMethodId } });
       if (!method || !method.isActive) throw new ValidationError("Unknown or inactive refund method");
-      if (method.isTradeIn) throw new ValidationError("Choose how the money goes back to the customer (cash, card, PayNow …)");
+      if (method.isTradeIn || method.isDeposit) throw new ValidationError("Choose how the money goes back to the customer (cash, card, PayNow …)");
       // A cash refund comes out of this outlet's open drawer
       const cashSessionId = await cashSessionFor(tx, ctx.outletId, { kind: "refund", isCash: method.isCash });
 

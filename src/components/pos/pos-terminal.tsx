@@ -22,7 +22,7 @@ import { isValidEmail } from "@/lib/contact";
 import { centsToInput, formatMoney, parseMoneyToCents } from "@/lib/money";
 import type { AvailableUnit } from "@/modules/inventory/client";
 import type { ProductTypeValue, VariantSearchResult } from "@/modules/products/client";
-import { priceLines, type CustomerDTO, type PosLookupResult, type PosUnit, type ReceiptShare } from "@/modules/sales/client";
+import { priceLines, type CustomerDTO, type PosLookupResult, type PosOrder, type PosUnit, type ReceiptShare } from "@/modules/sales/client";
 
 type PaymentMethodOption = { id: string; name: string; isCash: boolean };
 
@@ -40,6 +40,8 @@ type Props = {
   tradeInRules: TradeInRules;
   /** Open cash drawer at this outlet, e.g. "CS-2026-00001 · since 1 Dec 2026, 12:32 pm" */
   drawerLabel: string | null;
+  /** Collecting a customer order (deposit): its item goes in the cart and the deposit is applied */
+  order: PosOrder | null;
 };
 
 type CartLine = {
@@ -55,6 +57,8 @@ type CartLine = {
   discountCents: number;
   /** on-hand limit for quantity items */
   maxQuantity: number | null;
+  /** The item of the order being collected: price agreed, cannot be removed */
+  orderLine?: boolean;
 };
 
 type PaymentLine = {
@@ -85,6 +89,7 @@ export function PosTerminal({
   canTradeIn,
   tradeInRules,
   drawerLabel,
+  order: initialOrder,
 }: Props) {
   const money = (cents: number) => formatMoney(cents, currency);
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -94,9 +99,33 @@ export function PosTerminal({
   const [results, setResults] = useState<VariantSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
-  const [cart, setCart] = useState<CartLine[]>([]);
+  const [order, setOrder] = useState<PosOrder | null>(initialOrder);
+  const [cart, setCart] = useState<CartLine[]>(() =>
+    initialOrder
+      ? [
+          {
+            key: `order-${initialOrder.id}`,
+            variantId: initialOrder.line.variantId,
+            stockUnitId: initialOrder.line.stockUnitId,
+            identifier: initialOrder.line.identifier,
+            label: initialOrder.line.label,
+            sku: initialOrder.line.sku,
+            productType: initialOrder.line.productType,
+            quantity: 1,
+            unitPriceCents: initialOrder.line.priceCents,
+            discountCents: 0,
+            maxQuantity: null,
+            orderLine: true,
+          },
+        ]
+      : [],
+  );
   const [payments, setPayments] = useState<PaymentLine[]>([]);
-  const [customer, setCustomer] = useState<CustomerState>({ id: null, name: "", phone: "", email: "" });
+  const [customer, setCustomer] = useState<CustomerState>(
+    initialOrder
+      ? { id: initialOrder.customer.id, name: initialOrder.customer.name, phone: initialOrder.customer.phone ?? "", email: initialOrder.customer.email ?? "" }
+      : { id: null, name: "", phone: "", email: "" },
+  );
   const [customerMatches, setCustomerMatches] = useState<CustomerDTO[]>([]);
   const [notes, setNotes] = useState("");
   const [picker, setPicker] = useState<{ variant: VariantSearchResult; units: AvailableUnit[]; loading: boolean; filter: string } | null>(null);
@@ -171,8 +200,9 @@ export function PosTerminal({
   const totalCents = pricing.totals?.totalCents ?? 0;
   // A trade-in is a part payment: GST stays on the full sale total (IRAS), the customer pays the rest.
   const tradeInCreditCents = tradeIn ? draftTotal(tradeIn) : 0;
-  const tradeInTooHigh = tradeInCreditCents > totalCents;
-  const dueCents = Math.max(0, totalCents - tradeInCreditCents);
+  const depositCreditCents = order?.depositCents ?? 0;
+  const tradeInTooHigh = tradeInCreditCents + depositCreditCents > totalCents;
+  const dueCents = Math.max(0, totalCents - tradeInCreditCents - depositCreditCents);
   const paymentCents = payments.map((p) => parseMoneyToCents(p.amount));
   const paidCents = paymentCents.reduce<number>((s, c) => s + (c ?? 0), 0);
   const nonCashCents = payments.reduce((s, p, i) => s + (p.isCash ? 0 : (paymentCents[i] ?? 0)), 0);
@@ -405,6 +435,7 @@ export function PosTerminal({
           receiptEmail: receiptEmail || null,
           notes: notes.trim() || null,
           tradeIn: tradeIn ? tradeInPayload(tradeIn) : null,
+          orderId: order?.id ?? null,
         },
       });
       currentSale.current = sale.id;
@@ -421,7 +452,15 @@ export function PosTerminal({
     }
   }
 
+  /** Stop collecting the order (the order stays open). */
+  function dropOrder() {
+    setOrder(null);
+    setCart((c) => c.filter((l) => !l.orderLine));
+    if (typeof window !== "undefined" && window.location.search.includes("order=")) window.history.replaceState(null, "", "/pos");
+  }
+
   function newSale() {
+    if (order) dropOrder();
     currentSale.current = null;
     setShare(null);
     setEmailStatus(null);
@@ -508,6 +547,16 @@ export function PosTerminal({
           ) : null}
         </div>
 
+        {order ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
+            <span>
+              Collecting order <strong>{order.number}</strong> for {order.customer.name} — deposit {money(order.depositCents)} is taken off the total.
+            </span>
+            <button type="button" className="text-xs text-indigo-700 underline" onClick={dropOrder}>
+              Not now
+            </button>
+          </div>
+        ) : null}
         <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
             <h2 className="text-sm font-semibold">Cart · {outletLabel}</h2>
@@ -518,7 +567,14 @@ export function PosTerminal({
                 </Link>
               ) : null}
               {cart.length > 0 ? (
-                <button type="button" className="text-xs text-rose-600 hover:underline" onClick={() => setCart([])}>
+                <button
+                  type="button"
+                  className="text-xs text-rose-600 hover:underline"
+                  onClick={() => {
+                    setCart([]);
+                    if (order) dropOrder();
+                  }}
+                >
                   Clear
                 </button>
               ) : null}
@@ -558,7 +614,12 @@ export function PosTerminal({
                       )}
                     </div>
                     <div className="col-span-4 md:col-span-2">
-                      <MoneyInput value={line.unitPriceCents} onChange={(c) => updateLine(line.key, { unitPriceCents: c })} ariaLabel="Unit price" />
+                      <MoneyInput
+                        value={line.unitPriceCents}
+                        onChange={(c) => updateLine(line.key, { unitPriceCents: c })}
+                        ariaLabel="Unit price"
+                        disabled={line.orderLine}
+                      />
                     </div>
                     <div className="col-span-3 md:col-span-2">
                       <MoneyInput value={line.discountCents} onChange={(c) => updateLine(line.key, { discountCents: c })} ariaLabel="Discount" />
@@ -566,7 +627,7 @@ export function PosTerminal({
                     <div className="col-span-2 flex items-center justify-end gap-2 md:col-span-1">
                       <button
                         type="button"
-                        onClick={() => setCart((c) => c.filter((l) => l.key !== line.key))}
+                        onClick={() => (line.orderLine ? dropOrder() : setCart((c) => c.filter((l) => l.key !== line.key)))}
                         className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                         aria-label="Remove"
                       >
@@ -665,19 +726,25 @@ export function PosTerminal({
               <dt>Total</dt>
               <dd className="tabular-nums">{money(totalCents)}</dd>
             </div>
+            {order && depositCreditCents > 0 ? (
+              <div className="flex justify-between text-slate-600">
+                <dt>Deposit · {order.number}</dt>
+                <dd className="tabular-nums">−{money(depositCreditCents)}</dd>
+              </div>
+            ) : null}
             {tradeIn ? (
-              <>
-                <div className="flex justify-between text-slate-600">
-                  <dt>
-                    Trade-in · {tradeIn.devices.length} device{tradeIn.devices.length === 1 ? "" : "s"}
-                  </dt>
-                  <dd className="tabular-nums">−{money(tradeInCreditCents)}</dd>
-                </div>
-                <div className="flex justify-between text-base font-semibold text-slate-900">
-                  <dt>Amount due</dt>
-                  <dd className="tabular-nums">{money(dueCents)}</dd>
-                </div>
-              </>
+              <div className="flex justify-between text-slate-600">
+                <dt>
+                  Trade-in · {tradeIn.devices.length} device{tradeIn.devices.length === 1 ? "" : "s"}
+                </dt>
+                <dd className="tabular-nums">−{money(tradeInCreditCents)}</dd>
+              </div>
+            ) : null}
+            {tradeIn || (order && depositCreditCents > 0) ? (
+              <div className="flex justify-between text-base font-semibold text-slate-900">
+                <dt>Amount due</dt>
+                <dd className="tabular-nums">{money(dueCents)}</dd>
+              </div>
             ) : null}
           </dl>
           {canTradeIn ? (
@@ -694,7 +761,11 @@ export function PosTerminal({
           ) : null}
           {tradeInTooHigh && cart.length > 0 ? (
             <div className="mt-2">
-              <Alert tone="amber">The trade-in is worth more than this sale. Lower the trade-in price, or record it under Trade-ins → Buy a device.</Alert>
+              <Alert tone="amber">
+                {order && !tradeIn
+                  ? "The deposit is more than this sale. Check the prices, or cancel the order and refund the difference."
+                  : "The trade-in (and deposit) are worth more than this sale. Lower the trade-in price, or record it under Trade-ins → Buy a device."}
+              </Alert>
             </div>
           ) : null}
           {pricing.error ? (

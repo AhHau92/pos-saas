@@ -36,3 +36,6 @@ export type { CashTotals, CashMovementType } from "./cash";
 export type { CashCloseResult } from "./cash.service";
 export type { CashDrawerState, OpenCashSession, CashMovementView, CashSessionListItem, CashSessionDetail, DrawerStatus } from "./cash.queries";
 export type { CustomerListItem, CustomerDetail } from "./customers.queries";
+export { ORDER_STATUS_LABELS, depositTax, netDeposit, overdueDays } from "./orders";
+export type { OrderStatusValue } from "./orders";
+export type { OrderListItem, OrderDetail, PosOrder } from "./orders.queries";

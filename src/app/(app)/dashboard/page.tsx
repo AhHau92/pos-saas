@@ -8,7 +8,7 @@ import { formatMoney } from "@/lib/money";
 import { firstParam, type SearchParams } from "@/lib/page";
 import { formatDateTime } from "@/lib/time";
 import { getDashboard } from "@/modules/reports";
-import { differenceLabel, listDrawerStatus } from "@/modules/sales";
+import { differenceLabel, getOpenOrderSummary, listDrawerStatus } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -18,10 +18,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
   const sp = await searchParams;
   const canSeeAll = can(ctx.role, "reports.view") && ctx.outlets.length > 1;
   const allOutlets = canSeeAll && firstParam(sp.scope) === "all";
-  const [profile, data, drawers] = await Promise.all([
+  const outletScope = allOutlets ? ctx.outlets.map((o) => o.id) : [ctx.outletId];
+  const [profile, data, drawers, orders] = await Promise.all([
     getBusinessProfile(ctx.db),
     getDashboard(ctx.db, { outletId: ctx.outletId, allOutlets }),
-    can(ctx.role, "cash.view") ? listDrawerStatus(ctx.db, allOutlets ? ctx.outlets.map((o) => o.id) : [ctx.outletId]) : Promise.resolve([]),
+    can(ctx.role, "cash.view") ? listDrawerStatus(ctx.db, outletScope) : Promise.resolve([]),
+    can(ctx.role, "orders.create") ? getOpenOrderSummary(ctx.db, outletScope) : Promise.resolve(null),
   ]);
   // Blind count: cashiers do not see the expected cash of an open drawer
   const showExpected = can(ctx.role, "cash.viewExpected") || !profile.cashBlindClose;
@@ -132,6 +134,31 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
               </ul>
             )}
           </Card>
+
+          {orders && orders.open > 0 ? (
+            <Card>
+              <CardHeader title="Orders & deposits" description={`${orders.open} open · deposits held ${money(orders.depositsCents)}`} />
+              <ul className="divide-y divide-slate-100 text-sm">
+                {orders.overdue > 0 ? (
+                  <li className="flex justify-between px-5 py-2.5">
+                    <span className="text-rose-700">Past the keep-until date</span>
+                    <span className="font-medium tabular-nums">{orders.overdue}</span>
+                  </li>
+                ) : null}
+                {orders.waitingForStock > 0 ? (
+                  <li className="flex justify-between px-5 py-2.5">
+                    <span className="text-amber-700">Pre-orders waiting for stock</span>
+                    <span className="font-medium tabular-nums">{orders.waitingForStock}</span>
+                  </li>
+                ) : null}
+              </ul>
+              <div className="border-t border-slate-100 px-5 py-2.5 text-sm">
+                <Link href="/orders" className="font-medium text-indigo-600 hover:underline">
+                  View orders →
+                </Link>
+              </div>
+            </Card>
+          ) : null}
 
           {drawers.length > 0 ? (
             <Card>

@@ -17,6 +17,8 @@ export function CashSummary({ totals, currency }: { totals: CashTotals; currency
     { label: "Cash sales (after change)", cents: totals.cashSalesCents, sign: "+" },
     { label: "Cash refunds", cents: totals.cashRefundsCents, sign: "−" },
     { label: "Buy-backs paid in cash", cents: totals.cashPayoutsCents, sign: "−" },
+    { label: "Deposits received in cash", cents: totals.cashDepositsCents, sign: "+" },
+    { label: "Deposits refunded in cash", cents: totals.cashDepositRefundsCents, sign: "−" },
     { label: "Cash in", cents: totals.cashInCents, sign: "+" },
     { label: "Cash out", cents: totals.cashOutCents, sign: "−" },
   ];

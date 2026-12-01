@@ -23,6 +23,10 @@ export const PERMISSIONS = {
   "cash.view": ALL,
   /** See the expected cash before counting (others count blind when the setting is on) */
   "cash.viewExpected": MANAGEMENT,
+  /** Take deposits / reserve phones; collect them at the POS */
+  "orders.create": ALL,
+  /** Cancel an order: refund or keep the deposit (manager decides) */
+  "orders.cancel": MANAGEMENT,
   "customers.manage": ALL,
   "products.view": ALL,
   "products.manage": MANAGEMENT,

@@ -39,6 +39,7 @@ import {
   tradeInTotal,
 } from "../src/modules/sales/tradein";
 import { effectiveTax } from "../src/modules/outlets/tax";
+import { depositTax, netDeposit, overdueDays } from "../src/modules/sales/orders";
 import {
   denominationLabel,
   denominationsFor,
@@ -493,11 +494,13 @@ test("cash drawer: expected cash = opening + cash sales − refunds − buy-back
     cashSalesCents: 39000, // $300 + $90 cash (change already taken off)
     cashRefundsCents: 3500,
     cashPayoutsCents: 15000,
+    cashDepositsCents: 30000,
+    cashDepositRefundsCents: 10000,
     cashInCents: 5000,
     cashOutCents: 1250,
   });
-  assert.equal(expected, 20000 + 39000 - 3500 - 15000 + 5000 - 1250);
-  assert.equal(expected, 44250);
+  assert.equal(expected, 20000 + 39000 - 3500 - 15000 + 30000 - 10000 + 5000 - 1250);
+  assert.equal(expected, 64250);
 });
 
 test("cash drawer: counting notes and coins", () => {
@@ -524,5 +527,26 @@ test("cash drawer permissions: everyone operates, only management sees the expec
   assert.equal(can("CASHIER", "cash.operate"), true);
   assert.equal(can("CASHIER", "cash.viewExpected"), false);
   assert.equal(can("MANAGER", "cash.viewExpected"), true);
+});
+
+// ───────────── customer orders (deposits) ─────────────
+
+test("deposits: GST share of a part payment, net deposit, overdue days", () => {
+  // $300 deposit at 9% GST (inclusive): 300 × 9/109 = 24.77
+  assert.equal(depositTax(30000, 900), 2477);
+  assert.equal(depositTax(30000, 0), 0, "outlet of a company without GST");
+  assert.equal(depositTax(0, 900), 0);
+  assert.equal(
+    netDeposit([
+      { kind: "DEPOSIT", amountCents: 30000 },
+      { kind: "DEPOSIT", amountCents: 20000 },
+      { kind: "REFUND", amountCents: 10000 },
+    ]),
+    40000,
+  );
+  const now = new Date("2026-12-10T12:00:00Z");
+  assert.equal(overdueDays("2026-12-07T16:00:00Z", now), 2);
+  assert.equal(overdueDays("2026-12-12T16:00:00Z", now), 0);
+  assert.equal(overdueDays(null, now), 0);
 });
 

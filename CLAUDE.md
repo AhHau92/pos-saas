@@ -80,6 +80,11 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
   tx functions (`createProductTx`, `addVariantsTx`, `createAdjustmentDocument` + `receiveStock`, `insertCustomerTx`).
   Spreadsheets: `src/lib/xlsx.ts` (no dependency) — `buildXlsx` for downloads, `readSpreadsheet` for uploads.
 - Reports (`src/modules/reports`): revenue excl. GST − `SaleItem.unitCostCents`; refunds count on their own day/outlet.
+- Unit statuses: only `IN_STOCK` sells / transfers. `RESERVED` (customer order), `IN_REPAIR`, `ON_HOLD` are off sale with
+  `statusNote`; change them only with `setUnitStatus` (writes HOLD/RELEASE movements). `RESERVED` is changed only by orders.
+- Customer orders (`src/modules/sales/orders*.ts`): deposits are `OrderPayment`s with their GST share (`depositTax`), in the
+  cash drawer when cash; collecting at the POS passes `orderId` to checkout, which releases the reserved unit and adds a
+  payment with the system `isDeposit` method. Cancel = manager decides the refund; the rest is `forfeitedCents`.
 - This is a SaaS for many phone shops: shop-specific rules are settings with sensible Singapore defaults, not code.
 - Prisma 7: import the client and types from `@/generated/tenant/client`, enums from `@/generated/tenant/enums`.
   Clients use the `@prisma/adapter-pg` driver adapter. Generated code is in `src/generated/` (git-ignored).

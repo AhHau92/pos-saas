@@ -121,6 +121,28 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
         )}
       </Card>
 
+      {c.orders.length > 0 ? (
+        <Card>
+          <CardHeader title="Orders & deposits" />
+          <ul className="divide-y divide-slate-100 text-sm">
+            {c.orders.map((o) => (
+              <li key={o.id} className="flex justify-between gap-3 px-5 py-2.5">
+                <span>
+                  <Link href={`/orders/${o.id}`} className="text-indigo-600 hover:underline">
+                    {o.number}
+                  </Link>{" "}
+                  · {formatDate(o.createdAt)} · {o.description}{" "}
+                  <Badge tone={o.status === "OPEN" ? "blue" : o.status === "COMPLETED" ? "green" : "gray"}>
+                    {o.status === "OPEN" ? "Open" : o.status === "COMPLETED" ? "Collected" : "Cancelled"}
+                  </Badge>
+                </span>
+                <span className="whitespace-nowrap tabular-nums">deposit {money(o.depositCents)}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+
       {c.tradeIns.length > 0 ? (
         <Card>
           <CardHeader title="Trade-ins" description="Devices this customer sold to us" />

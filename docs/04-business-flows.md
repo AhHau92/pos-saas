@@ -315,3 +315,32 @@ flowchart LR
 
 表头可以是别的系统常用的名称（例如 IMEI、Qty、Price、Mobile），顺序不限；不认识的栏位会被忽略并列出来。
 
+## 12. 订金 / 预留 / 预购（Orders & deposits）
+
+菜单 **Orders & deposits**。一张订单（`ORD-` 单号）= 一位顾客 + 一件商品 + 订金：
+
+| 情况 | 怎么做 | 手机状态 |
+| --- | --- | --- |
+| **预留店里的手机** | New order → Reserve a phone in stock → 扫 IMEI | `IN_STOCK → RESERVED`（POS 卖不出去、调不走） |
+| **预购（还没到货）** | New order → Pre-order → 选 SKU | 到货后在订单按 **Phone arrived — assign IMEI** → `RESERVED` |
+
+```mermaid
+flowchart LR
+    N[收订金<br/>可分几次] --> R{有指定手机?}
+    R -->|有| RES[手机 RESERVED]
+    R -->|预购| W[等货] --> A[到货：扫 IMEI 分配] --> RES
+    RES --> C[POS 取货<br/>/pos?order=…]
+    C --> S[销售单：订金当作付款<br/>手机先释放再卖出]
+    RES --> X[取消（经理）<br/>退回多少由经理决定]
+    X --> B[手机回到库存]
+```
+
+- **订金是部分货款**：约定价格（含 GST）、订金可以收几次（总额不能超过价格）、可以设定「留到哪一天」（过期显示 Overdue）。
+- **顾客资料必须有名字和电话**（到货 / 取货时联络用）。
+- **收据**：订单页面按 **Deposit receipt** 打印 80mm 订金收据（订单号、商品 / IMEI、约定价格、每笔订金、GST、余额、留到哪天）。
+- **POS 取货**：订单页面按 **Collect at POS** → POS 自动放入那台手机（约定价格、不能删除或改价）、带出顾客、订金当作一笔付款（系统付款方式 `Deposit`，`PaymentMethod.isDeposit`）。可以再加配件、用 Trade-in。结账时服务器在同一个交易里：锁定订单 → 手机 `RESERVED → IN_STOCK`（RELEASE）→ 正常卖出（SALE）→ 订单改为已取货、记下销售单号。必须在订单所属的门店取货。
+- **取消**：只有经理 / 店主（`orders.cancel`）。输入要退回多少（0 = 全部没收），选退款方式，写原因；手机回到库存；没收的金额记在订单上（`forfeitedCents`）。
+- **钱箱**：现金订金、现金退订金都算进当时开着的钱箱（`OrderPayment.cashSessionId`）；钱箱的应有现金 = … + 现金订金 − 现金退订金。
+- **GST（IRAS）**：订金如果是货款的一部分，**收到时就要报 GST**（就算以后可能退回）。每笔订金存下它包含的 GST（`OrderPayment.taxCents` = 金额 × 税率 ÷ (1 + 税率)，用门店所属公司的税率）。报表的「GST for the period」= 销售 GST + 收到订金的 GST − 退回订金的 GST − 本期取货订单的订金 GST（那部分以前已经报过）。**请和会计确认。**
+- Dashboard 显示进行中的订单、过期的、等货的预购，以及收着的订金总额；顾客页面显示他的订单。
+
