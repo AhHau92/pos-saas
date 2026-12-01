@@ -67,6 +67,10 @@ enum MovementType {
   HOLD
   /// Unit back on sale
   RELEASE
+  /// Part used in a repair job
+  REPAIR_PART
+  /// Part taken back from a repair job (not used after all)
+  REPAIR_PART_RETURN
 }
 
 enum DocumentType {
@@ -176,6 +180,10 @@ model BusinessProfile {
   cashRequireOpenDrawer     Boolean @default(true)
   /// Cash drawer: cashiers count the cash before they see the expected amount (blind count)
   cashBlindClose            Boolean @default(true)
+  /// Repairs: default warranty on a repair, in days (0 = none)
+  repairWarrantyDays        Int     @default(90)
+  /// Repairs: terms printed on the repair ticket (empty = the built-in Singapore wording)
+  repairTerms               String?
   updatedAt         DateTime @updatedAt
 }
 
@@ -226,6 +234,8 @@ model Outlet {
   tradeIns       TradeIn[]
   cashSessions   CashSession[]
   orders         CustomerOrder[]
+  repairJobs     RepairJob[]
+  repairLines    RepairLine[]
 }
 
 model User {
@@ -261,6 +271,8 @@ model User {
   ordersCreated       CustomerOrder[]     @relation("OrderCreatedBy")
   ordersCancelled     CustomerOrder[]     @relation("OrderCancelledBy")
   orderPayments       OrderPayment[]      @relation("OrderPaymentCreatedBy")
+  repairsCreated      RepairJob[]         @relation("RepairCreatedBy")
+  repairUpdates       RepairUpdate[]      @relation("RepairUpdateBy")
 }
 
 /// Running counters for document numbers (PO-2026-00001 ...)
@@ -296,6 +308,8 @@ model Product {
   category    Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   description String?
   isActive    Boolean          @default(true)
+  /// Created by the system (e.g. "Repair service"): not offered in product search, used only by its feature
+  isSystem    Boolean          @default(false)
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
   variants    ProductVariant[]
@@ -333,6 +347,7 @@ model ProductVariant {
   saleItems          SaleItem[]
   tradeInItems       TradeInItem[]
   orders             CustomerOrder[]
+  repairLines        RepairLine[]
 
   @@index([productId])
 }
@@ -611,6 +626,7 @@ model Customer {
   sales     Sale[]
   tradeIns  TradeIn[]
   orders    CustomerOrder[]
+  repairJobs RepairJob[]
 }
 
 model PaymentMethod {
@@ -674,6 +690,8 @@ model Sale {
   tradeIn       TradeIn?
   /// Customer order (deposit) collected with this sale
   order         CustomerOrder?
+  /// Repair job paid with this sale
+  repairJob     RepairJob?
   /// Cash drawer session open at the outlet when the sale was made (cash payments count towards it)
   cashSessionId String?
   cashSession   CashSession? @relation(fields: [cashSessionId], references: [id])
@@ -1038,5 +1056,132 @@ model OrderPayment {
   @@index([orderId])
   @@index([createdAt])
   @@index([cashSessionId])
+}
+
+// ───────────────────────── Repair jobs (owned by sales) ─────────────────────────
+
+enum RepairStatus {
+  /// Device received, checking
+  RECEIVED
+  /// Quote given, waiting for the customer
+  QUOTED
+  /// Being repaired (customer approved)
+  IN_PROGRESS
+  WAITING_PARTS
+  /// At an outside repairer
+  SENT_OUT
+  /// Done (repaired or not) — waiting for the customer
+  READY
+  COLLECTED
+  CANCELLED
+}
+
+enum RepairBy {
+  IN_HOUSE
+  OUTSIDE
+}
+
+enum RepairOutcome {
+  REPAIRED
+  NOT_REPAIRED
+}
+
+enum RepairLineKind {
+  /// Labour / service fee
+  LABOUR
+  /// Part from our stock (deducted when added)
+  PART_STOCK
+  /// Part bought for this job (cost recorded only)
+  PART_OTHER
+}
+
+/// A customer's device in for repair. Paid at the POS (one "Repair service" line whose cost is the parts +
+/// outside repairer cost). See docs/04-business-flows.md §13.
+model RepairJob {
+  id               String         @id @default(cuid())
+  /// RJ-2026-00001
+  number           String         @unique
+  outletId         String
+  outlet           Outlet         @relation(fields: [outletId], references: [id])
+  customerId       String
+  customer         Customer       @relation(fields: [customerId], references: [id])
+  status           RepairStatus   @default(RECEIVED)
+  /// e.g. "iPhone 13 Pro 256GB Graphite"
+  device           String
+  /// IMEI / serial of the customer's device (optional)
+  identifier       String?
+  /// What the customer says is wrong
+  problem          String
+  /// Condition at intake: { screenCracked: true, … }
+  condition        Json?
+  /// SIM tray, case, charger …
+  accessories      String?
+  /// Estimate at intake (incl. GST)
+  estimateCents    Int?
+  repairBy         RepairBy       @default(IN_HOUSE)
+  /// Outside repairer
+  vendorName       String?
+  vendorCostCents  Int            @default(0)
+  sentOutAt        DateTime?
+  backAt           DateTime?
+  quotedAt         DateTime?
+  approvedAt       DateTime?
+  expectedAt       DateTime?
+  outcome          RepairOutcome?
+  readyAt          DateTime?
+  collectedAt      DateTime?
+  /// Repair warranty in days (printed on the receipt line)
+  warrantyDays     Int?
+  notes            String?
+  saleId           String?        @unique
+  sale             Sale?          @relation(fields: [saleId], references: [id])
+  cancelReason     String?
+  createdById      String
+  createdBy        User           @relation("RepairCreatedBy", fields: [createdById], references: [id])
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  lines            RepairLine[]
+  updates          RepairUpdate[]
+
+  @@index([outletId, status])
+  @@index([customerId])
+  @@index([createdAt])
+}
+
+/// A charge on a repair job: labour, a part from stock (deducted from stock when added) or a part bought for it.
+model RepairLine {
+  id          String          @id @default(cuid())
+  jobId       String
+  job         RepairJob       @relation(fields: [jobId], references: [id])
+  kind        RepairLineKind
+  description String
+  /// Stock part
+  variantId   String?
+  variant     ProductVariant? @relation(fields: [variantId], references: [id])
+  /// Stock part: the outlet whose stock it came from (and goes back to if removed)
+  outletId    String?
+  outlet      Outlet?         @relation(fields: [outletId], references: [id])
+  quantity    Int             @default(1)
+  /// Charged to the customer, each, incl. GST
+  priceCents  Int
+  /// Our cost, each
+  costCents   Int             @default(0)
+  createdAt   DateTime        @default(now())
+
+  @@index([jobId])
+}
+
+/// Timeline of a repair job: status changes and notes.
+model RepairUpdate {
+  id        String        @id @default(cuid())
+  jobId     String
+  job       RepairJob     @relation(fields: [jobId], references: [id])
+  status    RepairStatus
+  note      String?
+  userId    String
+  user      User          @relation("RepairUpdateBy", fields: [userId], references: [id])
+  createdAt DateTime      @default(now())
+
+  @@index([jobId])
 }
 

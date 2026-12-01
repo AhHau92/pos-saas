@@ -453,6 +453,55 @@ erDiagram
 - `PaymentMethod.isDeposit`：系统的「Deposit」付款方式（取货时订金当作付款），不显示在收银按钮。
 - `CashSession.cashDepositsCents` / `cashDepositRefundsCents`：关钱箱时的现金订金快照。
 
+**维修单（Repairs，见 04 §13）**
+
+```mermaid
+erDiagram
+    CUSTOMER ||--o{ REPAIR_JOB : ""
+    REPAIR_JOB ||--o{ REPAIR_LINE : "工钱 / 零件"
+    REPAIR_JOB ||--|{ REPAIR_UPDATE : "Timeline"
+    REPAIR_LINE }o--o| PRODUCT_VARIANT : "库存零件"
+    REPAIR_JOB |o--o| SALE : "取机付款"
+
+    REPAIR_JOB {
+        string number UK "RJ-2026-00001"
+        string outletId FK "接单门店（取机也在这里）"
+        string customerId FK
+        enum status "RECEIVED / QUOTED / IN_PROGRESS / WAITING_PARTS / SENT_OUT / READY / COLLECTED / CANCELLED"
+        string device "顾客的设备（不进库存）"
+        string identifier "IMEI / 序号（可选）"
+        string problem
+        json condition "收机状况 YES / NO / NA"
+        string accessories
+        int estimateCents
+        enum repairBy "IN_HOUSE / OUTSIDE"
+        string vendorName "外送师傅"
+        int vendorCostCents "外送成本"
+        enum outcome "REPAIRED / NOT_REPAIRED"
+        int warrantyDays
+        string saleId FK "取机的销售单（唯一）"
+    }
+    REPAIR_LINE {
+        string jobId FK
+        enum kind "LABOUR / PART_STOCK / PART_OTHER"
+        string description
+        string variantId FK "库存零件"
+        string outletId FK "零件从哪间店扣"
+        int quantity
+        int priceCents "顾客付，含 GST"
+        int costCents "我们的成本"
+    }
+    REPAIR_UPDATE {
+        string jobId FK
+        enum status
+        string note
+        string userId FK
+    }
+```
+
+- `Product.isSystem`：系统建立的商品（例如 Repair service，SKU `SVC-REPAIR`）：POS 搜不到、不能编辑，只能通过维修单卖出。
+- `BusinessProfile.repairWarrantyDays`（默认 90）/ `repairTerms`（维修单条款，空白 = 系统默认）。
+
 - `Sale.cashSessionId`、`Refund.cashSessionId`、`TradeIn.cashSessionId`：交易当时这间店开着的钱箱（可为空：旧资料，或关掉「必须先开钱箱」时没开）。
 
 ### 2.7 组织与设置

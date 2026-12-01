@@ -43,7 +43,7 @@ stateDiagram-v2
 | `DEFECTIVE` | 故障 / 待维修 | ❌ | 所在门店 |
 | `WRITTEN_OFF` | 已报损 / 遗失 / 报废 | ❌ | 最后所在门店 |
 | `RESERVED` | 顾客付了订金，留给他 | ❌（只能由那张订单卖出） | 所在门店 |
-| `IN_REPAIR` | 我们自己的库存机送修中 | ❌ | 所属门店 |
+| `IN_REPAIR` | 我们自己的库存机送修中（顾客的机用「维修单」，不进库存） | ❌ | 所属门店 |
 | `ON_HOLD` | 暂扣：待检查、待清资料、展示机、警方要求、纠纷… | ❌ | 所在门店 |
 
 - **只有 `IN_STOCK` 卖得出去**：POS 扫到其他状态的 IMEI 会显示「This unit is in repair (Ah Seng Repair) — it cannot be sold」。调货也只能调 `IN_STOCK`。
@@ -72,6 +72,8 @@ stateDiagram-v2
 | `ADJUSTMENT_OUT` | − | 盘亏、损坏、遗失、标记故障 | `ADJUSTMENT` |
 | `HOLD` | − | IMEI 暂停销售：预留 / 送修 / 暂扣 | `ADJUSTMENT` / `RESERVATION` / `REPAIR` |
 | `RELEASE` | + | IMEI 回到可售库存 | `ADJUSTMENT` / `RESERVATION` / `REPAIR` |
+| `REPAIR_PART` | − | 零件用在顾客的维修单（按数量的商品，从技师所在门店扣） | `REPAIR` |
+| `REPAIR_PART_RETURN` | + | 维修单删掉零件（没用到），退回原门店 | `REPAIR` |
 
 - IMEI 商品：**每台一条**流水（`stockUnitId` 有值，数量 ±1）。
 - 配件：每张单据每个 SKU 一条流水（数量 ±N）。

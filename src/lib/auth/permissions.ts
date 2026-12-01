@@ -27,6 +27,12 @@ export const PERMISSIONS = {
   "orders.create": ALL,
   /** Cancel an order: refund or keep the deposit (manager decides) */
   "orders.cancel": MANAGEMENT,
+  /** Take in repairs, update them, collect them at the POS */
+  "repairs.manage": ALL,
+  /** See repair costs and profit */
+  "repairs.viewCost": MANAGEMENT,
+  /** Cancel a repair job (device handed back unpaid) */
+  "repairs.cancel": MANAGEMENT,
   "customers.manage": ALL,
   "products.view": ALL,
   "products.manage": MANAGEMENT,

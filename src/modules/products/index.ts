@@ -5,6 +5,7 @@ export {
   // Write side for other modules — call ONLY inside the caller's transaction (tx)
   createProductTx,
   addVariantsTx,
+  ensureSystemServiceVariant,
   type VariantInput,
   type NewProductInput,
 } from "./products.service";

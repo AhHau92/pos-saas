@@ -344,3 +344,50 @@ flowchart LR
 - **GST（IRAS）**：订金如果是货款的一部分，**收到时就要报 GST**（就算以后可能退回）。每笔订金存下它包含的 GST（`OrderPayment.taxCents` = 金额 × 税率 ÷ (1 + 税率)，用门店所属公司的税率）。报表的「GST for the period」= 销售 GST + 收到订金的 GST − 退回订金的 GST − 本期取货订单的订金 GST（那部分以前已经报过）。**请和会计确认。**
 - Dashboard 显示进行中的订单、过期的、等货的预购，以及收着的订金总额；顾客页面显示他的订单。
 
+
+## 13. 维修单（Repairs）
+
+菜单 **Repairs**。一张维修单（`RJ-` 单号）= 一位顾客 + 一部**顾客自己的**设备。顾客的设备**不进库存**（不是我们的货）；
+我们的库存手机要修，用 IMEI 状态 `IN_REPAIR`（见 03-inventory-states.md），两者不要混用。
+
+```mermaid
+flowchart LR
+    R[接单 RECEIVED<br/>检查中] --> Q[报价 QUOTED<br/>等顾客回复]
+    R --> P[维修中 IN_PROGRESS]
+    Q -->|顾客同意| P
+    P --> W[等零件 WAITING_PARTS] --> P
+    R & Q & P & W --> S[外送 SENT_OUT<br/>外面师傅修] --> P
+    P & W & S --> D[修好 / 修不好<br/>READY 等取机]
+    D -->|有费用| POS[POS 结账<br/>/pos?repair=…] --> C[COLLECTED]
+    D -->|没有费用| H[Hand back] --> C
+    D -->|Reopen| P
+    R & Q & P & W & S & D -.->|经理取消| X[CANCELLED]
+```
+
+- **接单**（所有员工，`repairs.manage`）：顾客名字 + 电话（必填，报价和「修好了」要通知）、设备、IMEI（可选）、问题、
+  **收机时的状况**（开机、屏幕裂、背盖裂、外框刮花、进水迹象、Face ID / Touch ID、相机：Yes / No / Can't test）、
+  留下的配件（SIM 卡托、手机壳…）、估价、预计完成日期、员工备注。保存后打印 **维修单**（80mm）：顾客签名的那一联（含条款），
+  下面剪下一张 **标签** 跟着手机（单号、顾客、设备、问题）。
+- **我们卖出的手机**：输入的 IMEI 如果是我们卖出去的，维修单会显示那张销售单和日期（查保修）。
+- **收费项目**（报价 = 这些项目的总和，含 GST）：
+  | 类型 | 说明 | 库存 |
+  | --- | --- | --- |
+  | Labour / service | 工钱，例如 Screen replacement | — |
+  | Part from stock | 从**当前门店**的库存拿零件（按数量管理的商品，例如屏幕、电池） | 加入时马上扣库存（`REPAIR_PART`）；删掉这一行 = 没用到，退回原门店（`REPAIR_PART_RETURN`） |
+  | Part bought for this job | 为这单特地买的零件，只记成本 | — |
+  零件可以收 0 元（已含在工钱里）。状态 `READY` 之后不能改收费，要先 **Reopen**。
+- **外送维修**：Send to outside repairer → 填师傅 / 店名；回来时填 **对方收我们多少钱**（`vendorCostCents`，算进成本）。
+- **修好**：Ready for pickup → 选 Repaired / Could not repair。修不好可以只收检查费（改收费项目）或 0 元。
+- **通知顾客**：报价和「可以取机」都有 **WhatsApp** 按钮（自动填好讯息，员工按发送；号码用 Settings 的国家区号）。
+- **取机付款**：维修单按 **Collect at POS** → POS 自动放入一行系统商品 **Repair service**（SKU `SVC-REPAIR`，价格 = 收费总额，
+  不能改价，可以打折），带出顾客，可以再加配件。结账时服务器在同一个交易里：锁定维修单 → 检查状态 `READY`、同一门店、价格没变 →
+  这行销售的说明 = `Repair RJ-… · 设备 — 工作内容 · 90-day warranty`，**成本 = 零件成本 + 外送费用**（毛利报表因此正确）→
+  维修单改为 `COLLECTED` 并记下销售单号。GST 照一般销售计算；现金进当时的钱箱。
+- **Repair service 是系统商品**（`Product.isSystem`）：POS 搜索不到、不能编辑、只能通过维修单卖出。
+- **没有费用**：Hand back (no charge) → `COLLECTED`，不开销售单。
+- **取消**（经理 / 店主，`repairs.cancel`）：顾客不修了、拿回设备、不付钱。已经扣掉的库存零件**不会自动退回**（可能真的用掉 / 弄坏了）——
+  没用到的要先删掉那一行。
+- **成本 / 毛利**只有经理 / 店主看得到（`repairs.viewCost`）。
+- **设定**（Settings → Repairs）：默认保修天数（90 天，0 = 没有）、维修单条款（空白 = 系统默认的新加坡常用条款）。
+- 每次状态改变、备注都记在 **Timeline**（`RepairUpdate`）。Dashboard 显示店里的维修单：可取机、过了预计日期、等零件、外送中；顾客页面显示他的维修记录。
+- 报表：维修收入在销售报表里（商品 Repair service、分类 Repairs），毛利已扣零件和外送成本。

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { FilterBar, FilterField } from "@/components/filter-bar";
 import { NoAccess } from "@/components/no-access";
 import { inputClass, selectClass } from "@/components/ui/form";
@@ -23,6 +24,8 @@ const TYPE_LABELS: Record<string, string> = {
   ADJUSTMENT_OUT: "Adjustment −",
   HOLD: "Off sale (reserved / repair / hold)",
   RELEASE: "Back on sale",
+  REPAIR_PART: "Used in repair",
+  REPAIR_PART_RETURN: "Repair part returned",
 };
 
 export default async function MovementsPage({ searchParams }: { searchParams: SearchParams }) {
@@ -94,7 +97,19 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
                   <Td>
                     <Badge tone={m.quantity > 0 ? "green" : "red"}>{TYPE_LABELS[m.type] ?? m.type}</Badge>
                   </Td>
-                  <Td className="text-xs">{m.refNo}</Td>
+                  <Td className="text-xs">
+                    {m.refType === "REPAIR" ? (
+                      <Link href={`/repairs/${m.refId}`} className="text-indigo-600 hover:underline">
+                        {m.refNo}
+                      </Link>
+                    ) : m.refType === "RESERVATION" ? (
+                      <Link href={`/orders/${m.refId}`} className="text-indigo-600 hover:underline">
+                        {m.refNo}
+                      </Link>
+                    ) : (
+                      m.refNo
+                    )}
+                  </Td>
                   <Td>
                     <div className="text-slate-900">{m.label}</div>
                     <div className="text-xs text-slate-500">{m.sku}</div>

@@ -10,6 +10,8 @@ export type ProductListItem = {
   brandName: string | null;
   categoryName: string | null;
   isActive: boolean;
+  /** Created by the system (e.g. Repair service) — not editable */
+  isSystem: boolean;
   variantCount: number;
   minPriceCents: number | null;
   maxPriceCents: number | null;
@@ -75,6 +77,7 @@ export async function listProducts(
       brandName: p.brand?.name ?? null,
       categoryName: p.category?.name ?? null,
       isActive: p.isActive,
+      isSystem: p.isSystem,
       variantCount: p.variants.length,
       minPriceCents: prices.length ? Math.min(...prices) : null,
       maxPriceCents: prices.length ? Math.max(...prices) : null,
@@ -165,7 +168,7 @@ export async function searchVariants(
   const rows = await db.productVariant.findMany({
     where: {
       isActive: true,
-      product: { isActive: true, ...(options.types ? { type: { in: options.types } } : {}) },
+      product: { isActive: true, isSystem: false, ...(options.types ? { type: { in: options.types } } : {}) },
       AND: variantSearchWhere(q),
     },
     include: {

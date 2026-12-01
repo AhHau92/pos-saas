@@ -24,9 +24,11 @@ type Profile = {
   tradeInRequirePoliceCheck: boolean;
   cashRequireOpenDrawer: boolean;
   cashBlindClose: boolean;
+  repairWarrantyDays: number;
+  repairTerms: string | null;
 };
 
-export function ProfileForm({ profile }: { profile: Profile }) {
+export function ProfileForm({ profile, defaultRepairTerms }: { profile: Profile; defaultRepairTerms: string }) {
   const router = useRouter();
   const [form, setForm] = useState({
     ...profile,
@@ -36,6 +38,8 @@ export function ProfileForm({ profile }: { profile: Profile }) {
     phone: profile.phone ?? "",
     email: profile.email ?? "",
     receiptFooter: profile.receiptFooter ?? "",
+    repairTerms: profile.repairTerms ?? "",
+    repairWarranty: String(profile.repairWarrantyDays),
     taxRate: (profile.taxRateBps / 100).toString(),
   });
   const [busy, setBusy] = useState(false);
@@ -48,6 +52,11 @@ export function ProfileForm({ profile }: { profile: Profile }) {
     const rate = Number(form.taxRate);
     if (!Number.isFinite(rate) || rate < 0 || rate > 50) {
       setMessage({ tone: "red", text: "Tax rate must be between 0 and 50" });
+      return;
+    }
+    const warranty = Number(form.repairWarranty || "0");
+    if (!Number.isInteger(warranty) || warranty < 0 || warranty > 3650) {
+      setMessage({ tone: "red", text: "Repair warranty: enter whole days (0 = no warranty)" });
       return;
     }
     setBusy(true);
@@ -72,6 +81,8 @@ export function ProfileForm({ profile }: { profile: Profile }) {
           tradeInRequirePoliceCheck: form.tradeInRequirePoliceCheck,
           cashRequireOpenDrawer: form.cashRequireOpenDrawer,
           cashBlindClose: form.cashBlindClose,
+          repairWarrantyDays: warranty,
+          repairTerms: form.repairTerms.trim() || null,
         },
       });
       setMessage({ tone: "green", text: "Saved" });
@@ -206,6 +217,31 @@ export function ProfileForm({ profile }: { profile: Profile }) {
               </span>
             </span>
           </label>
+        </div>
+      </Card>
+      <Card>
+        <CardHeader title="Repairs" description="Printed on the repair ticket the customer signs when leaving a device." />
+        <div className="grid gap-4 px-5 py-4 md:grid-cols-4">
+          <Field label="Warranty (days)" hint="Default for new repair jobs · 0 = none">
+            <input
+              type="number"
+              min={0}
+              max={3650}
+              className={inputClass}
+              value={form.repairWarranty}
+              onChange={(e) => set({ repairWarranty: e.target.value })}
+            />
+          </Field>
+          <Field label="Repair terms" hint="One line each. Leave empty to use the standard wording." className="md:col-span-4">
+            <textarea
+              className={inputClass}
+              rows={5}
+              value={form.repairTerms}
+              onChange={(e) => set({ repairTerms: e.target.value })}
+              placeholder={defaultRepairTerms}
+              maxLength={2000}
+            />
+          </Field>
         </div>
       </Card>
       <div className="flex justify-end">

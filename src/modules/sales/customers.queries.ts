@@ -3,6 +3,7 @@ import type { TenantTx } from "@/lib/db/tenant";
 import { NotFoundError } from "@/lib/errors";
 import { normalizePhone } from "./customers.service";
 import { netDeposit } from "./orders";
+import { repairTotals, type RepairStatusValue } from "./repairs";
 
 export type CustomerListItem = {
   id: string;
@@ -86,6 +87,7 @@ export type CustomerDetail = {
   devices: { saleId: string; saleNumber: string; soldAt: string; description: string; imei: string; refunded: boolean }[];
   tradeIns: { id: string; number: string; createdAt: string; totalCents: number; devices: number; settlement: "PAYOUT" | "SALE_CREDIT" }[];
   orders: { id: string; number: string; createdAt: string; status: "OPEN" | "COMPLETED" | "CANCELLED"; description: string; priceCents: number; depositCents: number }[];
+  repairs: { id: string; number: string; createdAt: string; status: RepairStatusValue; device: string; problem: string; chargeCents: number }[];
 };
 
 export async function getCustomerDetail(db: TenantTx, id: string): Promise<CustomerDetail> {
@@ -99,6 +101,7 @@ export async function getCustomerDetail(db: TenantTx, id: string): Promise<Custo
       },
       tradeIns: { orderBy: { createdAt: "desc" }, take: 100, include: { _count: { select: { items: true } } } },
       orders: { orderBy: { createdAt: "desc" }, take: 100, include: { payments: { select: { kind: true, amountCents: true } } } },
+      repairJobs: { orderBy: { createdAt: "desc" }, take: 100, include: { lines: { select: { quantity: true, priceCents: true, costCents: true } } } },
     },
   });
   if (!c) throw new NotFoundError("Customer not found");
@@ -151,6 +154,15 @@ export async function getCustomerDetail(db: TenantTx, id: string): Promise<Custo
       description: o.description,
       priceCents: o.priceCents,
       depositCents: netDeposit(o.payments),
+    })),
+    repairs: c.repairJobs.map((r) => ({
+      id: r.id,
+      number: r.number,
+      createdAt: r.createdAt.toISOString(),
+      status: r.status,
+      device: r.device,
+      problem: r.problem,
+      chargeCents: repairTotals(r.lines, 0).chargeCents,
     })),
   };
 }

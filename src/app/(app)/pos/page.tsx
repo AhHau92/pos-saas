@@ -9,14 +9,16 @@ import { isMailConfigured } from "@/lib/mail";
 import { getOutletTax } from "@/modules/outlets";
 import { formatDateTime } from "@/lib/time";
 import { firstParam, type SearchParams } from "@/lib/page";
-import { getCashDrawer, getOrderForPos, listPaymentMethods } from "@/modules/sales";
+import { getCashDrawer, getOrderForPos, getRepairForPos, listPaymentMethods } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
 
 export const metadata: Metadata = { title: "POS" };
 
 export default async function PosPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  const orderId = firstParam((await searchParams).order);
+  const sp = await searchParams;
+  const orderId = firstParam(sp.order);
+  const repairId = firstParam(sp.repair);
   if (!can(ctx.role, "pos.sell")) return <NoAccess />;
   const [profile, methods, drawer] = await Promise.all([
     getBusinessProfile(ctx.db),
@@ -25,6 +27,8 @@ export default async function PosPage({ searchParams }: { searchParams: SearchPa
   ]);
   // ?order=… : collect a customer order (its deposit is applied)
   const collecting = orderId && can(ctx.role, "orders.create") ? await getOrderForPos(ctx.db, orderId, ctx.outletId) : null;
+  // ?repair=… : collect a repair job (its charge is one line)
+  const collectingRepair = repairId && can(ctx.role, "repairs.manage") ? await getRepairForPos(ctx.db, repairId, ctx.outletId) : null;
 
   // Cash drawer must be opened (opening balance counted) before selling — Settings → Cash drawer
   if (profile.cashRequireOpenDrawer && !drawer.open) {
@@ -53,8 +57,9 @@ export default async function PosPage({ searchParams }: { searchParams: SearchPa
     <div className="space-y-4">
       {methods.length === 0 ? <Alert tone="amber">No payment methods are active. Ask the owner to add one in Settings.</Alert> : null}
       {collecting?.problem ? <Alert tone="amber">{collecting.problem}</Alert> : null}
+      {collectingRepair?.problem ? <Alert tone="amber">{collectingRepair.problem}</Alert> : null}
       <PosTerminal
-        key={`${ctx.outletId}-${collecting?.order?.id ?? ""}`}
+        key={`${ctx.outletId}-${collecting?.order?.id ?? ""}-${collectingRepair?.repair?.id ?? ""}`}
         currency={profile.currency}
         taxName={profile.taxName}
         taxRateBps={tax.taxRateBps}
@@ -66,6 +71,7 @@ export default async function PosPage({ searchParams }: { searchParams: SearchPa
         tradeInRules={{ requireSellerId: profile.tradeInRequireSellerId, requirePoliceCheck: profile.tradeInRequirePoliceCheck }}
         drawerLabel={drawer.open ? `${drawer.open.number} · since ${formatDateTime(drawer.open.openedAt)}` : null}
         order={collecting?.order ?? null}
+        repair={collectingRepair?.repair ?? null}
       />
     </div>
   );

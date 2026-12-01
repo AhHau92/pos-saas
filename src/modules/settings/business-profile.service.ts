@@ -26,6 +26,10 @@ export type BusinessProfileDTO = {
   cashRequireOpenDrawer: boolean;
   /** Cash drawer: cashiers count before they see the expected cash */
   cashBlindClose: boolean;
+  /** Repairs: default warranty in days (0 = none) */
+  repairWarrantyDays: number;
+  /** Repairs: terms on the repair ticket (null = built-in wording) */
+  repairTerms: string | null;
 };
 
 type ProfileRow = {
@@ -45,6 +49,8 @@ type ProfileRow = {
   tradeInRequirePoliceCheck: boolean;
   cashRequireOpenDrawer: boolean;
   cashBlindClose: boolean;
+  repairWarrantyDays: number;
+  repairTerms: string | null;
 };
 
 function toDto(row: ProfileRow): BusinessProfileDTO {
@@ -65,6 +71,8 @@ function toDto(row: ProfileRow): BusinessProfileDTO {
     tradeInRequirePoliceCheck: row.tradeInRequirePoliceCheck,
     cashRequireOpenDrawer: row.cashRequireOpenDrawer,
     cashBlindClose: row.cashBlindClose,
+    repairWarrantyDays: row.repairWarrantyDays,
+    repairTerms: row.repairTerms,
   };
 }
 
@@ -101,6 +109,8 @@ const businessProfileSchema = z.object({
   tradeInRequirePoliceCheck: z.boolean().optional(),
   cashRequireOpenDrawer: z.boolean().optional(),
   cashBlindClose: z.boolean().optional(),
+  repairWarrantyDays: z.number().int().min(0).max(3650).optional(),
+  repairTerms: optionalText(2000),
 });
 
 export async function updateBusinessProfile(ctx: ServiceContext, input: unknown): Promise<BusinessProfileDTO> {
@@ -123,6 +133,8 @@ export async function updateBusinessProfile(ctx: ServiceContext, input: unknown)
     ...(data.tradeInRequirePoliceCheck === undefined ? {} : { tradeInRequirePoliceCheck: data.tradeInRequirePoliceCheck }),
     ...(data.cashRequireOpenDrawer === undefined ? {} : { cashRequireOpenDrawer: data.cashRequireOpenDrawer }),
     ...(data.cashBlindClose === undefined ? {} : { cashBlindClose: data.cashBlindClose }),
+    ...(data.repairWarrantyDays === undefined ? {} : { repairWarrantyDays: data.repairWarrantyDays }),
+    ...(data.repairTerms === undefined ? {} : { repairTerms: emptyToNull(data.repairTerms) }),
   };
   const row = await ctx.db.businessProfile.upsert({
     where: { id: 1 },

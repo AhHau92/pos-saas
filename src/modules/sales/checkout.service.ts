@@ -11,6 +11,7 @@ import { cashSessionFor } from "./cash.service";
 import { resolveSaleCustomer, saleCustomerSchema } from "./customers.service";
 import { completeOrderCollection, prepareOrderCollection } from "./orders.service";
 import { ensureDepositPaymentMethod, ensureTradeInPaymentMethod } from "./payment-methods.service";
+import { completeRepairCollection, prepareRepairCollection } from "./repairs.service";
 import { allocatePayments, priceLines } from "./pricing";
 import { buildReceiptHeader } from "./receipt";
 import { newReceiptToken } from "./receipt.service";
@@ -46,6 +47,8 @@ const checkoutSchema = z.object({
   tradeIn: tradeInInputSchema.optional().nullable(),
   /** Optional: collect a customer order — its deposit is applied as a payment, the reserved phone is sold */
   orderId: idSchema.optional().nullable(),
+  /** Optional: collect a repair job — its "Repair service" line is sold at the job's charge */
+  repairId: idSchema.optional().nullable(),
   notes: optionalText(500),
 });
 
@@ -82,9 +85,14 @@ export async function checkout(
         include: { product: true },
       });
       const variantById = new Map(variants.map((v) => [v.id, v]));
+      // collecting a repair: its line is the system "Repair service" product at the job's charge
+      const repair = data.repairId ? await prepareRepairCollection(tx, ctx, data.repairId, data.lines) : null;
       data.lines.forEach((line, index) => {
         const v = variantById.get(line.variantId);
         if (!v || !v.isActive || !v.product.isActive) throw new ValidationError(`Line ${index + 1}: product not available`);
+        if (v.product.isSystem && v.id !== repair?.variantId) {
+          throw new ValidationError(`Line ${index + 1}: ${v.product.name} is sold only through its repair job (Repairs → Collect at POS)`);
+        }
         if (v.product.type === "SERIALIZED") {
           if (!line.stockUnitId) throw new ValidationError(`Line ${index + 1}: choose the IMEI / serial number`);
           if (line.quantity !== 1) throw new ValidationError(`Line ${index + 1}: one line per IMEI`);
@@ -135,7 +143,9 @@ export async function checkout(
       const receiptEmail = data.receiptEmail ? normalizeEmail(data.receiptEmail) : null;
       const customerId =
         (await resolveSaleCustomer(tx, data.customer, receiptEmail)) ??
-        (order ? (await tx.customerOrder.findUniqueOrThrow({ where: { id: order.id } })).customerId : null);
+        (order ? (await tx.customerOrder.findUniqueOrThrow({ where: { id: order.id } })).customerId : null) ??
+        repair?.customerId ??
+        null;
       const number = await nextSaleNumber(tx, outlet.code);
       const sale = await tx.sale.create({
         data: {
@@ -177,12 +187,14 @@ export async function checkout(
           ref,
           userId: ctx.userId,
         });
+        // the repair line keeps the job's text and its real cost (parts + outside repairer) for profit reports
+        const repairLine = repair !== null && line.variantId === repair.variantId;
         await tx.saleItem.create({
           data: {
             saleId: sale.id,
             variantId: line.variantId,
             stockUnitId: line.stockUnitId ?? null,
-            description: issued.label,
+            description: repairLine ? repair.description : issued.label,
             sku: issued.sku,
             imei: issued.imei ?? issued.serialNumber,
             quantity: line.quantity,
@@ -190,10 +202,11 @@ export async function checkout(
             discountCents: priced.discountCents,
             taxCents: priced.taxCents,
             totalCents: priced.totalCents,
-            unitCostCents: issued.unitCostCents,
+            unitCostCents: repairLine ? repair.costCents : issued.unitCostCents,
           },
         });
       }
+      if (repair) await completeRepairCollection(tx, ctx, repair.id, { id: sale.id, number });
 
       let tradeIn: { id: string; number: string } | null = null;
       if (data.tradeIn) {

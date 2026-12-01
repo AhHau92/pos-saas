@@ -93,6 +93,11 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
                         <Badge>Inactive</Badge>
                       </span>
                     ) : null}
+                    {p.isSystem ? (
+                      <span className="ml-2">
+                        <Badge tone="purple">System</Badge>
+                      </span>
+                    ) : null}
                   </Td>
                   <Td>{p.brandName ?? "—"}</Td>
                   <Td>{p.categoryName ?? "—"}</Td>

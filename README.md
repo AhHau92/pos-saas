@@ -123,7 +123,11 @@ npm run dev
     订金 $300（Cash）→ Save → 打印 Deposit receipt；去 POS 扫这个 IMEI：显示 reserved 卖不出去。回到订单按 **Collect at POS** →
     手机自动在购物车、订金已扣 → 付余款完成。再开一张 **Pre-order**（选 SKU）→ 到货后按 Phone arrived 分配 IMEI；
     用 owner 试 **Cancel order**（退一部分、没收一部分）
-19. 终端执行 `npm run inventory:check`，确认库存数据全部一致
+19. **维修单**：**Repairs → New repair** → 顾客电话和名字、设备、问题、收机状况 → **Save and print ticket**（顾客签名联 + 剪下的标签）→
+    在维修单加 **Labour**（Screen replacement $80）和 **Part from stock**（选一个配件，库存马上 −1）→ **Give quote** → **WhatsApp quote** →
+    **Customer approved** → 试 **Send to outside repairer** → **Back — ready for pickup**（填外送成本、选 Repaired）→
+    **Collect at POS** → 付款完成；用 owner 看维修单的成本和毛利
+20. 终端执行 `npm run inventory:check`，确认库存数据全部一致
 
 ## 电子收据（Email）设定
 

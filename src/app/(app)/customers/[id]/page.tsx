@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { RepairStatusBadge } from "@/components/repairs/repair-status-badge";
 import { CustomerFormButton } from "@/components/customers/customer-form-button";
 import { NoAccess } from "@/components/no-access";
 import { Badge, Card, CardHeader, PageHeader, Stat, StatusBadge, Table, Td, Th } from "@/components/ui/primitives";
@@ -137,6 +138,26 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
                   </Badge>
                 </span>
                 <span className="whitespace-nowrap tabular-nums">deposit {money(o.depositCents)}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+
+      {c.repairs.length > 0 ? (
+        <Card>
+          <CardHeader title="Repairs" />
+          <ul className="divide-y divide-slate-100 text-sm">
+            {c.repairs.map((r) => (
+              <li key={r.id} className="flex justify-between gap-3 px-5 py-2.5">
+                <span>
+                  <Link href={`/repairs/${r.id}`} className="text-indigo-600 hover:underline">
+                    {r.number}
+                  </Link>{" "}
+                  · {formatDate(r.createdAt)} · {r.device} — <span className="text-slate-600">{r.problem}</span>{" "}
+                  <RepairStatusBadge status={r.status} />
+                </span>
+                <span className="whitespace-nowrap tabular-nums">{r.chargeCents > 0 ? money(r.chargeCents) : "—"}</span>
               </li>
             ))}
           </ul>

@@ -20,6 +20,10 @@ function refLink(refType: string, refId: string, refNo: string) {
         ? `/transfers/${refId}`
         : refType === "TRADE_IN"
           ? `/trade-ins/${refId}`
+          : refType === "RESERVATION"
+            ? `/orders/${refId}`
+            : refType === "REPAIR"
+              ? `/repairs/${refId}`
           : `/inventory/movements?q=${encodeURIComponent(refNo)}&outlet=all&from=2000-01-01`;
   return (
     <Link href={href} className="text-indigo-600 hover:underline">

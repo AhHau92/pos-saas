@@ -28,7 +28,9 @@ type MovementTypeValue =
   | "ADJUSTMENT_IN"
   | "ADJUSTMENT_OUT"
   | "HOLD"
-  | "RELEASE";
+  | "RELEASE"
+  | "REPAIR_PART"
+  | "REPAIR_PART_RETURN";
 
 export type IncomingUnit = {
   imei?: string | null;
@@ -402,7 +404,7 @@ export async function issueStock(
     variantId: string;
     quantity: number;
     stockUnitId?: string | null;
-    movementType: "SALE" | "TRANSFER_OUT" | "ADJUSTMENT_OUT";
+    movementType: "SALE" | "TRANSFER_OUT" | "ADJUSTMENT_OUT" | "REPAIR_PART";
     /** New status of a serialized unit */
     unitStatus: "SOLD" | "IN_TRANSIT" | "DEFECTIVE" | "WRITTEN_OFF";
     ref: DocumentRef;
@@ -476,6 +478,8 @@ export async function returnStock(
     ref: DocumentRef;
     userId: string;
     note?: string | null;
+    /** Quantity items: SALE_RETURN (refund, default) or REPAIR_PART_RETURN (part not used in a repair) */
+    movementType?: "SALE_RETURN" | "REPAIR_PART_RETURN";
   },
 ): Promise<void> {
   const variant = await loadVariant(tx, input.variantId);
@@ -487,7 +491,7 @@ export async function returnStock(
     await recordMovement(tx, {
       outletId: input.outletId,
       variantId: variant.id,
-      type: "SALE_RETURN",
+      type: input.movementType ?? "SALE_RETURN",
       quantity: input.quantity,
       balanceAfter,
       unitCostCents: input.unitCostCents,

@@ -22,7 +22,7 @@ import { isValidEmail } from "@/lib/contact";
 import { centsToInput, formatMoney, parseMoneyToCents } from "@/lib/money";
 import type { AvailableUnit } from "@/modules/inventory/client";
 import type { ProductTypeValue, VariantSearchResult } from "@/modules/products/client";
-import { priceLines, type CustomerDTO, type PosLookupResult, type PosOrder, type PosUnit, type ReceiptShare } from "@/modules/sales/client";
+import { priceLines, type CustomerDTO, type PosLookupResult, type PosOrder, type PosRepair, type PosUnit, type ReceiptShare } from "@/modules/sales/client";
 
 type PaymentMethodOption = { id: string; name: string; isCash: boolean };
 
@@ -42,6 +42,8 @@ type Props = {
   drawerLabel: string | null;
   /** Collecting a customer order (deposit): its item goes in the cart and the deposit is applied */
   order: PosOrder | null;
+  /** Collecting a repair job: one "Repair service" line at the job's charge */
+  repair: PosRepair | null;
 };
 
 type CartLine = {
@@ -59,6 +61,8 @@ type CartLine = {
   maxQuantity: number | null;
   /** The item of the order being collected: price agreed, cannot be removed */
   orderLine?: boolean;
+  /** The repair job being collected: price from the job, cannot be changed */
+  repairLine?: boolean;
 };
 
 type PaymentLine = {
@@ -90,6 +94,7 @@ export function PosTerminal({
   tradeInRules,
   drawerLabel,
   order: initialOrder,
+  repair: initialRepair,
 }: Props) {
   const money = (cents: number) => formatMoney(cents, currency);
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -100,32 +105,48 @@ export function PosTerminal({
   const [searching, setSearching] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
   const [order, setOrder] = useState<PosOrder | null>(initialOrder);
-  const [cart, setCart] = useState<CartLine[]>(() =>
-    initialOrder
-      ? [
-          {
-            key: `order-${initialOrder.id}`,
-            variantId: initialOrder.line.variantId,
-            stockUnitId: initialOrder.line.stockUnitId,
-            identifier: initialOrder.line.identifier,
-            label: initialOrder.line.label,
-            sku: initialOrder.line.sku,
-            productType: initialOrder.line.productType,
-            quantity: 1,
-            unitPriceCents: initialOrder.line.priceCents,
-            discountCents: 0,
-            maxQuantity: null,
-            orderLine: true,
-          },
-        ]
-      : [],
-  );
+  const [repair, setRepair] = useState<PosRepair | null>(initialRepair);
+  const [cart, setCart] = useState<CartLine[]>(() => {
+    const lines: CartLine[] = [];
+    if (initialOrder) {
+      lines.push({
+        key: `order-${initialOrder.id}`,
+        variantId: initialOrder.line.variantId,
+        stockUnitId: initialOrder.line.stockUnitId,
+        identifier: initialOrder.line.identifier,
+        label: initialOrder.line.label,
+        sku: initialOrder.line.sku,
+        productType: initialOrder.line.productType,
+        quantity: 1,
+        unitPriceCents: initialOrder.line.priceCents,
+        discountCents: 0,
+        maxQuantity: null,
+        orderLine: true,
+      });
+    }
+    if (initialRepair) {
+      lines.push({
+        key: `repair-${initialRepair.id}`,
+        variantId: initialRepair.line.variantId,
+        stockUnitId: null,
+        identifier: null,
+        label: initialRepair.line.label,
+        sku: initialRepair.line.sku,
+        productType: "SERVICE",
+        quantity: 1,
+        unitPriceCents: initialRepair.line.priceCents,
+        discountCents: 0,
+        maxQuantity: 1,
+        repairLine: true,
+      });
+    }
+    return lines;
+  });
   const [payments, setPayments] = useState<PaymentLine[]>([]);
-  const [customer, setCustomer] = useState<CustomerState>(
-    initialOrder
-      ? { id: initialOrder.customer.id, name: initialOrder.customer.name, phone: initialOrder.customer.phone ?? "", email: initialOrder.customer.email ?? "" }
-      : { id: null, name: "", phone: "", email: "" },
-  );
+  const [customer, setCustomer] = useState<CustomerState>(() => {
+    const c = initialOrder?.customer ?? initialRepair?.customer;
+    return c ? { id: c.id, name: c.name, phone: c.phone ?? "", email: c.email ?? "" } : { id: null, name: "", phone: "", email: "" };
+  });
   const [customerMatches, setCustomerMatches] = useState<CustomerDTO[]>([]);
   const [notes, setNotes] = useState("");
   const [picker, setPicker] = useState<{ variant: VariantSearchResult; units: AvailableUnit[]; loading: boolean; filter: string } | null>(null);
@@ -436,6 +457,7 @@ export function PosTerminal({
           notes: notes.trim() || null,
           tradeIn: tradeIn ? tradeInPayload(tradeIn) : null,
           orderId: order?.id ?? null,
+          repairId: repair?.id ?? null,
         },
       });
       currentSale.current = sale.id;
@@ -459,8 +481,16 @@ export function PosTerminal({
     if (typeof window !== "undefined" && window.location.search.includes("order=")) window.history.replaceState(null, "", "/pos");
   }
 
+  /** Stop collecting the repair (the job stays ready for pickup). */
+  function dropRepair() {
+    setRepair(null);
+    setCart((c) => c.filter((l) => !l.repairLine));
+    if (typeof window !== "undefined" && window.location.search.includes("repair=")) window.history.replaceState(null, "", "/pos");
+  }
+
   function newSale() {
     if (order) dropOrder();
+    if (repair) dropRepair();
     currentSale.current = null;
     setShare(null);
     setEmailStatus(null);
@@ -557,6 +587,16 @@ export function PosTerminal({
             </button>
           </div>
         ) : null}
+        {repair ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            <span>
+              Collecting repair <strong>{repair.number}</strong> for {repair.customer.name} — give back the device after payment.
+            </span>
+            <button type="button" className="text-xs text-emerald-700 underline" onClick={dropRepair}>
+              Not now
+            </button>
+          </div>
+        ) : null}
         <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
             <h2 className="text-sm font-semibold">Cart · {outletLabel}</h2>
@@ -573,6 +613,7 @@ export function PosTerminal({
                   onClick={() => {
                     setCart([]);
                     if (order) dropOrder();
+                    if (repair) dropRepair();
                   }}
                 >
                   Clear
@@ -596,7 +637,7 @@ export function PosTerminal({
                       </div>
                     </div>
                     <div className="col-span-3 md:col-span-2">
-                      {line.stockUnitId ? (
+                      {line.stockUnitId || line.repairLine ? (
                         <div className="text-center text-sm text-slate-500">1</div>
                       ) : (
                         <input
@@ -618,7 +659,7 @@ export function PosTerminal({
                         value={line.unitPriceCents}
                         onChange={(c) => updateLine(line.key, { unitPriceCents: c })}
                         ariaLabel="Unit price"
-                        disabled={line.orderLine}
+                        disabled={line.orderLine || line.repairLine}
                       />
                     </div>
                     <div className="col-span-3 md:col-span-2">
@@ -627,7 +668,9 @@ export function PosTerminal({
                     <div className="col-span-2 flex items-center justify-end gap-2 md:col-span-1">
                       <button
                         type="button"
-                        onClick={() => (line.orderLine ? dropOrder() : setCart((c) => c.filter((l) => l.key !== line.key)))}
+                        onClick={() =>
+                          line.orderLine ? dropOrder() : line.repairLine ? dropRepair() : setCart((c) => c.filter((l) => l.key !== line.key))
+                        }
                         className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                         aria-label="Remove"
                       >

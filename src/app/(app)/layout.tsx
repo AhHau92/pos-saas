@@ -9,6 +9,7 @@ function buildNav(role: Role): NavItem[] {
   if (can(role, "pos.sell")) nav.push({ href: "/pos", label: "POS", icon: "pos" });
   if (can(role, "sales.view")) nav.push({ href: "/sales", label: "Sales", icon: "receipt" });
   if (can(role, "orders.create")) nav.push({ href: "/orders", label: "Orders & deposits", icon: "bookmark" });
+  if (can(role, "repairs.manage")) nav.push({ href: "/repairs", label: "Repairs", icon: "wrench" });
   if (can(role, "cash.view")) nav.push({ href: "/cash", label: "Cash drawer", icon: "cash" });
   if (can(role, "tradeins.view")) nav.push({ href: "/trade-ins", label: "Trade-ins", icon: "phone" });
   if (can(role, "customers.manage")) nav.push({ href: "/customers", label: "Customers", icon: "users" });

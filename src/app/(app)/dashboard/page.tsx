@@ -8,7 +8,7 @@ import { formatMoney } from "@/lib/money";
 import { firstParam, type SearchParams } from "@/lib/page";
 import { formatDateTime } from "@/lib/time";
 import { getDashboard } from "@/modules/reports";
-import { differenceLabel, getOpenOrderSummary, listDrawerStatus } from "@/modules/sales";
+import { differenceLabel, getOpenOrderSummary, getRepairSummary, listDrawerStatus } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -19,11 +19,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
   const canSeeAll = can(ctx.role, "reports.view") && ctx.outlets.length > 1;
   const allOutlets = canSeeAll && firstParam(sp.scope) === "all";
   const outletScope = allOutlets ? ctx.outlets.map((o) => o.id) : [ctx.outletId];
-  const [profile, data, drawers, orders] = await Promise.all([
+  const [profile, data, drawers, orders, repairs] = await Promise.all([
     getBusinessProfile(ctx.db),
     getDashboard(ctx.db, { outletId: ctx.outletId, allOutlets }),
     can(ctx.role, "cash.view") ? listDrawerStatus(ctx.db, outletScope) : Promise.resolve([]),
     can(ctx.role, "orders.create") ? getOpenOrderSummary(ctx.db, outletScope) : Promise.resolve(null),
+    can(ctx.role, "repairs.manage") ? getRepairSummary(ctx.db, outletScope) : Promise.resolve(null),
   ]);
   // Blind count: cashiers do not see the expected cash of an open drawer
   const showExpected = can(ctx.role, "cash.viewExpected") || !profile.cashBlindClose;
@@ -155,6 +156,43 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
               <div className="border-t border-slate-100 px-5 py-2.5 text-sm">
                 <Link href="/orders" className="font-medium text-indigo-600 hover:underline">
                   View orders →
+                </Link>
+              </div>
+            </Card>
+          ) : null}
+
+          {repairs && repairs.inShop > 0 ? (
+            <Card>
+              <CardHeader title="Repairs" description={`${repairs.inShop} device(s) in the shop`} />
+              <ul className="divide-y divide-slate-100 text-sm">
+                {repairs.ready > 0 ? (
+                  <li className="flex justify-between px-5 py-2.5">
+                    <span className="text-emerald-700">Ready for pickup</span>
+                    <span className="font-medium tabular-nums">{repairs.ready}</span>
+                  </li>
+                ) : null}
+                {repairs.overdue > 0 ? (
+                  <li className="flex justify-between px-5 py-2.5">
+                    <span className="text-rose-700">Past the expected date</span>
+                    <span className="font-medium tabular-nums">{repairs.overdue}</span>
+                  </li>
+                ) : null}
+                {repairs.waitingParts > 0 ? (
+                  <li className="flex justify-between px-5 py-2.5">
+                    <span className="text-amber-700">Waiting for parts</span>
+                    <span className="font-medium tabular-nums">{repairs.waitingParts}</span>
+                  </li>
+                ) : null}
+                {repairs.sentOut > 0 ? (
+                  <li className="flex justify-between px-5 py-2.5">
+                    <span className="text-slate-700">At outside repairers</span>
+                    <span className="font-medium tabular-nums">{repairs.sentOut}</span>
+                  </li>
+                ) : null}
+              </ul>
+              <div className="border-t border-slate-100 px-5 py-2.5 text-sm">
+                <Link href="/repairs" className="font-medium text-indigo-600 hover:underline">
+                  View repairs →
                 </Link>
               </div>
             </Card>

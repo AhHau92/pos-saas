@@ -101,3 +101,47 @@ export {
   type OpenOrderSummary,
 } from "./orders.queries";
 export { ORDER_STATUS_LABELS, depositTax, netDeposit, overdueDays, type OrderStatusValue } from "./orders";
+// Repair jobs (intake → quote → repair in-house / outside → ready → collect at the POS)
+export {
+  createRepairJob,
+  updateRepairDetails,
+  changeRepairStatus,
+  addRepairNote,
+  addRepairLine,
+  removeRepairLine,
+  handBackRepair,
+  cancelRepair,
+  REPAIR_SERVICE_SKU,
+} from "./repairs.service";
+export {
+  listRepairs,
+  getRepairDetail,
+  getRepairForPos,
+  getRepairSummary,
+  type RepairListFilter,
+  type RepairListItem,
+  type RepairDetail,
+  type RepairLineView,
+  type PosRepair,
+  type RepairSummary,
+} from "./repairs.queries";
+export {
+  REPAIR_STATUS_LABELS,
+  REPAIR_ACTIVE,
+  REPAIR_TRANSITIONS,
+  REPAIR_CONDITION_CHECKS,
+  REPAIR_CONDITION_VALUE_LABELS,
+  REPAIR_LINE_KIND_LABELS,
+  DEFAULT_REPAIR_TERMS,
+  canMoveRepair,
+  readRepairCondition,
+  repairTotals,
+  repairMessage,
+  repairLineDescription,
+  daysSince,
+  type RepairStatusValue,
+  type RepairCondition,
+  type RepairConditionKey,
+  type RepairConditionValue,
+  type RepairLineKindValue,
+} from "./repairs";

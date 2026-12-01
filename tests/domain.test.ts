@@ -41,6 +41,17 @@ import {
 import { effectiveTax } from "../src/modules/outlets/tax";
 import { depositTax, netDeposit, overdueDays } from "../src/modules/sales/orders";
 import {
+  canMoveRepair,
+  daysSince,
+  readRepairCondition,
+  REPAIR_ACTIVE,
+  REPAIR_TRANSITIONS,
+  repairLineDescription,
+  repairMessage,
+  repairTotals,
+  type RepairStatusValue,
+} from "../src/modules/sales/repairs";
+import {
   denominationLabel,
   denominationsFor,
   denominationTotal,
@@ -550,3 +561,60 @@ test("deposits: GST share of a part payment, net deposit, overdue days", () => {
   assert.equal(overdueDays(null, now), 0);
 });
 
+
+// ───────────── repair jobs ─────────────
+
+test("repairs: status flow — collected / cancelled only through their own actions", () => {
+  assert.equal(canMoveRepair("RECEIVED", "QUOTED"), true);
+  assert.equal(canMoveRepair("QUOTED", "IN_PROGRESS"), true, "customer approved");
+  assert.equal(canMoveRepair("IN_PROGRESS", "WAITING_PARTS"), true);
+  assert.equal(canMoveRepair("WAITING_PARTS", "IN_PROGRESS"), true, "parts arrived");
+  assert.equal(canMoveRepair("IN_PROGRESS", "SENT_OUT"), true);
+  assert.equal(canMoveRepair("SENT_OUT", "READY"), true, "back from the outside repairer");
+  assert.equal(canMoveRepair("READY", "IN_PROGRESS"), true, "reopen");
+  assert.equal(canMoveRepair("SENT_OUT", "QUOTED"), false);
+  for (const from of Object.keys(REPAIR_TRANSITIONS) as RepairStatusValue[]) {
+    assert.equal(REPAIR_TRANSITIONS[from].includes("COLLECTED"), false, `${from} → COLLECTED goes through the POS / hand back`);
+    assert.equal(REPAIR_TRANSITIONS[from].includes("CANCELLED"), false, `${from} → CANCELLED goes through cancel`);
+  }
+  assert.deepEqual(REPAIR_TRANSITIONS.COLLECTED, []);
+  assert.deepEqual(REPAIR_TRANSITIONS.CANCELLED, []);
+  assert.equal(REPAIR_ACTIVE.includes("READY"), true);
+  assert.equal(REPAIR_ACTIVE.includes("COLLECTED"), false);
+});
+
+test("repairs: charge, cost (parts + outside repairer) and profit", () => {
+  const lines = [
+    { quantity: 1, priceCents: 8000, costCents: 0 }, // labour
+    { quantity: 1, priceCents: 12000, costCents: 6500 }, // screen from stock
+    { quantity: 2, priceCents: 500, costCents: 100 }, // screws bought
+  ];
+  assert.deepEqual(repairTotals(lines, 0), { chargeCents: 21000, costCents: 6700, profitCents: 14300 });
+  assert.deepEqual(repairTotals(lines, 3000), { chargeCents: 21000, costCents: 9700, profitCents: 11300 });
+  assert.deepEqual(repairTotals([], 0), { chargeCents: 0, costCents: 0, profitCents: 0 });
+});
+
+test("repairs: sale line text, condition JSON, WhatsApp messages", () => {
+  const job = { number: "RJ-2026-00001", device: "iPhone 13", outcome: "REPAIRED" as const, warrantyDays: 90, lines: [{ description: "Screen replacement" }] };
+  assert.equal(repairLineDescription(job), "Repair RJ-2026-00001 · iPhone 13 — Screen replacement · 90-day warranty");
+  assert.equal(
+    repairLineDescription({ ...job, outcome: "NOT_REPAIRED", lines: [{ description: "Inspection fee" }] }),
+    "Repair RJ-2026-00001 · iPhone 13 — Inspection fee (not repaired)",
+  );
+  assert.ok(repairLineDescription({ ...job, lines: [{ description: "x".repeat(400) }] }).length <= 300);
+  assert.deepEqual(readRepairCondition({ powersOn: "YES", screenCracked: "NO", bogus: "YES", waterDamage: "MAYBE" }), { powersOn: "YES", screenCracked: "NO" });
+  assert.deepEqual(readRepairCondition(null), {});
+  const money = (c: number) => `$${(c / 100).toFixed(2)}`;
+  const shop = { name: "Mobile Relation", outlet: "Bugis" };
+  assert.match(repairMessage("quote", { ...job, chargeCents: 21000 }, shop, money), /quote is \$210\.00/);
+  assert.match(repairMessage("ready", { ...job, chargeCents: 21000 }, shop, money), /repaired and ready for collection\. Amount: \$210\.00/);
+  assert.doesNotMatch(repairMessage("ready", { ...job, outcome: "NOT_REPAIRED", chargeCents: 0 }, shop, money), /Amount/);
+  assert.equal(daysSince("2026-12-01T00:00:00Z", new Date("2026-12-04T01:00:00Z")), 3);
+});
+
+test("repair permissions: all staff take in repairs; cost and cancel are for managers", () => {
+  assert.equal(can("CASHIER", "repairs.manage"), true);
+  assert.equal(can("CASHIER", "repairs.viewCost"), false);
+  assert.equal(can("CASHIER", "repairs.cancel"), false);
+  assert.equal(can("MANAGER", "repairs.cancel"), true);
+});

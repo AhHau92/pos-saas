@@ -198,6 +198,7 @@ export async function updateProduct(ctx: ServiceContext, id: string, input: unkn
   return ctx.db.$transaction(async (tx) => {
     const product = await tx.product.findUnique({ where: { id }, include: { variants: true } });
     if (!product) throw new NotFoundError("Product not found");
+    if (product.isSystem) throw new ValidationError(`${product.name} is created by the system and cannot be edited`);
 
     if (product.type !== data.type) {
       const variantIds = product.variants.map((v) => v.id);
@@ -265,3 +266,33 @@ export async function updateProduct(ctx: ServiceContext, id: string, input: unkn
 export async function setVariantCost(tx: TenantTx, variantId: string, costCents: number): Promise<void> {
   await tx.productVariant.update({ where: { id: variantId }, data: { costCents: Math.max(0, Math.round(costCents)) } });
 }
+
+/**
+ * A system service product (e.g. "Repair service", SKU SVC-REPAIR) used for lines the system builds itself.
+ * Created the first time it is needed, inside the caller's transaction.
+ */
+export async function ensureSystemServiceVariant(
+  tx: TenantTx,
+  input: { sku: string; name: string; categoryName: string },
+): Promise<{ id: string }> {
+  const existing = await tx.productVariant.findUnique({ where: { sku: input.sku }, include: { product: true } });
+  if (existing) {
+    if (existing.product.type !== "SERVICE") throw new ValidationError(`SKU ${input.sku} is used by another product — rename that SKU first`);
+    if (!existing.product.isSystem) await tx.product.update({ where: { id: existing.productId }, data: { isSystem: true } });
+    return { id: existing.id };
+  }
+  const product = await tx.product.create({
+    data: {
+      name: input.name,
+      type: "SERVICE",
+      isSystem: true,
+      categoryId: await findOrCreateCategory(tx, input.categoryName),
+      description: "Created by the system",
+    },
+  });
+  const variant = await tx.productVariant.create({
+    data: { productId: product.id, sku: input.sku, condition: "NEW", priceCents: 0, costCents: 0 },
+  });
+  return { id: variant.id };
+}
+
