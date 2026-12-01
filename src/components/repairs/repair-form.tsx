@@ -159,7 +159,7 @@ export function RepairForm() {
       <Card>
         <CardHeader title="Estimate" description="Optional. The final quote is built from the labour and parts you add to the job." />
         <div className="grid gap-4 px-5 py-4 sm:grid-cols-3">
-          <Field label="Estimate (incl. GST)">
+          <Field label="Estimate">
             <MoneyInput value={estimateCents} onChange={setEstimateCents} ariaLabel="Estimate" />
           </Field>
           <Field label="Expected ready">

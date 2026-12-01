@@ -271,6 +271,7 @@ model User {
   ordersCreated       CustomerOrder[]     @relation("OrderCreatedBy")
   ordersCancelled     CustomerOrder[]     @relation("OrderCancelledBy")
   orderPayments       OrderPayment[]      @relation("OrderPaymentCreatedBy")
+  orderChanges        OrderChange[]       @relation("OrderChangeBy")
   repairsCreated      RepairJob[]         @relation("RepairCreatedBy")
   repairUpdates       RepairUpdate[]      @relation("RepairUpdateBy")
 }
@@ -1006,7 +1007,7 @@ model CustomerOrder {
   stockUnit        StockUnit?      @relation(fields: [stockUnitId], references: [id])
   /// Snapshot, e.g. "iPhone 16 Pro 256GB Black Titanium"
   description      String
-  /// Agreed price incl. GST
+  /// Agreed price (what the customer pays; includes GST when the outlet charges it)
   priceCents       Int
   /// Keep the phone until (optional)
   holdUntil        DateTime?
@@ -1025,6 +1026,7 @@ model CustomerOrder {
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
   payments         OrderPayment[]
+  changes          OrderChange[]
 
   @@index([outletId, status])
   @@index([customerId])
@@ -1056,6 +1058,20 @@ model OrderPayment {
   @@index([orderId])
   @@index([createdAt])
   @@index([cashSessionId])
+}
+
+/// Who changed an open order and what: item (another phone / model), agreed price, keep-until date, notes.
+model OrderChange {
+  id        String        @id @default(cuid())
+  orderId   String
+  order     CustomerOrder @relation(fields: [orderId], references: [id])
+  /// e.g. "Item: Galaxy S25 Ultra … (3599…) → iPhone 16 Pro … (pre-order) · Price: $1,798.00 → $1,749.00"
+  summary   String
+  userId    String
+  user      User          @relation("OrderChangeBy", fields: [userId], references: [id])
+  createdAt DateTime      @default(now())
+
+  @@index([orderId])
 }
 
 // ───────────────────────── Repair jobs (owned by sales) ─────────────────────────

@@ -2,6 +2,7 @@
  * Repair job rules. Pure module (used by the repair pages, the POS and tests).
  * See docs/04-business-flows.md §13.
  */
+import { lineTax } from "./pricing";
 
 export type RepairStatusValue =
   | "RECEIVED"
@@ -95,11 +96,33 @@ export function daysSince(date: Date | string, now: Date = new Date()): number {
 
 export type RepairLineValue = { quantity: number; priceCents: number; costCents: number };
 
-/** What the customer pays and what it costs us (parts + outside repairer). */
-export function repairTotals(lines: RepairLineValue[], vendorCostCents: number): { chargeCents: number; costCents: number; profitCents: number } {
+export type RepairTotals = {
+  /** Sum of the charges (the price of the POS line) */
+  chargeCents: number;
+  /** What the customer pays (= charge when prices include tax; charge + tax when tax is added on top) */
+  payCents: number;
+  /** Tax in what the customer pays (0 for an outlet without GST) */
+  taxCents: number;
+  /** Our cost: parts + outside repairer */
+  costCents: number;
+  /** Gross profit excl. tax (same rule as the reports) */
+  profitCents: number;
+};
+
+/**
+ * What the customer pays, what it costs us (parts + outside repairer) and the gross profit without tax.
+ * `tax` = the outlet's tax (`getOutletTax`); default none.
+ */
+export function repairTotals(
+  lines: RepairLineValue[],
+  vendorCostCents: number,
+  tax: { taxRateBps: number; taxInclusive: boolean } = { taxRateBps: 0, taxInclusive: true },
+): RepairTotals {
   const chargeCents = lines.reduce((s, l) => s + l.priceCents * l.quantity, 0);
   const costCents = lines.reduce((s, l) => s + l.costCents * l.quantity, 0) + vendorCostCents;
-  return { chargeCents, costCents, profitCents: chargeCents - costCents };
+  const taxCents = lineTax(chargeCents, tax.taxRateBps, tax.taxInclusive);
+  const payCents = tax.taxInclusive ? chargeCents : chargeCents + taxCents;
+  return { chargeCents, payCents, taxCents, costCents, profitCents: payCents - taxCents - costCents };
 }
 
 /** WhatsApp text for the customer (quote / ready). */

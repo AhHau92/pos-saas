@@ -339,6 +339,12 @@ flowchart LR
 - **顾客资料必须有名字和电话**（到货 / 取货时联络用）。
 - **收据**：订单页面按 **Deposit receipt** 打印 80mm 订金收据（订单号、商品 / IMEI、约定价格、每笔订金、GST、余额、留到哪天）。
 - **POS 取货**：订单页面按 **Collect at POS** → POS 自动放入那台手机（约定价格、不能删除或改价）、带出顾客、订金当作一笔付款（系统付款方式 `Deposit`，`PaymentMethod.isDeposit`）。可以再加配件、用 Trade-in。结账时服务器在同一个交易里：锁定订单 → 手机 `RESERVED → IN_STOCK`（RELEASE）→ 正常卖出（SALE）→ 订单改为已取货、记下销售单号。必须在订单所属的门店取货。
+- **修改订单**（Change order，所有员工，必须在订单所属门店）：顾客临时换型号 / 换另一台、改约定价格、延长「留到哪天」、改备注。
+  **订金留在原订单**，不用取消再开新单（取消要经理、要退钱再收钱、订金 GST 要冲回再报、单号也变了）。换成另一台在库存的手机：
+  旧手机 `RESERVED → IN_STOCK`（RELEASE），新手机 `IN_STOCK → RESERVED`（HOLD），同一个交易完成；也可以改成预购另一个型号。
+  新价格不能低于已付订金（那种情况要取消并退款）。每次修改都记在 `OrderChange`（谁、什么时候、改了什么），订单页面的 **Changes** 显示；
+  换了商品 / 价格 / 日期之后，提示重新打印订金收据给顾客。
+- **价格写法**：只写 Agreed price（不写 incl. GST），因为有些店 / 门店没有 GST 登记；有 GST 的门店，订单页面才显示订金里包含的 GST。
 - **取消**：只有经理 / 店主（`orders.cancel`）。输入要退回多少（0 = 全部没收），选退款方式，写原因；手机回到库存；没收的金额记在订单上（`forfeitedCents`）。
 - **钱箱**：现金订金、现金退订金都算进当时开着的钱箱（`OrderPayment.cashSessionId`）；钱箱的应有现金 = … + 现金订金 − 现金退订金。
 - **GST（IRAS）**：订金如果是货款的一部分，**收到时就要报 GST**（就算以后可能退回）。每笔订金存下它包含的 GST（`OrderPayment.taxCents` = 金额 × 税率 ÷ (1 + 税率)，用门店所属公司的税率）。报表的「GST for the period」= 销售 GST + 收到订金的 GST − 退回订金的 GST − 本期取货订单的订金 GST（那部分以前已经报过）。**请和会计确认。**
@@ -387,7 +393,8 @@ flowchart LR
 - **没有费用**：Hand back (no charge) → `COLLECTED`，不开销售单。
 - **取消**（经理 / 店主，`repairs.cancel`）：顾客不修了、拿回设备、不付钱。已经扣掉的库存零件**不会自动退回**（可能真的用掉 / 弄坏了）——
   没用到的要先删掉那一行。
-- **成本 / 毛利**只有经理 / 店主看得到（`repairs.viewCost`）。
+- **成本 / 毛利**只有经理 / 店主看得到（`repairs.viewCost`）。毛利和报表一样**不含 GST**（门店有 GST 才扣）；
+  画面上只写「Customer pays」，有 GST 的门店才多显示一行「Includes GST」。
 - **设定**（Settings → Repairs）：默认保修天数（90 天，0 = 没有）、维修单条款（空白 = 系统默认的新加坡常用条款）。
 - 每次状态改变、备注都记在 **Timeline**（`RepairUpdate`）。Dashboard 显示店里的维修单：可取机、过了预计日期、等零件、外送中；顾客页面显示他的维修记录。
 - 报表：维修收入在销售报表里（商品 Repair service、分类 Repairs），毛利已扣零件和外送成本。

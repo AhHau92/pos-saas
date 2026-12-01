@@ -37,7 +37,8 @@ export default async function RepairPage({ params, searchParams }: { params: Pro
 
   const number = whatsappNumber(r.customer.phone, profile.phoneCountryCode);
   const shop = { name: profile.name, outlet: r.outlet.name };
-  const job = { number: r.number, device: r.device, chargeCents: r.chargeCents, outcome: r.outcome };
+  // the customer is told what they pay (incl. GST when the outlet charges it)
+  const job = { number: r.number, device: r.device, chargeCents: r.payCents, outcome: r.outcome };
   const whatsapp = number
     ? { quote: whatsappLink(repairMessage("quote", job, shop, money), number), ready: whatsappLink(repairMessage("ready", job, shop, money), number) }
     : { quote: null, ready: null };
@@ -83,7 +84,7 @@ export default async function RepairPage({ params, searchParams }: { params: Pro
         jobId={r.id}
         status={r.status}
         currency={profile.currency}
-        chargeCents={r.chargeCents}
+        payCents={r.payCents}
         hasLines={r.lines.length > 0}
         vendorName={r.vendorName}
         here={here}
@@ -193,7 +194,9 @@ export default async function RepairPage({ params, searchParams }: { params: Pro
               editable={editableLines}
               lockedReason={r.status === "READY" ? "Ready for pickup — reopen the job to change the charges." : null}
               showCost={showCost}
-              totals={{ chargeCents: r.chargeCents, costCents: r.costCents, profitCents: r.profitCents, vendorCostCents: r.vendorCostCents }}
+              totals={{ payCents: r.payCents, taxCents: r.taxCents, costCents: r.costCents, profitCents: r.profitCents, vendorCostCents: r.vendorCostCents }}
+              taxLabel={r.taxCents > 0 ? `${r.payCents === r.chargeCents ? "Includes" : "Plus"} ${profile.taxName}` : null}
+              taxName={r.taxCents > 0 ? profile.taxName : null}
             />
           </Card>
 

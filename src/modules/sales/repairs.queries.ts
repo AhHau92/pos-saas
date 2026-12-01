@@ -2,6 +2,8 @@ import type { Prisma } from "@/generated/tenant/client";
 import type { TenantTx } from "@/lib/db/tenant";
 import { NotFoundError } from "@/lib/errors";
 import { findUnitByIdentifier } from "@/modules/inventory";
+import { getOutletTax } from "@/modules/outlets";
+import { getBusinessProfile } from "@/modules/settings";
 import {
   readRepairCondition,
   REPAIR_ACTIVE,
@@ -131,8 +133,14 @@ export type RepairDetail = {
   collectedAt: string | null;
   sale: { id: string; number: string } | null;
   lines: RepairLineView[];
+  /** Sum of the charges = the price of the POS line */
   chargeCents: number;
+  /** What the customer pays (incl. tax when the outlet charges GST) */
+  payCents: number;
+  /** Tax in what the customer pays (0 for an outlet without GST) */
+  taxCents: number;
   costCents: number;
+  /** Gross profit excl. tax */
   profitCents: number;
   updates: { id: string; status: RepairStatusValue; note: string | null; user: string; createdAt: string }[];
   /** The device was sold by this shop (warranty check) */
@@ -166,7 +174,9 @@ export async function getRepairDetail(db: TenantTx, id: string): Promise<RepairD
     }
   }
 
-  const totals = repairTotals(r.lines, r.vendorCostCents);
+  // GST of the company this outlet trades as (none for an outlet without GST)
+  const tax = await getOutletTax(db, r.outletId, await getBusinessProfile(db));
+  const totals = repairTotals(r.lines, r.vendorCostCents, tax);
   const iso = (d: Date | null) => d?.toISOString() ?? null;
   return {
     id: r.id,

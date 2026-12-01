@@ -589,9 +589,20 @@ test("repairs: charge, cost (parts + outside repairer) and profit", () => {
     { quantity: 1, priceCents: 12000, costCents: 6500 }, // screen from stock
     { quantity: 2, priceCents: 500, costCents: 100 }, // screws bought
   ];
-  assert.deepEqual(repairTotals(lines, 0), { chargeCents: 21000, costCents: 6700, profitCents: 14300 });
-  assert.deepEqual(repairTotals(lines, 3000), { chargeCents: 21000, costCents: 9700, profitCents: 11300 });
-  assert.deepEqual(repairTotals([], 0), { chargeCents: 0, costCents: 0, profitCents: 0 });
+  // outlet without GST: profit = charge − cost
+  assert.deepEqual(repairTotals(lines, 0), { chargeCents: 21000, payCents: 21000, taxCents: 0, costCents: 6700, profitCents: 14300 });
+  assert.deepEqual(repairTotals(lines, 3000), { chargeCents: 21000, payCents: 21000, taxCents: 0, costCents: 9700, profitCents: 11300 });
+  // GST 9% included: $210 contains $17.34 GST → profit = 192.66 − 97.00
+  assert.deepEqual(repairTotals(lines, 3000, { taxRateBps: 900, taxInclusive: true }), {
+    chargeCents: 21000,
+    payCents: 21000,
+    taxCents: 1734,
+    costCents: 9700,
+    profitCents: 9566,
+  });
+  // tax added on top: the customer pays 210 + 18.90
+  assert.equal(repairTotals(lines, 0, { taxRateBps: 900, taxInclusive: false }).payCents, 22890);
+  assert.deepEqual(repairTotals([], 0), { chargeCents: 0, payCents: 0, taxCents: 0, costCents: 0, profitCents: 0 });
 });
 
 test("repairs: sale line text, condition JSON, WhatsApp messages", () => {

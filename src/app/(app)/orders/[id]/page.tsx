@@ -7,7 +7,7 @@ import { requireTenantContext } from "@/lib/auth/context";
 import { can } from "@/lib/auth/permissions";
 import { formatMoney } from "@/lib/money";
 import { firstParam, type SearchParams } from "@/lib/page";
-import { formatDate, formatDateTime } from "@/lib/time";
+import { formatDate, formatDateTime, toDateInputValue } from "@/lib/time";
 import { getOrderDetail, listPaymentMethods, ORDER_STATUS_LABELS, overdueDays } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
 
@@ -54,7 +54,16 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           for the customer.
         </Alert>
       ) : null}
-      {isOpen && !here ? <Alert tone="amber">This order belongs to {o.outletCode}. Switch to that outlet to collect, add a deposit or cancel it.</Alert> : null}
+      {firstParam(sp.changed) === "1" && isOpen ? (
+        <Alert tone="green">
+          Order changed.{" "}
+          <Link href={`/order-receipt/${o.id}?print=1`} target="_blank" className="font-medium underline">
+            Print a new deposit receipt
+          </Link>{" "}
+          for the customer — the old one shows the old item / price / date.
+        </Alert>
+      ) : null}
+      {isOpen && !here ? <Alert tone="amber">This order belongs to {o.outletCode}. Switch to that outlet to collect, change, add a deposit or cancel it.</Alert> : null}
 
       {isOpen && here ? (
         <OrderActions
@@ -66,6 +75,16 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           needsPhone={o.serialized && !o.stockUnitId}
           canCancel={can(ctx.role, "orders.cancel")}
           paymentMethods={methods.map((m) => ({ id: m.id, name: m.name }))}
+          editable={{
+            outletId: o.outletId,
+            description: o.description,
+            identifier: o.identifier,
+            stockUnitId: o.stockUnitId,
+            serialized: o.serialized,
+            priceCents: o.priceCents,
+            holdUntil: o.holdUntil ? toDateInputValue(new Date(o.holdUntil)) : "",
+            notes: o.notes ?? "",
+          }}
         />
       ) : (
         <div>
@@ -129,17 +148,19 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           <CardHeader title="Money" />
           <dl className="space-y-1.5 px-5 py-4 text-sm">
             <div className="flex justify-between">
-              <dt className="text-slate-600">Agreed price (incl. GST)</dt>
+              <dt className="text-slate-600">Agreed price</dt>
               <dd className="tabular-nums">{money(o.priceCents)}</dd>
             </div>
             <div className="flex justify-between">
               <dt className="text-slate-600">Deposit paid</dt>
               <dd className="tabular-nums">{money(o.depositCents)}</dd>
             </div>
-            <div className="flex justify-between text-xs text-slate-500">
-              <dt>GST included in the deposit (reported when received)</dt>
-              <dd className="tabular-nums">{money(o.depositTaxCents)}</dd>
-            </div>
+            {o.depositTaxCents !== 0 ? (
+              <div className="flex justify-between text-xs text-slate-500">
+                <dt>{profile.taxName} included in the deposit (reported when received)</dt>
+                <dd className="tabular-nums">{money(o.depositTaxCents)}</dd>
+              </div>
+            ) : null}
             <div className="flex justify-between border-t border-slate-100 pt-2 text-base font-semibold">
               <dt>{isOpen ? "Balance on collection" : "Balance"}</dt>
               <dd className="tabular-nums">{isOpen ? money(balance) : "—"}</dd>
@@ -176,6 +197,22 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           </Table>
         </Card>
       </div>
+
+      {o.changes.length > 0 ? (
+        <Card>
+          <CardHeader title="Changes" description="Item, price, keep-until date and notes changed after the order was made" />
+          <ul className="divide-y divide-slate-100 text-sm">
+            {o.changes.map((c) => (
+              <li key={c.id} className="px-5 py-2.5">
+                <div>{c.summary}</div>
+                <div className="text-xs text-slate-500">
+                  {formatDateTime(c.createdAt)} · {c.user}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
     </div>
   );
 }

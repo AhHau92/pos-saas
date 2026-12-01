@@ -10,7 +10,8 @@ import type { TenantTx } from "@/lib/db/tenant";
 import { nextDocumentNumber } from "@/lib/doc-number";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { assertCan, type ServiceContext } from "@/lib/service-context";
-import { parseDateInput } from "@/lib/time";
+import { formatMoney } from "@/lib/money";
+import { formatDate, parseDateInput, startOfDay } from "@/lib/time";
 import { centsSchema, emptyToNull, idSchema, optionalText, parseInput, requiredText } from "@/lib/validation";
 import { findUnitByIdentifier, setUnitStatus, type DocumentRef } from "@/modules/inventory";
 import { getOutletTax } from "@/modules/outlets";
@@ -43,7 +44,7 @@ const ref = (order: { id: string; number: string }): DocumentRef => ({ refType: 
 
 async function lockOrder(tx: TenantTx, id: string) {
   await tx.$queryRaw`SELECT id FROM "CustomerOrder" WHERE id = ${id} FOR UPDATE`;
-  const order = await tx.customerOrder.findUnique({ where: { id }, include: { payments: true, customer: true } });
+  const order = await tx.customerOrder.findUnique({ where: { id }, include: { payments: true, customer: true, stockUnit: true } });
   if (!order) throw new NotFoundError("Order not found");
   return order;
 }
@@ -81,7 +82,8 @@ export async function createOrder(ctx: ServiceContext, input: unknown): Promise<
   if (!emptyToNull(data.identifier) && !data.variantId) throw new ValidationError("Scan the phone to reserve, or choose the product to pre-order");
   if (data.deposit.amountCents > data.priceCents) throw new ValidationError("The deposit is more than the price");
   const holdUntil = emptyToNull(data.holdUntil) ? parseDateInput(data.holdUntil!) : null;
-  if (emptyToNull(data.holdUntil) && !holdUntil) throw new ValidationError("Hold until: choose a valid date");
+  if (emptyToNull(data.holdUntil) && !holdUntil) throw new ValidationError("Keep until: choose a valid date");
+  if (holdUntil && holdUntil < startOfDay(new Date())) throw new ValidationError("Keep until: choose today or a later date");
 
   return ctx.db.$transaction(
     async (tx) => {
@@ -185,6 +187,125 @@ export async function assignOrderUnit(ctx: ServiceContext, orderId: string, inpu
     await tx.customerOrder.update({ where: { id: order.id }, data: { stockUnitId: unit.id } });
     return { ok: true as const };
   });
+}
+
+const changeSchema = z.object({
+  /** keep = same item; unit = reserve another phone in stock; variant = another model (pre-order, no phone yet) */
+  item: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("keep") }),
+      z.object({ kind: z.literal("unit"), identifier: requiredText(40) }),
+      z.object({ kind: z.literal("variant"), variantId: idSchema }),
+    ])
+    .optional(),
+  priceCents: centsSchema,
+  holdUntil: optionalText(10),
+  notes: optionalText(500),
+});
+
+const unitText = (unit: { imei: string | null; serialNumber: string | null } | null) => (unit ? (unit.imei ?? unit.serialNumber ?? "") : "");
+
+/**
+ * Change an open order — the deposits stay on it (no refund + new deposit, same order number):
+ * another phone / model (the old phone goes back on sale, the new one is reserved), agreed price, keep-until date, notes.
+ * Every change is logged in OrderChange (who / when / what).
+ */
+export async function changeOrder(ctx: ServiceContext, orderId: string, input: unknown): Promise<{ changed: boolean; reprint: boolean }> {
+  assertCan(ctx, "orders.create");
+  const data = parseInput(changeSchema, input);
+  const holdUntil = emptyToNull(data.holdUntil) ? parseDateInput(data.holdUntil!) : null;
+  if (emptyToNull(data.holdUntil) && !holdUntil) throw new ValidationError("Keep until: choose a valid date");
+
+  return ctx.db.$transaction(
+    async (tx) => {
+      const order = await lockOrder(tx, orderId);
+      if (order.status !== "OPEN") throw new ConflictError(`${order.number} is ${order.status.toLowerCase()}`);
+      if (order.outletId !== ctx.outletId) throw new ValidationError("Switch to the order's outlet to change it");
+      const profile = await getBusinessProfile(tx);
+      const money = (c: number) => formatMoney(c, profile.currency);
+      const changes: string[] = [];
+
+      // ── item ──
+      const old = { variantId: order.variantId, stockUnitId: order.stockUnitId, description: order.description, identifier: unitText(order.stockUnit) };
+      let next = old;
+      const item = data.item ?? { kind: "keep" as const };
+      if (item.kind === "unit") {
+        const unit = await findUnitByIdentifier(tx, item.identifier);
+        if (!unit) throw new NotFoundError(`${item.identifier} was not found`);
+        if (unit.id !== order.stockUnitId) {
+          const name = unitText(unit);
+          if (unit.status !== "IN_STOCK") throw new ConflictError(`${name} is not in stock (${unit.status.toLowerCase().replace("_", " ")})`);
+          if (unit.outletId !== order.outletId) throw new ConflictError(`${name} is at ${unit.outlet.code} — transfer it to this outlet first`);
+          if (!unit.variant.isActive || !unit.variant.product.isActive) throw new ValidationError(`${name}: this product is inactive`);
+          next = { variantId: unit.variantId, stockUnitId: unit.id, description: variantLabel(unit.variant.product.name, unit.variant), identifier: name };
+        }
+      } else if (item.kind === "variant") {
+        const variant = await tx.productVariant.findUnique({ where: { id: item.variantId }, include: { product: true } });
+        if (!variant || !variant.isActive || !variant.product.isActive) throw new ValidationError("Choose an active product");
+        if (variant.product.type === "SERVICE" || variant.product.isSystem) throw new ValidationError("Services cannot be ordered with a deposit");
+        if (variant.id !== order.variantId || order.stockUnitId) {
+          next = { variantId: variant.id, stockUnitId: null, description: variantLabel(variant.product.name, variant), identifier: "" };
+        }
+      }
+      const itemChanged = next.variantId !== old.variantId || next.stockUnitId !== old.stockUnitId;
+      if (itemChanged) {
+        const ref = { refType: "RESERVATION" as const, refId: order.id, refNo: order.number };
+        // the old phone goes back on sale, then the new one is reserved for this order
+        if (old.stockUnitId) {
+          await setUnitStatus(tx, {
+            stockUnitId: old.stockUnitId,
+            to: "IN_STOCK",
+            from: ["RESERVED"],
+            outletId: order.outletId,
+            ref,
+            userId: ctx.userId,
+            note: `Order ${order.number} changed to ${next.description}`,
+          });
+        }
+        if (next.stockUnitId) {
+          await setUnitStatus(tx, {
+            stockUnitId: next.stockUnitId,
+            to: "RESERVED",
+            from: ["IN_STOCK"],
+            outletId: order.outletId,
+            statusNote: `${order.number} · ${order.customer.name}`,
+            ref,
+            userId: ctx.userId,
+            note: `Reserved for ${order.customer.name} (order changed)`,
+          });
+        }
+        const describe = (i: typeof old) => `${i.description} (${i.identifier || "pre-order"})`;
+        changes.push(`Item: ${describe(old)} → ${describe(next)}`);
+      }
+
+      // ── price ──
+      const deposit = netDeposit(order.payments);
+      if (deposit > data.priceCents) {
+        throw new ValidationError(`The deposit paid (${money(deposit)}) is more than the new price — cancel the order and refund instead`);
+      }
+      if (data.priceCents !== order.priceCents) changes.push(`Price: ${money(order.priceCents)} → ${money(data.priceCents)}`);
+
+      // ── keep until ──
+      if ((holdUntil?.getTime() ?? null) !== (order.holdUntil?.getTime() ?? null)) {
+        if (holdUntil && holdUntil < startOfDay(new Date())) throw new ValidationError("Keep until: choose today or a later date");
+        changes.push(`Keep until: ${order.holdUntil ? formatDate(order.holdUntil) : "no date"} → ${holdUntil ? formatDate(holdUntil) : "no date"}`);
+      }
+
+      // ── notes ──
+      const notes = emptyToNull(data.notes);
+      if (notes !== order.notes) changes.push(notes ? `Notes: ${notes}` : "Notes removed");
+
+      if (changes.length === 0) return { changed: false, reprint: false };
+      await tx.customerOrder.update({
+        where: { id: order.id },
+        data: { variantId: next.variantId, stockUnitId: next.stockUnitId, description: next.description, priceCents: data.priceCents, holdUntil, notes },
+      });
+      await tx.orderChange.create({ data: { orderId: order.id, summary: changes.join(" · ").slice(0, 1000), userId: ctx.userId } });
+      // the customer's deposit receipt shows the item, price and date: give them a new one
+      return { changed: true, reprint: itemChanged || data.priceCents !== order.priceCents || changes.some((c) => c.startsWith("Keep until")) };
+    },
+    { timeout: 30000, maxWait: 10000 },
+  );
 }
 
 const cancelSchema = z.object({

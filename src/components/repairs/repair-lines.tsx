@@ -23,6 +23,8 @@ export function RepairLines({
   lockedReason,
   showCost,
   totals,
+  taxLabel,
+  taxName,
 }: {
   jobId: string;
   currency: string;
@@ -33,7 +35,11 @@ export function RepairLines({
   /** Why the charges cannot be changed (e.g. ready for pickup) */
   lockedReason: string | null;
   showCost: boolean;
-  totals: { chargeCents: number; costCents: number; profitCents: number; vendorCostCents: number };
+  totals: { payCents: number; taxCents: number; costCents: number; profitCents: number; vendorCostCents: number };
+  /** e.g. "Includes GST" / "Plus GST"; null when the outlet charges no tax */
+  taxLabel: string | null;
+  /** e.g. "GST"; null when the outlet charges no tax */
+  taxName: string | null;
 }) {
   const router = useRouter();
   const money = (c: number) => formatMoney(c, currency);
@@ -144,9 +150,15 @@ export function RepairLines({
 
       <dl className="space-y-1 border-t border-slate-100 px-5 py-3 text-sm">
         <div className="flex justify-between text-base font-semibold">
-          <dt>Customer pays (incl. GST)</dt>
-          <dd className="tabular-nums">{money(totals.chargeCents)}</dd>
+          <dt>Customer pays</dt>
+          <dd className="tabular-nums">{money(totals.payCents)}</dd>
         </div>
+        {taxLabel && totals.taxCents > 0 ? (
+          <div className="flex justify-between text-xs text-slate-500">
+            <dt>{taxLabel}</dt>
+            <dd className="tabular-nums">{money(totals.taxCents)}</dd>
+          </div>
+        ) : null}
         {showCost ? (
           <>
             {totals.vendorCostCents > 0 ? (
@@ -160,7 +172,7 @@ export function RepairLines({
               <dd className="tabular-nums">{money(totals.costCents)}</dd>
             </div>
             <div className={`flex justify-between ${totals.profitCents < 0 ? "text-rose-700" : "text-emerald-700"}`}>
-              <dt>Gross profit (incl. GST)</dt>
+              <dt>{taxName && totals.taxCents > 0 ? `Gross profit (excl. ${taxName})` : "Gross profit"}</dt>
               <dd className="tabular-nums">{money(totals.profitCents)}</dd>
             </div>
           </>

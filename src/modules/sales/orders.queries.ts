@@ -96,6 +96,8 @@ export type OrderDetail = OrderListItem & {
     createdBy: string;
   }[];
   depositTaxCents: number;
+  /** Changes made to the order (item, price, keep-until, notes), oldest first */
+  changes: { id: string; summary: string; user: string; createdAt: string }[];
 };
 
 export async function getOrderDetail(db: TenantTx, id: string): Promise<OrderDetail> {
@@ -110,6 +112,7 @@ export async function getOrderDetail(db: TenantTx, id: string): Promise<OrderDet
       createdBy: true,
       cancelledBy: true,
       payments: { include: { createdBy: true }, orderBy: { createdAt: "asc" } },
+      changes: { include: { user: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
     },
   });
   if (!o) throw new NotFoundError("Order not found");
@@ -153,6 +156,7 @@ export async function getOrderDetail(db: TenantTx, id: string): Promise<OrderDet
       createdAt: p.createdAt.toISOString(),
       createdBy: p.createdBy.name,
     })),
+    changes: o.changes.map((c) => ({ id: c.id, summary: c.summary, user: c.user.name, createdAt: c.createdAt.toISOString() })),
   };
 }
 

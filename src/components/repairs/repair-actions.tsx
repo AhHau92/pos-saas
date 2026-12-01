@@ -46,7 +46,7 @@ export function RepairActions({
   jobId,
   status,
   currency,
-  chargeCents,
+  payCents,
   hasLines,
   vendorName,
   here,
@@ -57,7 +57,8 @@ export function RepairActions({
   jobId: string;
   status: RepairStatusValue;
   currency: string;
-  chargeCents: number;
+  /** What the customer pays now (0 = nothing to pay) */
+  payCents: number;
   hasLines: boolean;
   vendorName: string | null;
   /** The job is at the user's current outlet (collect / hand back there) */
@@ -111,12 +112,12 @@ export function RepairActions({
   return (
     <>
       <div className="flex flex-wrap gap-2">
-        {status === "READY" && here && chargeCents > 0 ? (
+        {status === "READY" && here && payCents > 0 ? (
           <Link href={`/pos?repair=${jobId}`} className={buttonClass("primary")}>
-            <Icon name="pos" className="h-4 w-4" /> Collect at POS · {money(chargeCents)}
+            <Icon name="pos" className="h-4 w-4" /> Collect at POS · {money(payCents)}
           </Link>
         ) : null}
-        {status === "READY" && here && chargeCents === 0 ? (
+        {status === "READY" && here && payCents === 0 ? (
           <Button onClick={() => open({ kind: "handBack" })}>
             <Icon name="check" className="h-4 w-4" /> Hand back (no charge)
           </Button>
@@ -196,7 +197,7 @@ export function RepairActions({
           {error ? <Alert>{error}</Alert> : null}
           {to === "QUOTED" ? (
             <p className="text-sm text-slate-600">
-              Quote: <strong>{money(chargeCents)}</strong> (the charges below). After saving, send it with “WhatsApp quote” and mark “Customer approved” when they agree.
+              Quote: <strong>{money(payCents)}</strong> (the charges below). After saving, send it with “WhatsApp quote” and mark “Customer approved” when they agree.
             </p>
           ) : null}
           {to === "SENT_OUT" ? (

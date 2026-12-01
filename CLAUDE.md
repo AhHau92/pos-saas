@@ -85,6 +85,8 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
 - Customer orders (`src/modules/sales/orders*.ts`): deposits are `OrderPayment`s with their GST share (`depositTax`), in the
   cash drawer when cash; collecting at the POS passes `orderId` to checkout, which releases the reserved unit and adds a
   payment with the system `isDeposit` method. Cancel = manager decides the refund; the rest is `forfeitedCents`.
+  `changeOrder` swaps the item (release old unit / reserve new one) or changes price / keep-until / notes with the
+  deposits kept, and logs an `OrderChange`. Don't label prices "incl. GST" — show tax only where the outlet charges it.
 - Repair jobs (`src/modules/sales/repairs*.ts`): the customer's device is NOT stock. Charges are `RepairLine`s; a
   `PART_STOCK` line is deducted with `issueStock(movementType: "REPAIR_PART")` when added and returned with
   `returnStock(movementType: "REPAIR_PART_RETURN")` when removed. Paid at the POS with `repairId`: one line of the system

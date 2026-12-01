@@ -89,7 +89,7 @@ export {
   type CashMovementType,
 } from "./cash";
 // Customer orders: deposits / reservations
-export { createOrder, addOrderDeposit, assignOrderUnit, cancelOrder } from "./orders.service";
+export { createOrder, addOrderDeposit, assignOrderUnit, changeOrder, cancelOrder } from "./orders.service";
 export {
   listOrders,
   getOrderDetail,

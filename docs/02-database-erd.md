@@ -422,6 +422,7 @@ erDiagram
 erDiagram
     CUSTOMER ||--o{ CUSTOMER_ORDER : ""
     CUSTOMER_ORDER ||--|{ ORDER_PAYMENT : "订金 / 退订金"
+    CUSTOMER_ORDER ||--o{ ORDER_CHANGE : "修改记录"
     CUSTOMER_ORDER }o--o| STOCK_UNIT : "预留的手机"
     CUSTOMER_ORDER |o--o| SALE : "取货"
     CASH_SESSION ||--o{ ORDER_PAYMENT : "现金"
@@ -439,6 +440,12 @@ erDiagram
         string saleId FK "取货的销售单（唯一）"
         int forfeitedCents "取消时没收"
         string cancelReason
+    }
+    ORDER_CHANGE {
+        string orderId FK
+        string summary "换商品 / 价格 / 留到哪天 / 备注"
+        string userId FK
+        datetime createdAt
     }
     ORDER_PAYMENT {
         string orderId FK
