@@ -9,27 +9,41 @@ export type TradeInListItem = {
   createdAt: string;
   outletCode: string;
   sellerName: string;
-  devices: number;
+  /** Devices bought: model + IMEI / serial */
+  devices: { description: string; identifier: string }[];
   totalCents: number;
   settlement: "PAYOUT" | "SALE_CREDIT";
   /** "Cash" / "PayNow" … or the sale number it paid for */
   settledWith: string;
 };
 
-export async function listTradeIns(
-  db: TenantTx,
-  options: { outletId?: string; q?: string; take?: number } = {},
-): Promise<TradeInListItem[]> {
+export type TradeInListOptions = {
+  outletId?: string;
+  /** createdAt >= from */
+  from?: Date;
+  /** createdAt < to */
+  to?: Date;
+  /** Number, seller name / phone, booking ref or IMEI. A search looks through all dates (from / to are ignored). */
+  q?: string;
+  settlement?: "PAYOUT" | "SALE_CREDIT";
+  take?: number;
+};
+
+export async function listTradeIns(db: TenantTx, options: TradeInListOptions = {}): Promise<TradeInListItem[]> {
   const q = options.q?.trim();
   const where: Prisma.TradeInWhereInput = {
     outletId: options.outletId,
+    settlement: options.settlement,
+    // An old record is usually looked up by IMEI / name / phone (e.g. a Police enquiry): search all dates
+    createdAt: !q && (options.from || options.to) ? { gte: options.from, lt: options.to } : undefined,
     ...(q
       ? {
           OR: [
             { number: { contains: q, mode: "insensitive" } },
             { sellerName: { contains: q, mode: "insensitive" } },
-            { sellerPhone: { contains: q } },
+            { sellerPhone: { contains: q.replace(/\s/g, "") } },
             { bookingRef: { contains: q, mode: "insensitive" } },
+            { policeReference: { contains: q, mode: "insensitive" } },
             { items: { some: { identifier: { contains: q.toUpperCase().replace(/[\s-]/g, "") } } } },
           ],
         }
@@ -37,7 +51,11 @@ export async function listTradeIns(
   };
   const rows = await db.tradeIn.findMany({
     where,
-    include: { outlet: true, sale: true, _count: { select: { items: true } } },
+    include: {
+      outlet: true,
+      sale: true,
+      items: { select: { description: true, identifier: true }, orderBy: { id: "asc" } },
+    },
     orderBy: { createdAt: "desc" },
     take: options.take ?? 200,
   });
@@ -47,7 +65,7 @@ export async function listTradeIns(
     createdAt: t.createdAt.toISOString(),
     outletCode: t.outlet.code,
     sellerName: t.sellerName,
-    devices: t._count.items,
+    devices: t.items.map((i) => ({ description: i.description, identifier: i.identifier })),
     totalCents: t.totalCents,
     settlement: t.settlement,
     settledWith: t.settlement === "SALE_CREDIT" ? `Sale ${t.sale?.number ?? ""}`.trim() : (t.paymentMethodName ?? "—"),
