@@ -5,6 +5,7 @@ import { assertCan, type ServiceContext } from "@/lib/service-context";
 import { emptyToNull, idSchema, optionalText, parseInput, quantitySchema } from "@/lib/validation";
 import { returnStock, type DocumentRef } from "@/modules/inventory";
 import { refundAmountForLine } from "./pricing";
+import { cashSessionFor } from "./cash.service";
 
 const refundSchema = z.object({
   items: z
@@ -43,6 +44,8 @@ export async function refundSale(
       const method = await tx.paymentMethod.findUnique({ where: { id: data.paymentMethodId } });
       if (!method || !method.isActive) throw new ValidationError("Unknown or inactive refund method");
       if (method.isTradeIn) throw new ValidationError("Choose how the money goes back to the customer (cash, card, PayNow …)");
+      // A cash refund comes out of this outlet's open drawer
+      const cashSessionId = await cashSessionFor(tx, ctx.outletId, { kind: "refund", isCash: method.isCash });
 
       const itemById = new Map(sale.items.map((i) => [i.id, i]));
       const lines = data.items.map((line) => {
@@ -58,6 +61,7 @@ export async function refundSale(
           number,
           saleId: sale.id,
           outletId: ctx.outletId,
+          cashSessionId,
           paymentMethodId: method.id,
           methodName: method.name,
           totalCents,

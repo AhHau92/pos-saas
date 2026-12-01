@@ -14,6 +14,7 @@ import {
 } from "@/modules/inventory";
 import { variantLabel } from "@/modules/products";
 import { getBusinessProfile } from "@/modules/settings";
+import { cashSessionFor } from "./cash.service";
 import { resolveSaleCustomer } from "./customers.service";
 import {
   failedChecks,
@@ -68,10 +69,14 @@ const buyBackSchema = tradeInInputSchema.extend({
   payoutReference: optionalText(80),
 });
 
-type Settlement =
+type Settlement = (
   | { kind: "PAYOUT"; paymentMethodId: string; paymentMethodName: string; payoutReference: string | null }
   /** customerId: the sale's customer, used when the seller gives no phone number */
-  | { kind: "SALE_CREDIT"; saleId: string; customerId: string | null };
+  | { kind: "SALE_CREDIT"; saleId: string; customerId: string | null }
+) & {
+  /** Cash drawer session at the outlet (a buy-back paid in cash comes out of it) */
+  cashSessionId: string | null;
+};
 
 /**
  * Records a trade-in inside the caller's transaction: checks the seller / device rules, numbers the
@@ -164,6 +169,7 @@ export async function recordTradeIn(
       paymentMethodName: settlement.kind === "PAYOUT" ? settlement.paymentMethodName : null,
       payoutReference: settlement.kind === "PAYOUT" ? settlement.payoutReference : null,
       saleId: settlement.kind === "SALE_CREDIT" ? settlement.saleId : null,
+      cashSessionId: settlement.cashSessionId,
       notes: emptyToNull(data.notes),
     },
   });
@@ -218,11 +224,14 @@ export async function createBuyBack(ctx: ServiceContext, input: unknown): Promis
     async (tx) => {
       const method = await tx.paymentMethod.findUnique({ where: { id: data.paymentMethodId } });
       if (!method || !method.isActive || method.isTradeIn) throw new ValidationError("Choose how the customer is paid");
+      // Paid in cash → it comes out of the open drawer
+      const cashSessionId = await cashSessionFor(tx, ctx.outletId, { kind: "buyback", isCash: method.isCash });
       const result = await recordTradeIn(tx, ctx, data, {
         kind: "PAYOUT",
         paymentMethodId: method.id,
         paymentMethodName: method.name,
         payoutReference: emptyToNull(data.payoutReference),
+        cashSessionId,
       });
       return { id: result.id, number: result.number };
     },

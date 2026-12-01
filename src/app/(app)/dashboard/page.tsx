@@ -8,6 +8,7 @@ import { formatMoney } from "@/lib/money";
 import { firstParam, type SearchParams } from "@/lib/page";
 import { formatDateTime } from "@/lib/time";
 import { getDashboard } from "@/modules/reports";
+import { differenceLabel, listDrawerStatus } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -17,10 +18,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
   const sp = await searchParams;
   const canSeeAll = can(ctx.role, "reports.view") && ctx.outlets.length > 1;
   const allOutlets = canSeeAll && firstParam(sp.scope) === "all";
-  const [profile, data] = await Promise.all([
+  const [profile, data, drawers] = await Promise.all([
     getBusinessProfile(ctx.db),
     getDashboard(ctx.db, { outletId: ctx.outletId, allOutlets }),
+    can(ctx.role, "cash.view") ? listDrawerStatus(ctx.db, allOutlets ? ctx.outlets.map((o) => o.id) : [ctx.outletId]) : Promise.resolve([]),
   ]);
+  // Blind count: cashiers do not see the expected cash of an open drawer
+  const showExpected = can(ctx.role, "cash.viewExpected") || !profile.cashBlindClose;
   const money = (cents: number) => formatMoney(cents, profile.currency);
   const showProfit = can(ctx.role, "reports.view");
 
@@ -128,6 +132,57 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
               </ul>
             )}
           </Card>
+
+          {drawers.length > 0 ? (
+            <Card>
+              <CardHeader title="Cash drawers" />
+              <ul className="divide-y divide-slate-100 text-sm">
+                {drawers.map((d) => (
+                  <li key={d.outletId} className="flex items-start justify-between gap-3 px-5 py-2.5">
+                    <span>
+                      <span className="font-mono text-xs">{d.outletCode}</span>{" "}
+                      {d.open ? (
+                        <Link href={`/cash/${d.open.id}`} className="text-emerald-700 hover:underline">
+                          Open since {formatDateTime(d.open.openedAt)}
+                        </Link>
+                      ) : (
+                        <span className="text-slate-500">Closed</span>
+                      )}
+                      <span className="block text-xs text-slate-500">
+                        {d.open
+                          ? `by ${d.open.openedBy}`
+                          : d.lastClose
+                            ? `Last closed ${formatDateTime(d.lastClose.closedAt)}`
+                            : "Never opened"}
+                      </span>
+                    </span>
+                    <span className="text-right tabular-nums">
+                      {d.open ? (
+                        showExpected ? (
+                          <>
+                            {money(d.open.expectedCents)}
+                            <span className="block text-xs text-slate-500">expected now</span>
+                          </>
+                        ) : null
+                      ) : d.lastClose && d.lastClose.differenceCents !== null ? (
+                        <Link
+                          href={`/cash/${d.lastClose.id}`}
+                          className={`text-xs hover:underline ${d.lastClose.differenceCents === 0 ? "text-emerald-700" : "text-rose-700"}`}
+                        >
+                          {differenceLabel(d.lastClose.differenceCents, money)}
+                        </Link>
+                      ) : null}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className="border-t border-slate-100 px-5 py-2.5 text-sm">
+                <Link href="/cash" className="font-medium text-indigo-600 hover:underline">
+                  Cash drawer →
+                </Link>
+              </div>
+            </Card>
+          ) : null}
 
           {data.tradeIns.count > 0 ? (
             <Card>

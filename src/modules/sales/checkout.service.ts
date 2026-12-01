@@ -7,6 +7,7 @@ import { centsSchema, emptyToNull, idSchema, optionalEmail, optionalText, parseI
 import { issueStock, type DocumentRef } from "@/modules/inventory";
 import { getOutletTax } from "@/modules/outlets";
 import { getBusinessProfile } from "@/modules/settings";
+import { cashSessionFor } from "./cash.service";
 import { resolveSaleCustomer, saleCustomerSchema } from "./customers.service";
 import { ensureTradeInPaymentMethod } from "./payment-methods.service";
 import { allocatePayments, priceLines } from "./pricing";
@@ -69,6 +70,8 @@ export async function checkout(
       const cashier = await tx.user.findUnique({ where: { id: ctx.userId }, select: { name: true } });
       // GST depends on the company this outlet trades as (not registered → no GST)
       const tax = await getOutletTax(tx, outlet.id, profile);
+      // The outlet's open cash drawer (required to sell unless turned off in Settings)
+      const cashSessionId = await cashSessionFor(tx, outlet.id, { kind: "sale", isCash: true });
 
       const variantIds = [...new Set(data.lines.map((l) => l.variantId))];
       const variants = await tx.productVariant.findMany({
@@ -129,6 +132,7 @@ export async function checkout(
           outletId: outlet.id,
           cashierId: ctx.userId,
           customerId,
+          cashSessionId,
           status: "COMPLETED",
           subtotalCents: totals.subtotalCents,
           discountCents: totals.discountCents,
@@ -182,7 +186,7 @@ export async function checkout(
 
       let tradeIn: { id: string; number: string } | null = null;
       if (data.tradeIn) {
-        const recorded = await recordTradeIn(tx, ctx, data.tradeIn, { kind: "SALE_CREDIT", saleId: sale.id, customerId });
+        const recorded = await recordTradeIn(tx, ctx, data.tradeIn, { kind: "SALE_CREDIT", saleId: sale.id, customerId, cashSessionId });
         const traded = await tx.tradeInItem.findMany({ where: { tradeInId: recorded.id }, select: { stockUnitId: true } });
         if (traded.some((t) => unitIds.includes(t.stockUnitId))) {
           throw new ValidationError("A device cannot be sold and traded in in the same sale");

@@ -18,6 +18,11 @@ export const PERMISSIONS = {
   "tradeins.view": ALL,
   /** See a seller's full ID number (others see only the last 4 characters) */
   "tradeins.viewIdentity": MANAGEMENT,
+  /** Open / close the outlet's cash drawer and record cash in / out */
+  "cash.operate": ALL,
+  "cash.view": ALL,
+  /** See the expected cash before counting (others count blind when the setting is on) */
+  "cash.viewExpected": MANAGEMENT,
   "customers.manage": ALL,
   "products.view": ALL,
   "products.manage": MANAGEMENT,

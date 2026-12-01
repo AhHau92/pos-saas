@@ -61,3 +61,29 @@ export {
   type TradeInChecklist,
 } from "./tradein";
 export { ensureTradeInPaymentMethod } from "./payment-methods.service";
+// Cash drawer (open → cash in / out → blind close)
+export { openCashDrawer, recordCashMovement, closeCashDrawer, cashSessionFor, type CashCloseResult } from "./cash.service";
+export {
+  getCashDrawer,
+  listCashSessions,
+  getCashSessionDetail,
+  listDrawerStatus,
+  type CashDrawerState,
+  type OpenCashSession,
+  type CashMovementView,
+  type CashSessionListItem,
+  type CashSessionDetail,
+  type DrawerStatus,
+} from "./cash.queries";
+export {
+  CASH_IN_CATEGORIES,
+  CASH_OUT_CATEGORIES,
+  CASH_CATEGORY_LABELS,
+  denominationsFor,
+  denominationLabel,
+  denominationTotal,
+  expectedCash,
+  differenceLabel,
+  type CashTotals,
+  type CashMovementType,
+} from "./cash";

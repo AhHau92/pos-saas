@@ -39,6 +39,14 @@ import {
   tradeInTotal,
 } from "../src/modules/sales/tradein";
 import { effectiveTax } from "../src/modules/outlets/tax";
+import {
+  denominationLabel,
+  denominationsFor,
+  denominationTotal,
+  differenceLabel,
+  expectedCash,
+  isCategoryFor,
+} from "../src/modules/sales/cash";
 
 test("GST 9% inclusive: tax is contained in the price", () => {
   assert.equal(lineTax(109000, 900, true), 9000); // $1090 incl. → $90 GST
@@ -466,3 +474,45 @@ test("email address helpers", () => {
   assert.equal(isValidEmail("jason example.com"), false);
   assert.equal(normalizeEmail("  Jason@Example.COM "), "Jason@example.com");
 });
+
+// ───────────── cash drawer ─────────────
+
+test("cash drawer: expected cash = opening + cash sales − refunds − buy-backs + cash in − cash out", () => {
+  const expected = expectedCash({
+    openingCents: 20000,
+    cashSalesCents: 39000, // $300 + $90 cash (change already taken off)
+    cashRefundsCents: 3500,
+    cashPayoutsCents: 15000,
+    cashInCents: 5000,
+    cashOutCents: 1250,
+  });
+  assert.equal(expected, 20000 + 39000 - 3500 - 15000 + 5000 - 1250);
+  assert.equal(expected, 44250);
+});
+
+test("cash drawer: counting notes and coins", () => {
+  assert.deepEqual(denominationsFor("sgd").slice(0, 3), [10000, 5000, 1000]);
+  assert.deepEqual(denominationsFor("XYZ"), [], "unknown currency → enter the total");
+  assert.equal(denominationTotal({ "10000": 2, "5000": 1, "200": 3, "10": 7 }), 20000 + 5000 + 600 + 70);
+  assert.equal(denominationTotal({ "10000": 0, "500": -2, abc: 3, "1000": 1.9 }), 1000, "ignores empty / bad rows, whole pieces only");
+  assert.equal(denominationLabel(5000, "SGD"), "$50");
+  assert.equal(denominationLabel(50, "SGD"), "50¢");
+  assert.equal(denominationLabel(1000, "MYR"), "RM10");
+});
+
+test("cash drawer: over / short labels and categories", () => {
+  const fmt = (c: number) => `$${(c / 100).toFixed(2)}`;
+  assert.equal(differenceLabel(0, fmt), "Balanced");
+  assert.equal(differenceLabel(500, fmt), "Over $5.00");
+  assert.equal(differenceLabel(-1230, fmt), "Short $12.30");
+  assert.equal(isCategoryFor("CASH_OUT", "BANK_DEPOSIT"), true);
+  assert.equal(isCategoryFor("CASH_IN", "BANK_DEPOSIT"), false);
+  assert.equal(isCategoryFor("CASH_IN", "FLOAT_TOP_UP"), true);
+});
+
+test("cash drawer permissions: everyone operates, only management sees the expected cash", () => {
+  assert.equal(can("CASHIER", "cash.operate"), true);
+  assert.equal(can("CASHIER", "cash.viewExpected"), false);
+  assert.equal(can("MANAGER", "cash.viewExpected"), true);
+});
+

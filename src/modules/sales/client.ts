@@ -22,3 +22,16 @@ export {
 export type { SellerIdType, TradeInChecklist, TradeInCheckKey } from "./tradein";
 export type { TradeInDeviceLookup } from "./tradein.service";
 export type { TradeInListItem, TradeInDetail } from "./tradein.queries";
+export {
+  CASH_IN_CATEGORIES,
+  CASH_OUT_CATEGORIES,
+  CASH_CATEGORY_LABELS,
+  denominationsFor,
+  denominationLabel,
+  denominationTotal,
+  expectedCash,
+  differenceLabel,
+} from "./cash";
+export type { CashTotals, CashMovementType } from "./cash";
+export type { CashCloseResult } from "./cash.service";
+export type { CashDrawerState, OpenCashSession, CashMovementView, CashSessionListItem, CashSessionDetail, DrawerStatus } from "./cash.queries";

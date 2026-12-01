@@ -374,12 +374,56 @@ erDiagram
 
 - 换购时，销售单多一笔 `Payment`（`Trade-in` 付款方式，`reference` = TI 单号），`Sale.paidCents` 包含抵扣金额；GST 仍按销售全价计算。
 
+**钱箱（Cash drawer，见 04 §7）**
+
+```mermaid
+erDiagram
+    OUTLET ||--o{ CASH_SESSION : ""
+    CASH_SESSION ||--o{ CASH_MOVEMENT : "cash in / out"
+    CASH_SESSION ||--o{ SALE : "开着时的销售"
+    CASH_SESSION ||--o{ REFUND : "现金退款"
+    CASH_SESSION ||--o{ TRADE_IN : "现金回收"
+
+    CASH_SESSION {
+        string number UK "CS-2026-00001"
+        string outletId FK
+        enum status "OPEN / CLOSED"
+        string openOutletId UK "开着时 = outletId（一间店只能开一个）"
+        string openedById FK
+        int openingCents "开钱箱点到的钱"
+        int expectedOpeningCents "上次关钱箱留下的钱"
+        string openingNote "金额不一样时必填"
+        string closedById FK
+        int cashSalesCents "快照"
+        int cashRefundsCents "快照"
+        int cashPayoutsCents "快照：现金回收"
+        int cashInCents "快照"
+        int cashOutCents "快照"
+        int expectedCents "应有现金"
+        int countedCents "点到的钱"
+        int differenceCents "点到 − 应有（负数 = 少了）"
+        json denominations "面额 → 张数"
+        int leftInDrawerCents "留给下次开钱箱"
+        string closingNote
+    }
+    CASH_MOVEMENT {
+        string sessionId FK
+        enum type "CASH_IN / CASH_OUT"
+        string category "EXPENSE / BANK_DEPOSIT / OWNER_DRAWING ..."
+        int amountCents
+        string reason "必填"
+        string createdById FK
+    }
+```
+
+- `Sale.cashSessionId`、`Refund.cashSessionId`、`TradeIn.cashSessionId`：交易当时这间店开着的钱箱（可为空：旧资料，或关掉「必须先开钱箱」时没开）。
+
 ### 2.7 组织与设置
 
 | 表 | 说明 |
 | --- | --- |
-| `BusinessProfile` | 只有一行（id=1）：品牌名、UEN、GST 注册号（门店没有公司时用）、email（顾客回复电子收据）、货币、税率、是否含税、收据页脚、电话国家码（WhatsApp 用，默认 65）、Trade-in 规则（必须填卖方证件 / 必须警方查询，预设开启） |
-| `Company` | 法律实体：公司名、UEN、是否 GST 登记、GST 号、地址（见 04 §7） |
+| `BusinessProfile` | 只有一行（id=1）：品牌名、UEN、GST 注册号（门店没有公司时用）、email（顾客回复电子收据）、货币、税率、是否含税、收据页脚、电话国家码（WhatsApp 用，默认 65）、Trade-in 规则（必须填卖方证件 / 必须警方查询，预设开启）、钱箱规则（必须先开钱箱 / 盲点，预设开启） |
+| `Company` | 法律实体：公司名、UEN、是否 GST 登记、GST 号、地址（见 04 §8） |
 | `Outlet` | 门店，`code` 唯一（例：HQ、TPY、JUR），用于销售单号前缀；`companyId` 可选（没有 = 用 BusinessProfile 的资料） |
 | `User` | 员工：email 唯一、角色、默认门店、是否启用 |
 | `DocumentSequence` | 单号流水：`key` → 当前值 |

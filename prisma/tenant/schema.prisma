@@ -156,6 +156,10 @@ model BusinessProfile {
   tradeInRequireSellerId    Boolean @default(true)
   /// Trade-ins: staff must confirm the device was screened on the Police system (Singapore: on)
   tradeInRequirePoliceCheck Boolean @default(true)
+  /// Cash drawer: the POS sells only after the outlet's drawer is opened (opening balance counted)
+  cashRequireOpenDrawer     Boolean @default(true)
+  /// Cash drawer: cashiers count the cash before they see the expected amount (blind count)
+  cashBlindClose            Boolean @default(true)
   updatedAt         DateTime @updatedAt
 }
 
@@ -204,6 +208,7 @@ model Outlet {
   sales          Sale[]
   refunds        Refund[]
   tradeIns       TradeIn[]
+  cashSessions   CashSession[]
 }
 
 model User {
@@ -232,6 +237,9 @@ model User {
   adjustments         StockAdjustment[]
   receiptEmails       ReceiptEmail[]
   tradeInsCreated     TradeIn[]           @relation("TradeInCreatedBy")
+  cashSessionsOpened  CashSession[]       @relation("CashSessionOpenedBy")
+  cashSessionsClosed  CashSession[]       @relation("CashSessionClosedBy")
+  cashMovements       CashMovement[]      @relation("CashMovementCreatedBy")
 }
 
 /// Running counters for document numbers (PO-2026-00001 ...)
@@ -635,10 +643,14 @@ model Sale {
   receiptEmails ReceiptEmail[]
   /// Trade-in used as part payment (换购)
   tradeIn       TradeIn?
+  /// Cash drawer session open at the outlet when the sale was made (cash payments count towards it)
+  cashSessionId String?
+  cashSession   CashSession? @relation(fields: [cashSessionId], references: [id])
 
   @@index([outletId, createdAt])
   @@index([createdAt])
   @@index([customerId])
+  @@index([cashSessionId])
 }
 
 model SaleItem {
@@ -702,8 +714,12 @@ model Refund {
   createdBy       User          @relation("RefundCreatedBy", fields: [createdById], references: [id])
   createdAt       DateTime      @default(now())
   items           RefundItem[]
+  /// Cash drawer session it was paid from (cash refunds)
+  cashSessionId   String?
+  cashSession     CashSession?  @relation(fields: [cashSessionId], references: [id])
 
   @@index([saleId])
+  @@index([cashSessionId])
 }
 
 model RefundItem {
@@ -766,12 +782,16 @@ model TradeIn {
   /// SALE_CREDIT: the sale it paid for
   saleId            String?           @unique
   sale              Sale?             @relation(fields: [saleId], references: [id])
+  /// Cash drawer session (a buy-back paid in cash comes out of this drawer)
+  cashSessionId     String?
+  cashSession       CashSession?      @relation(fields: [cashSessionId], references: [id])
   notes             String?
   createdAt         DateTime          @default(now())
   items             TradeInItem[]
 
   @@index([outletId, createdAt])
   @@index([createdAt])
+  @@index([cashSessionId])
 }
 
 model TradeInItem {
@@ -793,4 +813,81 @@ model TradeInItem {
 
   @@index([tradeInId])
   @@index([stockUnitId])
+}
+
+// ───────────────────────── Cash drawer (owned by sales) ─────────────────────────
+
+enum CashSessionStatus {
+  OPEN
+  CLOSED
+}
+
+enum CashMovementType {
+  /// Cash put into the drawer (float top-up, owner deposit …)
+  CASH_IN
+  /// Cash taken out (expenses, bank deposit, owner drawing …)
+  CASH_OUT
+}
+
+/// One opening → closing of an outlet's cash drawer (a day, or a shift). See docs/04-business-flows.md §7.
+model CashSession {
+  id                   String            @id @default(cuid())
+  number               String            @unique
+  outletId             String
+  outlet               Outlet            @relation(fields: [outletId], references: [id])
+  status               CashSessionStatus @default(OPEN)
+  /// = outletId while OPEN, null when CLOSED: at most one open drawer per outlet
+  openOutletId         String?           @unique
+  openedById           String
+  openedBy             User              @relation("CashSessionOpenedBy", fields: [openedById], references: [id])
+  openedAt             DateTime          @default(now())
+  /// Cash counted in the drawer at opening
+  openingCents         Int
+  /// What the previous close left in the drawer (null = first session)
+  expectedOpeningCents Int?
+  openingNote          String?
+  closedById           String?
+  closedBy             User?             @relation("CashSessionClosedBy", fields: [closedById], references: [id])
+  closedAt             DateTime?
+  /// Totals at closing (snapshot)
+  cashSalesCents       Int?
+  cashRefundsCents     Int?
+  cashPayoutsCents     Int?
+  cashInCents          Int?
+  cashOutCents         Int?
+  expectedCents        Int?
+  countedCents         Int?
+  /// counted − expected (negative = short)
+  differenceCents      Int?
+  /// Notes / coins counted: { "10000": 2, "5000": 1, … } (value in cents → pieces)
+  denominations        Json?
+  /// Left in the drawer for the next opening; the rest went to the bank / owner
+  leftInDrawerCents    Int?
+  closingNote          String?
+  createdAt            DateTime          @default(now())
+  movements            CashMovement[]
+  sales                Sale[]
+  refunds              Refund[]
+  tradeIns             TradeIn[]
+
+  @@index([outletId, openedAt])
+  @@index([openedAt])
+}
+
+/// Cash put into / taken out of the drawer by staff, with a reason.
+model CashMovement {
+  id          String           @id @default(cuid())
+  sessionId   String
+  session     CashSession      @relation(fields: [sessionId], references: [id])
+  type        CashMovementType
+  /// EXPENSE, BANK_DEPOSIT, … (see src/modules/sales/cash.ts)
+  category    String
+  amountCents Int
+  reason      String
+  createdById String
+  createdBy   User             @relation("CashMovementCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime         @default(now())
+
+  @@index([sessionId])
+  @@index([createdAt])
 }

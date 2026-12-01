@@ -181,7 +181,39 @@ flowchart TD
 
 > 还没做：GST Gross Margin Scheme 收据（二手机按毛利计 GST）——要先问会计是否申请了 GMS，见 05-roadmap。
 
-## 7. 多公司 / GST 登记（Companies）
+## 7. 钱箱 / 现金管理（Cash drawer）
+
+每间门店有自己的钱箱。一次「开钱箱 → 关钱箱」叫一个 **drawer session（`CS-` 单号）**，可以是一天，也可以是一个班次（换班时关掉再开）。
+
+```mermaid
+flowchart LR
+    O[开钱箱<br/>点钱 = opening balance] --> S[营业<br/>现金销售 / 现金退款 / 现金回收<br/>自动记到这个钱箱]
+    S --> M[Cash in / Cash out<br/>开销、存银行、老板拿钱、补零钱<br/>必须写原因]
+    M --> S
+    S --> C[关钱箱<br/>按面额点钱（盲点）]
+    C --> R[差额：Over / Short / Balanced<br/>留多少零钱给明天，其余拿去存银行 / 给老板]
+    R --> O
+```
+
+**应有现金（expected）** = 开钱箱金额 + 现金销售（已扣找零）− 现金退款 − 现金回收（buy-back）+ Cash in − Cash out
+（`expectedCash`，`src/modules/sales/cash.ts`，有单元测试）
+
+- **开钱箱**：点钱箱里的钱，输入 opening balance。系统会带出上次关钱箱时「留在钱箱的钱」；金额不一样时**必须写原因**（例如"老板昨晚拿了 $100"），钱箱报告上会显示差多少。
+- **必须先开钱箱才能卖**（Settings → Cash drawer，预设开启）：没开钱箱时 POS 只显示开钱箱的画面；现金退款、现金回收也需要开着的钱箱。关掉这个设定的店，开着钱箱时一样会记录。
+- **Cash in / Cash out**：收银员自己记录（`cash.operate`，所有角色），选类别 + 金额 + 原因：
+  - Cash out：店里开销、运费 / 交通、付供应商、存银行、老板拿钱、其他
+  - Cash in：补零钱、老板放钱进来、其他
+- **关钱箱（盲点，预设开启）**：按面额输入张数 / 个数（SGD：$100、$50、$10、$5、$2、$1、50¢、20¢、10¢、5¢），也可以只输入总数。
+  收银员点完、按「Close drawer」之后才看到应有金额和差额（防止凑数）。店主 / 经理（`cash.viewExpected`）随时看得到应有金额。
+  关钱箱时也要填「留在钱箱的零钱」→ 其余算作拿去存银行 / 给老板，并成为下次开钱箱的预设金额。
+- **关钱箱后不能修改**：差额、点钱明细、关钱箱的人和时间都保存在 session 上（快照）。
+- **一间店同时只能有一个开着的钱箱**（`CashSession.openOutletId` 唯一）。
+- **并发安全**：销售 / 退款 / 回收 / Cash in-out 在自己的交易里用 `FOR SHARE` 锁住开着的钱箱；关钱箱先更新状态（要等进行中的交易完成）再计算总数，所以不会有一笔现金漏算或算到已关的钱箱。
+- **报告**（Cash drawer → 点单号）：计算明细、点钱明细、Cash in/out 列表、现金退款 / 回收、NETS / Card / PayNow 等非现金收款（拿来对刷卡机的结算单）。
+- **历史**：按日期、门店查每一次开 / 关钱箱，看差额（Over / Short）、开钱箱和上次留下的钱是否一致。
+- **Dashboard**：每间店的钱箱状态（开着 / 已关、上次差额；店主 / 经理还看到现在应有多少现金）。
+
+## 8. 多公司 / GST 登记（Companies）
 
 GST 是**按公司（法律实体）登记**的。一个品牌可以有几家公司，有的有 GST、有的没有：
 
@@ -198,7 +230,7 @@ GST 是**按公司（法律实体）登记**的。一个品牌可以有几家公
 - 计算：`effectiveTax(profile, company)`（`src/modules/outlets/tax.ts`，有单元测试）。POS 画面、结账、收据都用同一个结果。
 - 结账时税率和公司资料存进销售单快照——之后改公司设定，旧收据不变。
 
-## 8. 开通新租户（SaaS Provisioning）
+## 9. 开通新租户（SaaS Provisioning）
 
 ```mermaid
 sequenceDiagram

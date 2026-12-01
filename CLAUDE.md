@@ -69,6 +69,12 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
   in a sale (`SALE_CREDIT`). In a sale the credit is a `Payment` with the system `isTradeIn` method — never a discount
   (GST stays on the full price). Devices go into stock with `receiveStock(movementType: "TRADE_IN")`. Full seller ID
   numbers are shown only with `tradeins.viewIdentity`; otherwise use `maskIdNumber`.
+- Cash drawer (`src/modules/sales/cash*.ts`, owned by sales): `CashSession` per outlet (open → close, one open per
+  outlet via `openOutletId` unique). Anything that moves cash at an outlet (sale, cash refund, cash buy-back, cash
+  in/out) gets its session with `cashSessionFor(tx, outletId, …)` / `lockOpenCashSession` inside its own transaction
+  (FOR SHARE lock) and stores `cashSessionId`. Expected cash = `expectedCash(totals)`. Closed sessions are snapshots —
+  never recompute or edit them. Blind count: hide expected cash of an OPEN drawer unless `cash.viewExpected` or the
+  setting is off.
 - This is a SaaS for many phone shops: shop-specific rules are settings with sensible Singapore defaults, not code.
 - Prisma 7: import the client and types from `@/generated/tenant/client`, enums from `@/generated/tenant/enums`.
   Clients use the `@prisma/adapter-pg` driver adapter. Generated code is in `src/generated/` (git-ignored).

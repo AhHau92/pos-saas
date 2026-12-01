@@ -22,6 +22,8 @@ type Profile = {
   phoneCountryCode: string;
   tradeInRequireSellerId: boolean;
   tradeInRequirePoliceCheck: boolean;
+  cashRequireOpenDrawer: boolean;
+  cashBlindClose: boolean;
 };
 
 export function ProfileForm({ profile }: { profile: Profile }) {
@@ -68,6 +70,8 @@ export function ProfileForm({ profile }: { profile: Profile }) {
           phoneCountryCode: form.phoneCountryCode,
           tradeInRequireSellerId: form.tradeInRequireSellerId,
           tradeInRequirePoliceCheck: form.tradeInRequirePoliceCheck,
+          cashRequireOpenDrawer: form.cashRequireOpenDrawer,
+          cashBlindClose: form.cashBlindClose,
         },
       });
       setMessage({ tone: "green", text: "Saved" });
@@ -167,6 +171,39 @@ export function ProfileForm({ profile }: { profile: Profile }) {
             <span>
               Staff must confirm the device was screened on the Police system
               <span className="block text-xs text-slate-500">Do not buy when the result is “RECORD FOUND”.</span>
+            </span>
+          </label>
+        </div>
+      </Card>
+      <Card>
+        <CardHeader title="Cash drawer" description="Each outlet counts its cash when the drawer opens and closes." />
+        <div className="space-y-2 px-5 py-4 text-sm">
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              className={`${checkboxClass} mt-0.5`}
+              checked={form.cashRequireOpenDrawer}
+              onChange={(e) => set({ cashRequireOpenDrawer: e.target.checked })}
+            />
+            <span>
+              Open the drawer before selling
+              <span className="block text-xs text-slate-500">
+                The POS works only after the opening cash is counted. Cash refunds and cash buy-backs also need an open drawer.
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              className={`${checkboxClass} mt-0.5`}
+              checked={form.cashBlindClose}
+              onChange={(e) => set({ cashBlindClose: e.target.checked })}
+            />
+            <span>
+              Blind count when closing
+              <span className="block text-xs text-slate-500">
+                Cashiers count the cash first and see the difference after closing. Owners and managers always see the expected cash.
+              </span>
             </span>
           </label>
         </div>

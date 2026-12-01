@@ -13,6 +13,7 @@
 - [x] 电子收据：结账填 email 自动寄出、销售单可重发、顾客专属链接（可存 PDF）、WhatsApp 按钮（免费，店员按发送）
 - [x] 二手机收购（Trade-in）：POS 换购（抵扣，GST 照全价）+ 纯回收（付钱给顾客）、IMEI 查历史、检查清单、卖方证件 / 警方查询（可关）、收购单签名、`TRADE_IN` 入库
 - [x] 多公司 / GST：门店可以归属不同公司（有 / 没有 GST 登记），收据显示对应的公司名、UEN、GST 号
+- [x] 钱箱 / 现金管理：每间店开钱箱（opening balance）、Cash in / out（开销、存银行、老板拿钱，必须写原因）、关钱箱按面额盲点、差额（Over / Short）、历史与报告、Dashboard 各店钱箱状态
 - [x] Dashboard：今日销售、付款方式统计、今日收购 / 付出现金、低库存、在途调货、最近交易
 
 ## 建议的下一步（按优先级）
@@ -23,7 +24,7 @@
    - 每日数据库备份（每个租户库）
 2. **手机店常用功能**
    - 维修单（Repair job）：接单、状态、零件消耗、取机
-   - 交班 / 钱箱（Shift & cash drawer）：开班金额、现金收支、交班对账
+   - 钱箱进阶：打印关钱箱报告（Z-report，80mm）、经理复核差额、一间店多个收银台（多个钱箱）、开销拍照存收据
    - 保修查询：按 IMEI 查购买日期、顾客
    - 订金 / 预留（Deposit / Layaway）：IMEI 状态加 `RESERVED`
    - 退货给供应商（Supplier return）：IMEI 状态加 `RETURNED_TO_SUPPLIER`

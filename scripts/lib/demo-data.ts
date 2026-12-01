@@ -8,7 +8,7 @@ import { createAdjustment } from "@/modules/inventory";
 import { createOutlet } from "@/modules/outlets";
 import { createProduct } from "@/modules/products";
 import { createPurchaseOrder, createSupplier, receivePurchaseOrder } from "@/modules/purchasing";
-import { checkout, listPaymentMethods, refundSale } from "@/modules/sales";
+import { checkout, listPaymentMethods, openCashDrawer, recordCashMovement, refundSale } from "@/modules/sales";
 import { createTransfer, receiveTransfer } from "@/modules/transfers";
 import { createUser } from "@/modules/users";
 import { demoImei } from "./demo-imei";
@@ -185,6 +185,11 @@ export async function seedDemoData(db: TenantDb): Promise<void> {
     dispatch: true,
     notes: "In transit — confirm at Toa Payoh",
   });
+
+  // ── cash drawers: the POS sells only after the drawer is opened ──
+  await openCashDrawer(ctx, { openingCents: 20000, note: "Demo: first day" });
+  await openCashDrawer(ctxAt(toaPayoh.id), { openingCents: 15000, note: "Demo: first day" });
+  await recordCashMovement(ctx, { type: "CASH_OUT", category: "EXPENSE", amountCents: 1250, reason: "Cleaning supplies (demo)" });
 
   // ── sales ──
   const methods = await listPaymentMethods(db);

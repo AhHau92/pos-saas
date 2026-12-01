@@ -20,6 +20,8 @@
 - **二手机收购（Trade-in）**：POS 换购（旧机抵扣，GST 照全价）、纯回收（现金 / PayNow 付给顾客）、IMEI 查历史、检查清单、
   卖方证件 + 警方查询记录（可在 Settings 关掉）、收购单打印给顾客签名
 - **多公司 / GST**：门店可以归属不同公司（有 / 没有 GST 登记）；只有一家公司的店不用设定
+- **钱箱 / 现金管理**：每间店开钱箱（opening balance）才可以卖、Cash in / out 记录开销和存银行、关钱箱按面额盲点、
+  自动算应有现金和差额（Over / Short）、历史报告、Dashboard 看各店钱箱
 - **SaaS**：平台管理后台（开通租户、暂停 / 启用）、套餐限制（门店数 / 员工数）
 - **权限**：店主 OWNER / 经理 MANAGER / 收银员 CASHIER（收银员只能在自己的门店）
 
@@ -105,7 +107,10 @@ npm run dev
     应付金额 = 总额 − 收购价，GST 不变 → 完成 → 按 **Trade-in slip** 打印收购单
 12. **纯回收**：**Trade-ins → Buy a device** → 输入 IMEI `351234560000440` → 选付款方式（例如 Cash）→ 完成 →
     Dashboard 的 “Trade-ins today” 会显示付出去的现金。用一台**卖出过**的 IMEI 测试：系统会显示我们哪天卖给谁
-13. 终端执行 `npm run inventory:check`，确认库存数据全部一致
+13. **钱箱**：打开 **POS** → 如果这间店还没开钱箱，会先要求点钱（opening balance）→ 开了才可以卖。
+    **Cash drawer** 页面：按 **Cash out** 记一笔开销（例如 $12.50 买清洁用品）→ 卖一单现金 → 按 **Close drawer**，
+    按面额输入张数（盲点：收银员关了才看到差额）→ 报告显示应有、点到、Over / Short。用 cashier@example.com 登录试试盲点
+14. 终端执行 `npm run inventory:check`，确认库存数据全部一致
 
 ## 电子收据（Email）设定
 

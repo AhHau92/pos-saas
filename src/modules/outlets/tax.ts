@@ -1,6 +1,6 @@
 /**
  * Which tax rules apply at an outlet. Pure module (used by checkout, the POS screen and tests).
- * See docs/04-business-flows.md §7.
+ * See docs/04-business-flows.md §8.
  *
  * GST is registered per legal entity (company). An outlet trades as one company:
  *   - GST-registered company  → the business profile's rate (e.g. 9% GST), tax invoice with GST reg no.
