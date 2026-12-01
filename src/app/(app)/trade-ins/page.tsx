@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { FilterBar, FilterField } from "@/components/filter-bar";
 import { NoAccess } from "@/components/no-access";
+import { PeriodLinks } from "@/components/period-links";
 import { buttonClass } from "@/components/ui/button";
 import { inputClass, selectClass } from "@/components/ui/form";
 import { Icon } from "@/components/ui/icons";
@@ -10,29 +11,14 @@ import { requireTenantContext } from "@/lib/auth/context";
 import { can } from "@/lib/auth/permissions";
 import { formatMoney } from "@/lib/money";
 import { firstParam, type SearchParams } from "@/lib/page";
-import { addDays, formatDate, formatDateTime, parseDateInput, toDateInputValue } from "@/lib/time";
+import { quickPeriods, rangeFromSearchParams } from "@/lib/date-range";
+import { formatDate, formatDateTime, parseDateInput } from "@/lib/time";
 import { listTradeIns } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
 
 export const metadata: Metadata = { title: "Trade-ins" };
 
 const LIMIT = 500;
-
-type Period = { label: string; from: string; to: string };
-
-/** Quick date ranges (business timezone). Empty from / to = no limit. */
-function periods(today: string): Period[] {
-  const t = parseDateInput(today) ?? new Date();
-  const daysAgo = (n: number) => toDateInputValue(addDays(t, -n));
-  return [
-    { label: "Today", from: today, to: today },
-    { label: "Last 7 days", from: daysAgo(6), to: today },
-    { label: "Last 30 days", from: daysAgo(29), to: today },
-    { label: "This month", from: `${today.slice(0, 8)}01`, to: today },
-    { label: "This year", from: `${today.slice(0, 5)}01-01`, to: today },
-    { label: "All dates", from: "", to: "" },
-  ];
-}
 
 export default async function TradeInsPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
@@ -47,12 +33,7 @@ export default async function TradeInsPage({ searchParams }: { searchParams: Sea
   const outletId = canSwitch ? (outletParam === "all" ? undefined : (outletParam ?? ctx.outletId)) : ctx.outletId;
 
   // Dates: not in the URL → last 30 days; submitted empty → no limit
-  const today = toDateInputValue(new Date());
-  const fromValue = "from" in sp ? (firstParam(sp.from) ?? "") : (periods(today)[2]?.from ?? today);
-  const toValue = "to" in sp ? (firstParam(sp.to) ?? "") : today;
-  const from = fromValue ? (parseDateInput(fromValue) ?? undefined) : undefined;
-  const toStart = toValue ? parseDateInput(toValue) : null;
-  const to = toStart ? addDays(toStart, 1) : undefined;
+  const { fromValue, toValue, from, to, today } = rangeFromSearchParams(sp, 30);
 
   const [profile, rows] = await Promise.all([
     getBusinessProfile(ctx.db),
@@ -64,12 +45,10 @@ export default async function TradeInsPage({ searchParams }: { searchParams: Sea
   const paidOut = total - credited;
   const deviceCount = rows.reduce((s, r) => s + r.devices.length, 0);
 
-  const periodHref = (p: Period) => {
-    const params = new URLSearchParams({ from: p.from, to: p.to });
-    if (outletParam) params.set("outlet", outletParam);
-    if (settlement) params.set("type", settlement);
-    return `/trade-ins?${params.toString()}`;
-  };
+  const keep = { outlet: outletParam, type: settlement };
+  const clearSearch = new URLSearchParams({ from: fromValue, to: toValue });
+  if (outletParam) clearSearch.set("outlet", outletParam);
+  if (settlement) clearSearch.set("type", settlement);
   const rangeLabel = q
     ? "all dates"
     : fromValue || toValue
@@ -120,22 +99,7 @@ export default async function TradeInsPage({ searchParams }: { searchParams: Sea
         </FilterField>
       </FilterBar>
 
-      <div className="-mt-1 mb-4 flex flex-wrap items-center gap-1.5 text-sm">
-        {periods(today).map((p) => {
-          const active = !q && p.from === fromValue && p.to === toValue;
-          return (
-            <Link
-              key={p.label}
-              href={periodHref(p)}
-              className={`rounded-full border px-3 py-1 ${
-                active ? "border-indigo-200 bg-indigo-50 font-medium text-indigo-700" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-              }`}
-            >
-              {p.label}
-            </Link>
-          );
-        })}
-      </div>
+      <PeriodLinks periods={quickPeriods(today)} fromValue={fromValue} toValue={toValue} path="/trade-ins" params={keep} inactive={Boolean(q)} />
 
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="Records" value={String(rows.length)} hint={`${deviceCount} device${deviceCount === 1 ? "" : "s"}`} />
@@ -148,7 +112,7 @@ export default async function TradeInsPage({ searchParams }: { searchParams: Sea
         <div className="mb-3">
           <Alert tone="blue">
             Showing matches for “{q}” from all dates.{" "}
-            <Link href={periodHref({ label: "", from: fromValue, to: toValue })} className="font-medium underline">
+            <Link href={`/trade-ins?${clearSearch.toString()}`} className="font-medium underline">
               Clear search
             </Link>
           </Alert>

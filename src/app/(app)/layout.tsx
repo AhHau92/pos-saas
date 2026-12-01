@@ -32,6 +32,7 @@ function buildNav(role: Role): NavItem[] {
     });
   }
   if (can(role, "transfers.view")) nav.push({ href: "/transfers", label: "Transfers", icon: "transfer" });
+  if (can(role, "reports.view")) nav.push({ href: "/reports", label: "Reports", icon: "chart" });
   if (can(role, "settings.manage")) {
     nav.push({
       href: "/settings",

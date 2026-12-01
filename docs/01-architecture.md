@@ -40,7 +40,7 @@ src/
     ├── purchasing/         #   ③ 采购：供应商、采购单、收货入库
     ├── transfers/          #   ④ 调货：门店调拨、在途库存、收货确认
     ├── sales/              #   ⑤ POS：收银、付款、退款、收据、客户
-    └── reports/            #   只读报表（Dashboard）
+    └── reports/            #   只读报表（Dashboard、销售 / 库存 / Trade-in 报表、Excel 导出）
 ```
 
 ### 2.1 模块规则（必须遵守）
@@ -67,7 +67,7 @@ src/
 | purchasing | `Supplier`、`PurchaseOrder(+Item)`、`GoodsReceipt(+Item)` | inventory、products |
 | transfers | `StockTransfer(+Item)` | inventory、products |
 | sales | `Customer`、`PaymentMethod`、`Sale`、`SaleItem`、`Payment`、`Refund`、`RefundItem`、`ReceiptEmail`、`TradeIn`、`TradeInItem`、`CashSession`、`CashMovement`（钱箱，见 04 §7） | inventory、products、settings、outlets |
-| reports | （只读） | – |
+| reports | （只读）：Dashboard、销售 / 毛利、库存价值 / 在库天数、Trade-in 报表、Excel 导出 | inventory、products |
 | lib（shared kernel） | `DocumentSequence`（单号流水）；`lib/mail.ts`（SMTP 寄信，环境变量设定） | – |
 
 > 顾客电子收据页 `/r/<店铺代码>/<token>` 是唯一不需要登录的业务页面：用店铺代码找到租户库，再用 128 位随机 token 找到销售单，只读。

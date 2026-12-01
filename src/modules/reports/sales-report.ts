@@ -1,0 +1,260 @@
+/**
+ * Sales report for a period (read-only).
+ *
+ * Revenue is counted without GST; cost is the unit cost saved on each sale line (snapshot).
+ * Refunds count on the day / outlet they were made and reduce revenue (without their GST share);
+ * goods put back in stock also take their cost back out, defective returns keep their cost (a loss).
+ * Staff figures follow the sale's cashier (refunds reduce the cashier who made the sale).
+ * See docs/04-business-flows.md §10.
+ */
+import type { TenantTx } from "@/lib/db/tenant";
+import { toDateInputValue } from "@/lib/time";
+
+export type ReportFilter = { from: Date; to: Date; outletId?: string };
+
+export type Figures = {
+  /** Number of sales */
+  salesCount: number;
+  /** Sales incl. GST, before refunds */
+  salesCents: number;
+  /** Refunds incl. GST */
+  refundsCents: number;
+  /** sales − refunds, incl. GST */
+  netCents: number;
+  /** GST on net sales */
+  taxCents: number;
+  /** Net sales without GST */
+  revenueCents: number;
+  costCents: number;
+  /** revenue − cost */
+  profitCents: number;
+  /** Units / pieces sold minus returned */
+  quantity: number;
+};
+
+const empty = (): Figures => ({
+  salesCount: 0,
+  salesCents: 0,
+  refundsCents: 0,
+  netCents: 0,
+  taxCents: 0,
+  revenueCents: 0,
+  costCents: 0,
+  profitCents: 0,
+  quantity: 0,
+});
+
+export type SalesReport = {
+  total: Figures & { discountCents: number; averageSaleCents: number; marginBps: number };
+  byDay: (Figures & { date: string })[];
+  byOutlet: (Figures & { outletCode: string; outletName: string })[];
+  byStaff: (Figures & { name: string })[];
+  byProduct: (Figures & { variantId: string; description: string; sku: string; category: string; brand: string })[];
+  byCategory: (Figures & { category: string })[];
+  byBrand: (Figures & { brand: string })[];
+  payments: { methodName: string; receivedCents: number; refundedCents: number; netCents: number }[];
+};
+
+type Line = {
+  quantity: number;
+  totalCents: number;
+  taxCents: number;
+  unitCostCents: number;
+};
+
+function addSale(f: Figures, line: Line) {
+  f.salesCents += line.totalCents;
+  f.taxCents += line.taxCents;
+  f.revenueCents += line.totalCents - line.taxCents;
+  f.costCents += line.unitCostCents * line.quantity;
+  f.quantity += line.quantity;
+}
+
+/** GST share of a refunded amount, in proportion to the sale line. */
+export function refundTaxShare(amountCents: number, line: { totalCents: number; taxCents: number }): number {
+  if (line.totalCents <= 0 || line.taxCents <= 0) return 0;
+  return Math.round((amountCents * line.taxCents) / line.totalCents);
+}
+
+function addRefund(
+  f: Figures,
+  item: { quantity: number; amountCents: number; disposition: "RESTOCK" | "DEFECTIVE" },
+  line: Line,
+) {
+  const tax = refundTaxShare(item.amountCents, line);
+  f.refundsCents += item.amountCents;
+  f.taxCents -= tax;
+  f.revenueCents -= item.amountCents - tax;
+  if (item.disposition === "RESTOCK") f.costCents -= line.unitCostCents * item.quantity;
+  f.quantity -= item.quantity;
+}
+
+function finish<T extends Figures>(f: T): T {
+  f.netCents = f.salesCents - f.refundsCents;
+  f.profitCents = f.revenueCents - f.costCents;
+  return f;
+}
+
+function bucket<K>(map: Map<K, Figures>, key: K): Figures {
+  let f = map.get(key);
+  if (!f) {
+    f = empty();
+    map.set(key, f);
+  }
+  return f;
+}
+
+export async function getSalesReport(db: TenantTx, filter: ReportFilter): Promise<SalesReport> {
+  const outletFilter = filter.outletId ? { outletId: filter.outletId } : {};
+  const period = { gte: filter.from, lt: filter.to };
+
+  const [sales, refunds, payments, outlets] = await Promise.all([
+    db.sale.findMany({
+      where: { ...outletFilter, createdAt: period },
+      select: {
+        id: true,
+        outletId: true,
+        createdAt: true,
+        discountCents: true,
+        cashier: { select: { name: true } },
+        items: {
+          select: {
+            variantId: true,
+            description: true,
+            sku: true,
+            quantity: true,
+            totalCents: true,
+            taxCents: true,
+            unitCostCents: true,
+            variant: { select: { product: { select: { category: { select: { name: true } }, brand: { select: { name: true } } } } } },
+          },
+        },
+      },
+    }),
+    db.refund.findMany({
+      where: { ...outletFilter, createdAt: period },
+      select: {
+        outletId: true,
+        createdAt: true,
+        methodName: true,
+        totalCents: true,
+        sale: { select: { cashier: { select: { name: true } } } },
+        items: {
+          select: {
+            quantity: true,
+            amountCents: true,
+            disposition: true,
+            saleItem: {
+              select: {
+                variantId: true,
+                description: true,
+                sku: true,
+                quantity: true,
+                totalCents: true,
+                taxCents: true,
+                unitCostCents: true,
+                variant: { select: { product: { select: { category: { select: { name: true } }, brand: { select: { name: true } } } } } },
+              },
+            },
+          },
+        },
+      },
+    }),
+    db.payment.findMany({
+      where: { sale: { ...outletFilter, createdAt: period } },
+      select: { methodName: true, amountCents: true },
+    }),
+    db.outlet.findMany({ select: { id: true, code: true, name: true } }),
+  ]);
+
+  const outletById = new Map(outlets.map((o) => [o.id, o]));
+  const total = empty();
+  let discountCents = 0;
+  const byDay = new Map<string, Figures>();
+  const byOutlet = new Map<string, Figures>();
+  const byStaff = new Map<string, Figures>();
+  const byProduct = new Map<string, Figures>();
+  const productInfo = new Map<string, { description: string; sku: string; category: string; brand: string }>();
+  const byCategory = new Map<string, Figures>();
+  const byBrand = new Map<string, Figures>();
+
+  const remember = (line: {
+    variantId: string;
+    description: string;
+    sku: string;
+    variant: { product: { category: { name: string } | null; brand: { name: string } | null } };
+  }) => {
+    const info = {
+      description: line.description,
+      sku: line.sku,
+      category: line.variant.product.category?.name ?? "Uncategorised",
+      brand: line.variant.product.brand?.name ?? "No brand",
+    };
+    productInfo.set(line.variantId, info);
+    return info;
+  };
+
+  for (const sale of sales) {
+    const day = toDateInputValue(sale.createdAt);
+    const counted = [total, bucket(byDay, day), bucket(byOutlet, sale.outletId), bucket(byStaff, sale.cashier.name)];
+    for (const f of counted) f.salesCount += 1;
+    discountCents += sale.discountCents;
+    for (const line of sale.items) {
+      const info = remember(line);
+      for (const f of [...counted, bucket(byProduct, line.variantId), bucket(byCategory, info.category), bucket(byBrand, info.brand)]) {
+        addSale(f, line);
+      }
+    }
+  }
+
+  for (const refund of refunds) {
+    const day = toDateInputValue(refund.createdAt);
+    const targets = [total, bucket(byDay, day), bucket(byOutlet, refund.outletId), bucket(byStaff, refund.sale.cashier.name)];
+    for (const item of refund.items) {
+      const line = item.saleItem;
+      const info = productInfo.get(line.variantId) ?? remember(line);
+      for (const f of [...targets, bucket(byProduct, line.variantId), bucket(byCategory, info.category), bucket(byBrand, info.brand)]) {
+        addRefund(f, item, line);
+      }
+    }
+  }
+
+  const methodMap = new Map<string, { receivedCents: number; refundedCents: number }>();
+  for (const p of payments) {
+    const m = methodMap.get(p.methodName) ?? { receivedCents: 0, refundedCents: 0 };
+    m.receivedCents += p.amountCents;
+    methodMap.set(p.methodName, m);
+  }
+  for (const r of refunds) {
+    const m = methodMap.get(r.methodName) ?? { receivedCents: 0, refundedCents: 0 };
+    m.refundedCents += r.totalCents;
+    methodMap.set(r.methodName, m);
+  }
+
+  finish(total);
+  const byNet = <T extends Figures>(a: T, b: T) => b.netCents - a.netCents;
+  return {
+    total: {
+      ...total,
+      discountCents,
+      averageSaleCents: total.salesCount > 0 ? Math.round(total.salesCents / total.salesCount) : 0,
+      marginBps: total.revenueCents > 0 ? Math.round((total.profitCents * 10000) / total.revenueCents) : 0,
+    },
+    byDay: [...byDay.entries()].map(([date, f]) => ({ date, ...finish(f) })).sort((a, b) => a.date.localeCompare(b.date)),
+    byOutlet: [...byOutlet.entries()]
+      .map(([id, f]) => ({ outletCode: outletById.get(id)?.code ?? "?", outletName: outletById.get(id)?.name ?? "", ...finish(f) }))
+      .sort(byNet),
+    byStaff: [...byStaff.entries()].map(([name, f]) => ({ name, ...finish(f) })).sort(byNet),
+    byProduct: [...byProduct.entries()]
+      .map(([variantId, f]) => {
+        const info = productInfo.get(variantId) ?? { description: "?", sku: "", category: "", brand: "" };
+        return { variantId, ...info, ...finish(f) };
+      })
+      .sort(byNet),
+    byCategory: [...byCategory.entries()].map(([category, f]) => ({ category, ...finish(f) })).sort(byNet),
+    byBrand: [...byBrand.entries()].map(([brand, f]) => ({ brand, ...finish(f) })).sort(byNet),
+    payments: [...methodMap.entries()]
+      .map(([methodName, m]) => ({ methodName, ...m, netCents: m.receivedCents - m.refundedCents }))
+      .sort((a, b) => b.netCents - a.netCents),
+  };
+}

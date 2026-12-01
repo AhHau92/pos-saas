@@ -39,6 +39,11 @@ export function addDays(date: Date, days: number): Date {
   return new Date(date.getTime() + days * 86400000);
 }
 
+/** Whole days from `from` to `to` (never negative). */
+export function daysBetween(from: Date, to: Date): number {
+  return Math.max(0, Math.floor((to.getTime() - from.getTime()) / 86400000));
+}
+
 export function yearInTimeZone(date: Date, timeZone: string = businessTimeZone()): number {
   return Number(new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric" }).format(date));
 }

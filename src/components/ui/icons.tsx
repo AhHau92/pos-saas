@@ -75,6 +75,8 @@ const PATHS = {
     </>
   ),
   store: <path d="M3 9l2-5h14l2 5M4 9v11h16V9M3 9h18M9 20v-6h6v6" />,
+  chart: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
+  download: <path d="M12 3v12M7 10l5 5 5-5M4 21h16" />,
   cash: (
     <>
       <rect x="2" y="6" width="20" height="12" rx="2" />

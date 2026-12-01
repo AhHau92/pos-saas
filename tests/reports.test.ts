@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { TenantTx } from "../src/lib/db/tenant";
+import { getSalesReport, refundTaxShare } from "../src/modules/reports/sales-report";
+import { daysBetween } from "../src/lib/time";
+
+process.env.TZ = "Asia/Singapore";
+
+const product = (category: string | null, brand: string | null) => ({
+  product: { category: category ? { name: category } : null, brand: brand ? { name: brand } : null },
+});
+
+// $1,090 phone (GST 9/109 = $90, cost $800) + $35 charger (GST ≈ $2.89, cost $10) on 1 Dec,
+// a $50 case on 2 Dec at TPY; the charger is refunded (back to stock) on 2 Dec.
+const phoneLine = { variantId: "v-phone", description: "iPhone 16 128GB", sku: "IP16-128", quantity: 1, totalCents: 109000, taxCents: 9000, unitCostCents: 80000, variant: product("Phones", "Apple") };
+const chargerLine = { variantId: "v-chg", description: "20W charger", sku: "CHG-20", quantity: 1, totalCents: 3500, taxCents: 289, unitCostCents: 1000, variant: product("Accessories", null) };
+const caseLine = { variantId: "v-case", description: "Clear case", sku: "CASE-1", quantity: 2, totalCents: 5000, taxCents: 413, unitCostCents: 500, variant: product("Accessories", null) };
+
+const fakeDb = {
+  sale: {
+    findMany: async () => [
+      { id: "s1", outletId: "o-hq", createdAt: new Date("2026-12-01T03:00:00Z"), discountCents: 5000, cashier: { name: "Alice" }, items: [phoneLine, chargerLine] },
+      { id: "s2", outletId: "o-tpy", createdAt: new Date("2026-12-02T15:30:00Z"), discountCents: 0, cashier: { name: "Bob" }, items: [caseLine] },
+    ],
+  },
+  refund: {
+    findMany: async () => [
+      {
+        outletId: "o-hq",
+        createdAt: new Date("2026-12-02T02:00:00Z"),
+        methodName: "Cash",
+        totalCents: 3500,
+        sale: { cashier: { name: "Alice" } },
+        items: [{ quantity: 1, amountCents: 3500, disposition: "RESTOCK", saleItem: chargerLine }],
+      },
+    ],
+  },
+  payment: {
+    findMany: async () => [
+      { methodName: "NETS", amountCents: 100000 },
+      { methodName: "Cash", amountCents: 12500 },
+      { methodName: "Cash", amountCents: 5000 },
+    ],
+  },
+  outlet: { findMany: async () => [{ id: "o-hq", code: "HQ", name: "Headquarters" }, { id: "o-tpy", code: "TPY", name: "Toa Payoh" }] },
+} as unknown as TenantTx;
+
+test("sales report: totals, GST, profit with a restocked refund", async () => {
+  const r = await getSalesReport(fakeDb, { from: new Date("2026-12-01T00:00:00+08:00"), to: new Date("2026-12-03T00:00:00+08:00") });
+  assert.equal(r.total.salesCount, 2);
+  assert.equal(r.total.salesCents, 109000 + 3500 + 5000);
+  assert.equal(r.total.refundsCents, 3500);
+  assert.equal(r.total.netCents, 109000 + 5000);
+  // GST: 9000 + 289 + 413 − 289 (refund share of the charger)
+  assert.equal(r.total.taxCents, 9000 + 413);
+  assert.equal(r.total.revenueCents, (109000 - 9000) + (5000 - 413));
+  // cost: phone 800 + cases 2×5 (the charger went back to stock)
+  assert.equal(r.total.costCents, 80000 + 1000);
+  assert.equal(r.total.profitCents, r.total.revenueCents - r.total.costCents);
+  assert.equal(r.total.quantity, 1 + 2);
+  assert.equal(r.total.discountCents, 5000);
+  assert.equal(r.total.averageSaleCents, Math.round((109000 + 3500 + 5000) / 2));
+});
+
+test("sales report: by day uses the Singapore date, by outlet / staff / product / payments", async () => {
+  const r = await getSalesReport(fakeDb, { from: new Date(0), to: new Date("2027-01-01") });
+  // 2 Dec 15:30 UTC is 2 Dec 23:30 in Singapore
+  assert.deepEqual(r.byDay.map((d) => d.date), ["2026-12-01", "2026-12-02"]);
+  assert.equal(r.byDay[1].netCents, 5000 - 3500);
+  const hq = r.byOutlet.find((o) => o.outletCode === "HQ");
+  assert.equal(hq?.netCents, 109000);
+  assert.equal(r.byStaff.find((s) => s.name === "Alice")?.salesCount, 1);
+  assert.equal(r.byStaff.find((s) => s.name === "Alice")?.netCents, 109000);
+  const charger = r.byProduct.find((p) => p.variantId === "v-chg");
+  assert.equal(charger?.quantity, 0);
+  assert.equal(charger?.profitCents, 0);
+  assert.equal(r.byProduct[0].variantId, "v-phone");
+  assert.equal(r.byCategory.find((c) => c.category === "Accessories")?.netCents, 5000);
+  assert.ok(r.byBrand.some((b) => b.brand === "No brand"));
+  const cash = r.payments.find((p) => p.methodName === "Cash");
+  assert.deepEqual(cash, { methodName: "Cash", receivedCents: 17500, refundedCents: 3500, netCents: 14000 });
+});
+
+test("refund GST share and stock age", () => {
+  assert.equal(refundTaxShare(54500, { totalCents: 109000, taxCents: 9000 }), 4500);
+  assert.equal(refundTaxShare(1000, { totalCents: 1000, taxCents: 0 }), 0);
+  assert.equal(daysBetween(new Date("2026-11-01T10:00:00Z"), new Date("2026-12-01T09:00:00Z")), 29);
+  assert.equal(daysBetween(new Date("2026-12-02"), new Date("2026-12-01")), 0);
+});
