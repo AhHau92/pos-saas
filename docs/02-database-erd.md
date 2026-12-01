@@ -81,8 +81,8 @@ erDiagram
 
 ```mermaid
 erDiagram
-    BRAND ||--o{ PRODUCT : ""
-    CATEGORY ||--o{ PRODUCT : ""
+    BRAND ||--o{ PRODUCT : "商品用 id 指向（改名全部跟着变）"
+    CATEGORY ||--o{ PRODUCT : "商品用 id 指向"
     PRODUCT ||--|{ PRODUCT_VARIANT : ""
 
     PRODUCT {

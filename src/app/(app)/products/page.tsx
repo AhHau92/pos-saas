@@ -10,7 +10,7 @@ import { requireTenantContext } from "@/lib/auth/context";
 import { can } from "@/lib/auth/permissions";
 import { formatMoney } from "@/lib/money";
 import { firstParam, type SearchParams } from "@/lib/page";
-import { listProducts, PRODUCT_TYPE_LABELS, type ProductTypeValue } from "@/modules/products";
+import { listBrands, listCategories, listProducts, PRODUCT_TYPE_LABELS, type ProductTypeValue } from "@/modules/products";
 import { getBusinessProfile } from "@/modules/settings";
 
 export const metadata: Metadata = { title: "Products" };
@@ -25,9 +25,13 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
   const typeParam = firstParam(sp.type);
   const type = TYPES.find((t) => t === typeParam);
   const includeInactive = firstParam(sp.inactive) === "1";
-  const [profile, products] = await Promise.all([
+  const brandId = firstParam(sp.brand) || undefined;
+  const categoryId = firstParam(sp.category) || undefined;
+  const [profile, products, brands, categories] = await Promise.all([
     getBusinessProfile(ctx.db),
-    listProducts(ctx.db, { q, type, includeInactive }),
+    listProducts(ctx.db, { q, type, includeInactive, brandId, categoryId }),
+    listBrands(ctx.db),
+    listCategories(ctx.db),
   ]);
   const money = (c: number) => formatMoney(c, profile.currency);
 
@@ -56,6 +60,28 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
                 {PRODUCT_TYPE_LABELS[t]}
               </option>
             ))}
+          </select>
+        </FilterField>
+        <FilterField label="Brand">
+          <select name="brand" defaultValue={brandId ?? ""} className={selectClass}>
+            <option value="">All brands</option>
+            {brands.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+            <option value="none">No brand</option>
+          </select>
+        </FilterField>
+        <FilterField label="Category">
+          <select name="category" defaultValue={categoryId ?? ""} className={selectClass}>
+            <option value="">All categories</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+            <option value="none">No category</option>
           </select>
         </FilterField>
         <FilterField label="Status">

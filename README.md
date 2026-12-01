@@ -129,7 +129,9 @@ npm run dev
     在维修单加 **Labour**（Screen replacement $80）和 **Part from stock**（选一个配件，库存马上 −1）→ **Give quote** → **WhatsApp quote** →
     **Customer approved** → 试 **Send to outside repairer** → **Back — ready for pickup**（填外送成本、选 Repaired）→
     **Collect at POS** → 付款完成；用 owner 看维修单的成本和毛利
-20. 终端执行 `npm run inventory:check`，确认库存数据全部一致
+20. **品牌 / 分类**：菜单 **Products → Brands** → Add brand「Apple」→ 再加「apple」会被挡住 → 把 Apple **Rename** 成「Apple 1」→
+    回到 Products 列表，所有 Apple 的商品都显示 Apple 1；加一个「Aple」并给一个商品用，再用 **Merge…** 合并到 Apple 1
+21. 终端执行 `npm run inventory:check`，确认库存数据全部一致
 
 ## 电子收据（Email）设定
 

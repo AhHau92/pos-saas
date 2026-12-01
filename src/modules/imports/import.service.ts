@@ -284,8 +284,10 @@ async function checkProducts(db: TenantTx, records: ImportRecord[]): Promise<Che
   const summary = [
     plural(newProducts, "new product"),
     plural(variants, "new SKU"),
-    ...(newBrands.size ? [`${plural(newBrands.size, "new brand")}: ${[...newBrands].join(", ")}`] : []),
-    ...(newCategories.size ? [`${plural(newCategories.size, "new category", "new categories")}: ${[...newCategories].join(", ")}`] : []),
+    ...(newBrands.size ? [`${plural(newBrands.size, "new brand")} will be added to Products → Brands: ${[...newBrands].join(", ")} — check the spelling`] : []),
+    ...(newCategories.size
+      ? [`${plural(newCategories.size, "new category", "new categories")} will be added to Products → Categories: ${[...newCategories].join(", ")} — check the spelling`]
+      : []),
   ];
   return { rows, summary, plan: { products: [...plan.values()] }, created: variants };
 }

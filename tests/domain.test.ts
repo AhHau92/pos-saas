@@ -14,6 +14,7 @@ import {
 import { canTransition, UNIT_STATUSES } from "../src/modules/inventory/unit-state";
 import { outstandingQuantity, transferStatusAfter } from "../src/modules/transfers/transfer-status";
 import { suggestSku, variantLabel } from "../src/modules/products/sku";
+import { normalizeCatalogName, sameCatalogName } from "../src/modules/products/catalog";
 import { parseMoneyToCents } from "../src/lib/money";
 import { parseDateInput, startOfDay, timeZoneOffsetMinutes, yearInTimeZone } from "../src/lib/time";
 import { hashPassword, verifyPassword } from "../src/lib/auth/password";
@@ -650,4 +651,12 @@ test("orders with several items: total, list summary, ready", () => {
 test("reservations and pre-orders live on separate pages", () => {
   assert.equal(orderHref("RESERVE", "abc"), "/reservations/abc");
   assert.equal(orderHref("PREORDER", "abc"), "/pre-orders/abc");
+});
+
+test("brands / categories: one name, whatever the capitals or spaces", () => {
+  assert.equal(normalizeCatalogName("  Apple   Inc "), "Apple Inc");
+  assert.equal(sameCatalogName("Apple", "apple "), true);
+  assert.equal(sameCatalogName("APPLE  1", "Apple 1"), true);
+  assert.equal(sameCatalogName("Apple", "Aple"), false);
+  assert.equal(sameCatalogName(null, ""), true);
 });

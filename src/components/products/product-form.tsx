@@ -9,9 +9,13 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Alert, Card, CardHeader } from "@/components/ui/primitives";
 import { apiRequest, errorMessage } from "@/lib/client-api";
 import {
+  CATALOG_LABELS,
   CONDITION_LABELS,
+  normalizeCatalogName,
   PRODUCT_TYPE_LABELS,
+  sameCatalogName,
   suggestSku,
+  type CatalogKind,
   type ConditionValue,
   type ProductDetail,
   type ProductTypeValue,
@@ -54,20 +58,117 @@ function emptyRow(condition: ConditionValue = "NEW"): VariantRow {
 const CONDITIONS: ConditionValue[] = ["NEW", "USED", "REFURBISHED"];
 const TYPES: ProductTypeValue[] = ["SERIALIZED", "NON_SERIALIZED", "SERVICE"];
 
+type Option = { id: string; name: string };
+
+/** Brand / category picker: one of the list (Products → Brands / Categories), or add a new one here. */
+function CatalogSelect({
+  kind,
+  options,
+  value,
+  onChange,
+  onAdded,
+}: {
+  kind: CatalogKind;
+  options: Option[];
+  value: string;
+  onChange: (id: string) => void;
+  onAdded: (option: Option) => void;
+}) {
+  const labels = CATALOG_LABELS[kind];
+  const [adding, setAdding] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function add() {
+    const name = normalizeCatalogName(newName);
+    if (!name) return;
+    // already in the list (any capitals / spaces): just choose it
+    const same = options.find((o) => sameCatalogName(o.name, name));
+    if (same) {
+      onChange(same.id);
+      setAdding(false);
+      setNewName("");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await apiRequest<Option>(labels.api, { body: { name } });
+      onAdded(created);
+      onChange(created.id);
+      setAdding(false);
+      setNewName("");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div>
+      {adding ? (
+        <div className="flex gap-2">
+          <input
+            className={inputClass}
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void add();
+              }
+            }}
+            placeholder={`New ${labels.one.toLowerCase()}`}
+            maxLength={60}
+            autoFocus
+          />
+          <Button size="sm" onClick={add} loading={busy}>
+            Add
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => setAdding(false)}>
+            Cancel
+          </Button>
+        </div>
+      ) : (
+        <div className="flex gap-2">
+          <select className={selectClass} value={value} onChange={(e) => onChange(e.target.value)}>
+            <option value="">— None —</option>
+            {options.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+          <Button size="sm" variant="secondary" onClick={() => setAdding(true)}>
+            + New
+          </Button>
+        </div>
+      )}
+      {error ? <span className="mt-1 block text-xs text-rose-600">{error}</span> : null}
+    </div>
+  );
+}
+
 export function ProductForm({
   product,
-  brandNames,
-  categoryNames,
+  brands: initialBrands,
+  categories: initialCategories,
 }: {
   product?: ProductDetail;
-  brandNames: string[];
-  categoryNames: string[];
+  /** Products → Brands / Categories */
+  brands: Option[];
+  categories: Option[];
 }) {
   const router = useRouter();
   const [name, setName] = useState(product?.name ?? "");
   const [type, setType] = useState<ProductTypeValue>(product?.type ?? "SERIALIZED");
-  const [brandName, setBrandName] = useState(product?.brandName ?? "");
-  const [categoryName, setCategoryName] = useState(product?.categoryName ?? "");
+  const [brands, setBrands] = useState(initialBrands);
+  const [categories, setCategories] = useState(initialCategories);
+  const [brandId, setBrandId] = useState(product?.brandId ?? "");
+  const [categoryId, setCategoryId] = useState(product?.categoryId ?? "");
+  const brandName = brands.find((b) => b.id === brandId)?.name ?? "";
   const [description, setDescription] = useState(product?.description ?? "");
   const [isActive, setIsActive] = useState(product?.isActive ?? true);
   const [rows, setRows] = useState<VariantRow[]>(
@@ -119,8 +220,8 @@ export function ProductForm({
     const body = {
       name,
       type,
-      brandName: brandName || null,
-      categoryName: categoryName || null,
+      brandId: brandId || null,
+      categoryId: categoryId || null,
       description: description || null,
       isActive,
       variants: rows.map((r) => ({
@@ -167,22 +268,26 @@ export function ProductForm({
               ))}
             </select>
           </Field>
-          <Field label="Brand">
-            <input className={inputClass} value={brandName} onChange={(e) => setBrandName(e.target.value)} list="brand-options" placeholder="Apple" />
-            <datalist id="brand-options">
-              {brandNames.map((b) => (
-                <option key={b} value={b} />
-              ))}
-            </datalist>
-          </Field>
-          <Field label="Category">
-            <input className={inputClass} value={categoryName} onChange={(e) => setCategoryName(e.target.value)} list="category-options" placeholder="Smartphone" />
-            <datalist id="category-options">
-              {categoryNames.map((c) => (
-                <option key={c} value={c} />
-              ))}
-            </datalist>
-          </Field>
+          <div>
+            <span className="mb-1 block text-xs font-medium text-slate-700">Brand</span>
+            <CatalogSelect
+              kind="brand"
+              options={brands}
+              value={brandId}
+              onChange={setBrandId}
+              onAdded={(o) => setBrands((list) => [...list, o].sort((a, b) => a.name.localeCompare(b.name)))}
+            />
+          </div>
+          <div>
+            <span className="mb-1 block text-xs font-medium text-slate-700">Category</span>
+            <CatalogSelect
+              kind="category"
+              options={categories}
+              value={categoryId}
+              onChange={setCategoryId}
+              onAdded={(o) => setCategories((list) => [...list, o].sort((a, b) => a.name.localeCompare(b.name)))}
+            />
+          </div>
           <Field label="Description" className="md:col-span-2">
             <textarea className={inputClass} rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
           </Field>

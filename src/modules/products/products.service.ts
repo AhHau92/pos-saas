@@ -3,6 +3,7 @@ import type { TenantTx } from "@/lib/db/tenant";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { assertCan, type ServiceContext } from "@/lib/service-context";
 import { centsSchema, emptyToNull, idSchema, optionalText, parseInput, requiredText } from "@/lib/validation";
+import { findOrCreateCatalogEntry, loadCatalogEntry } from "./catalog.service";
 import { suggestSku } from "./sku";
 
 const CONDITIONS = ["NEW", "USED", "REFURBISHED"] as const;
@@ -27,6 +28,10 @@ const variantSchema = z.object({
 const productSchema = z.object({
   name: requiredText(120),
   type: z.enum(TYPES),
+  /** Product form: chosen from Products → Brands / Categories (null = none) */
+  brandId: idSchema.optional().nullable(),
+  categoryId: idSchema.optional().nullable(),
+  /** Older callers: by name (an existing one is used, any capitals; otherwise it is created) */
   brandName: optionalText(60),
   categoryName: optionalText(60),
   description: optionalText(1000),
@@ -44,18 +49,18 @@ export type NewProductInput = {
   variants: VariantInput[];
 };
 
-async function findOrCreateBrand(tx: TenantTx, name: string | null): Promise<string | null> {
-  if (!name) return null;
-  const existing = await tx.brand.findFirst({ where: { name: { equals: name, mode: "insensitive" } } });
-  if (existing) return existing.id;
-  return (await tx.brand.create({ data: { name } })).id;
-}
+const findOrCreateBrand = (tx: TenantTx, name: string | null) => findOrCreateCatalogEntry(tx, "brand", name);
+const findOrCreateCategory = (tx: TenantTx, name: string | null) => findOrCreateCatalogEntry(tx, "category", name);
 
-async function findOrCreateCategory(tx: TenantTx, name: string | null): Promise<string | null> {
-  if (!name) return null;
-  const existing = await tx.category.findFirst({ where: { name: { equals: name, mode: "insensitive" } } });
-  if (existing) return existing.id;
-  return (await tx.category.create({ data: { name } })).id;
+/** The brand / category names the form chose (by id), or the names it typed (older callers). */
+async function resolveCatalogNames(
+  tx: TenantTx,
+  data: { brandId?: string | null; categoryId?: string | null; brandName?: string | null; categoryName?: string | null },
+): Promise<{ brandName: string | null; categoryName: string | null }> {
+  const brandName = data.brandId !== undefined ? ((await loadCatalogEntry(tx, "brand", data.brandId))?.name ?? null) : emptyToNull(data.brandName);
+  const categoryName =
+    data.categoryId !== undefined ? ((await loadCatalogEntry(tx, "category", data.categoryId))?.name ?? null) : emptyToNull(data.categoryName);
+  return { brandName, categoryName };
 }
 
 /** Ensures SKUs / barcodes in the submission are unique among themselves. */
@@ -125,14 +130,14 @@ export async function createProduct(ctx: ServiceContext, input: unknown): Promis
   assertCan(ctx, "products.manage");
   const data = parseInput(productSchema, input);
   assertNoDuplicatesInInput(data.variants);
-  const brandName = emptyToNull(data.brandName);
 
   return ctx.db.$transaction(async (tx) => {
+    const { brandName, categoryName } = await resolveCatalogNames(tx, data);
     const created = await createProductTx(tx, {
       name: data.name,
       type: data.type,
       brandName,
-      categoryName: emptyToNull(data.categoryName),
+      categoryName,
       description: emptyToNull(data.description),
       variants: data.variants,
       isActive: data.isActive,
@@ -193,9 +198,9 @@ export async function updateProduct(ctx: ServiceContext, id: string, input: unkn
   assertCan(ctx, "products.manage");
   const data = parseInput(productSchema, input);
   assertNoDuplicatesInInput(data.variants);
-  const brandName = emptyToNull(data.brandName);
 
   return ctx.db.$transaction(async (tx) => {
+    const { brandName, categoryName } = await resolveCatalogNames(tx, data);
     const product = await tx.product.findUnique({ where: { id }, include: { variants: true } });
     if (!product) throw new NotFoundError("Product not found");
     if (product.isSystem) throw new ValidationError(`${product.name} is created by the system and cannot be edited`);
@@ -217,7 +222,7 @@ export async function updateProduct(ctx: ServiceContext, id: string, input: unkn
         name: data.name,
         type: data.type,
         brandId: await findOrCreateBrand(tx, brandName),
-        categoryId: await findOrCreateCategory(tx, emptyToNull(data.categoryName)),
+        categoryId: await findOrCreateCategory(tx, categoryName),
         description: emptyToNull(data.description),
         isActive: data.isActive ?? true,
       },

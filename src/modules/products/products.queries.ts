@@ -40,12 +40,15 @@ function variantSearchWhere(q: string | undefined): Prisma.ProductVariantWhereIn
 
 export async function listProducts(
   db: TenantTx,
-  options: { q?: string; type?: ProductTypeValue; includeInactive?: boolean; take?: number } = {},
+  options: { q?: string; type?: ProductTypeValue; includeInactive?: boolean; brandId?: string; categoryId?: string; take?: number } = {},
 ): Promise<ProductListItem[]> {
   const where: Prisma.ProductWhereInput = {
     AND: [
       options.includeInactive ? {} : { isActive: true },
       options.type ? { type: options.type } : {},
+      // "none" = products without a brand / category
+      options.brandId ? { brandId: options.brandId === "none" ? null : options.brandId } : {},
+      options.categoryId ? { categoryId: options.categoryId === "none" ? null : options.categoryId } : {},
       options.q
         ? {
             OR: [
@@ -105,7 +108,9 @@ export type ProductDetail = {
   id: string;
   name: string;
   type: ProductTypeValue;
+  brandId: string | null;
   brandName: string | null;
+  categoryId: string | null;
   categoryName: string | null;
   description: string | null;
   isActive: boolean;
@@ -122,7 +127,9 @@ export async function getProductDetail(db: TenantTx, id: string): Promise<Produc
     id: p.id,
     name: p.name,
     type: p.type,
+    brandId: p.brandId,
     brandName: p.brand?.name ?? null,
+    categoryId: p.categoryId,
     categoryName: p.category?.name ?? null,
     description: p.description,
     isActive: p.isActive,
@@ -207,12 +214,15 @@ export async function searchVariants(
   return results;
 }
 
-export async function listBrandNames(db: TenantTx): Promise<string[]> {
-  const rows = await db.brand.findMany({ orderBy: { name: "asc" }, take: 500 });
-  return rows.map((b) => b.name);
+/** A brand or category with how many products use it (Products → Brands / Categories, product form). */
+export type CatalogEntry = { id: string; name: string; productCount: number };
+
+export async function listBrands(db: TenantTx): Promise<CatalogEntry[]> {
+  const rows = await db.brand.findMany({ orderBy: { name: "asc" }, include: { _count: { select: { products: true } } } });
+  return rows.map((b) => ({ id: b.id, name: b.name, productCount: b._count.products }));
 }
 
-export async function listCategoryNames(db: TenantTx): Promise<string[]> {
-  const rows = await db.category.findMany({ orderBy: { name: "asc" }, take: 500 });
-  return rows.map((c) => c.name);
+export async function listCategories(db: TenantTx): Promise<CatalogEntry[]> {
+  const rows = await db.category.findMany({ orderBy: { name: "asc" }, include: { _count: { select: { products: true } } } });
+  return rows.map((c) => ({ id: c.id, name: c.name, productCount: c._count.products }));
 }

@@ -7,7 +7,7 @@ import { Badge, Card, CardHeader, PageHeader, Table, Td, Th } from "@/components
 import { requireTenantContext } from "@/lib/auth/context";
 import { can } from "@/lib/auth/permissions";
 import { formatMoney } from "@/lib/money";
-import { CONDITION_LABELS, getProductDetail, listBrandNames, listCategoryNames, PRODUCT_TYPE_LABELS } from "@/modules/products";
+import { CONDITION_LABELS, getProductDetail, listBrands, listCategories, PRODUCT_TYPE_LABELS } from "@/modules/products";
 import { getBusinessProfile } from "@/modules/settings";
 
 export const metadata: Metadata = { title: "Product" };
@@ -24,7 +24,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
   );
 
   if (can(ctx.role, "products.manage")) {
-    const [brandNames, categoryNames] = await Promise.all([listBrandNames(ctx.db), listCategoryNames(ctx.db)]);
+    const [brands, categories] = await Promise.all([listBrands(ctx.db), listCategories(ctx.db)]);
     return (
       <div>
         <PageHeader
@@ -39,7 +39,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
             ) : null
           }
         />
-        <ProductForm product={product} brandNames={brandNames} categoryNames={categoryNames} />
+        <ProductForm product={product} brands={brands} categories={categories} />
       </div>
     );
   }

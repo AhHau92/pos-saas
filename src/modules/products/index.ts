@@ -9,12 +9,16 @@ export {
   type VariantInput,
   type NewProductInput,
 } from "./products.service";
+// Brands and categories (Products → Brands / Categories)
+export { createCatalogEntry, renameCatalogEntry, mergeCatalogEntry, deleteCatalogEntry } from "./catalog.service";
+export { CATALOG_LABELS, normalizeCatalogName, sameCatalogName, type CatalogKind } from "./catalog";
 export {
   listProducts,
   getProductDetail,
   searchVariants,
-  listBrandNames,
-  listCategoryNames,
+  listBrands,
+  listCategories,
+  type CatalogEntry,
   type ProductListItem,
   type ProductDetail,
   type VariantDTO,

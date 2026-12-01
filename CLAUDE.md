@@ -95,6 +95,10 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
   `PART_STOCK` line is deducted with `issueStock(movementType: "REPAIR_PART")` when added and returned with
   `returnStock(movementType: "REPAIR_PART_RETURN")` when removed. Paid at the POS with `repairId`: one line of the system
   product `SVC-REPAIR` (`Product.isSystem`, never sold otherwise) whose cost = parts + outside repairer cost.
+- Brands / categories (`src/modules/products/catalog*.ts`): one list each (Products → Brands / Categories). Products point
+  to them by id — never copy the name onto a product. Names are unique ignoring case / extra spaces; rename, merge
+  (moves products, deletes the duplicate) and delete-if-unused go through `catalog.service`; imports use
+  `findOrCreateCatalogEntry`.
 - This is a SaaS for many phone shops: shop-specific rules are settings with sensible Singapore defaults, not code.
 - Prisma 7: import the client and types from `@/generated/tenant/client`, enums from `@/generated/tenant/enums`.
   Clients use the `@prisma/adapter-pg` driver adapter. Generated code is in `src/generated/` (git-ignored).

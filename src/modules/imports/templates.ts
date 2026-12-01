@@ -44,8 +44,8 @@ export const IMPORT_TEMPLATES: Record<ImportTypeKey, ImportTemplate> = {
     columns: [
       { key: "name", header: "Product name", required: true, aliases: ["product", "model", "name"], width: 28, help: "e.g. iPhone 16 Pro. Rows with the same name and brand become one product with several SKUs." },
       { key: "type", header: "Type", required: true, width: 12, help: "Phone (tracked by IMEI / serial), Accessory (counted by quantity) or Service (no stock)." },
-      { key: "brand", header: "Brand", width: 12, help: "e.g. Apple. New brands are created." },
-      { key: "category", header: "Category", width: 14, help: "e.g. Smartphones, Cases. New categories are created." },
+      { key: "brand", header: "Brand", width: 12, help: "e.g. Apple — the same name as in Products → Brands (capitals do not matter). A new name is added to that list." },
+      { key: "category", header: "Category", width: 14, help: "e.g. Smartphones, Cases — the same name as in Products → Categories. A new name is added to that list." },
       { key: "storage", header: "Storage", width: 10, help: "e.g. 256GB" },
       { key: "ram", header: "RAM", width: 8, help: "e.g. 8GB" },
       { key: "color", header: "Colour", aliases: ["color"], width: 16, help: "e.g. Black Titanium" },

@@ -5,14 +5,14 @@ import { ProductForm } from "@/components/products/product-form";
 import { PageHeader } from "@/components/ui/primitives";
 import { requireTenantContext } from "@/lib/auth/context";
 import { can } from "@/lib/auth/permissions";
-import { listBrandNames, listCategoryNames } from "@/modules/products";
+import { listBrands, listCategories } from "@/modules/products";
 
 export const metadata: Metadata = { title: "New product" };
 
 export default async function NewProductPage() {
   const ctx = await requireTenantContext();
   if (!can(ctx.role, "products.manage")) return <NoAccess />;
-  const [brandNames, categoryNames] = await Promise.all([listBrandNames(ctx.db), listCategoryNames(ctx.db)]);
+  const [brands, categories] = await Promise.all([listBrands(ctx.db), listCategories(ctx.db)]);
   return (
     <div>
       <PageHeader
@@ -23,7 +23,7 @@ export default async function NewProductPage() {
         }
         title="New product"
       />
-      <ProductForm brandNames={brandNames} categoryNames={categoryNames} />
+      <ProductForm brands={brands} categories={categories} />
     </div>
   );
 }

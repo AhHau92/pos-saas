@@ -18,7 +18,18 @@ function buildNav(role: Role): NavItem[] {
   if (can(role, "cash.view")) nav.push({ href: "/cash", label: "Cash drawer", icon: "cash" });
   if (can(role, "tradeins.view")) nav.push({ href: "/trade-ins", label: "Trade-ins", icon: "phone" });
   if (can(role, "customers.manage")) nav.push({ href: "/customers", label: "Customers", icon: "users" });
-  if (can(role, "products.view")) nav.push({ href: "/products", label: "Products", icon: "box" });
+  if (can(role, "products.view")) {
+    nav.push({
+      href: "/products",
+      label: "Products",
+      icon: "box",
+      children: [
+        { href: "/products", label: "Products" },
+        { href: "/products/brands", label: "Brands" },
+        { href: "/products/categories", label: "Categories" },
+      ],
+    });
+  }
   if (can(role, "inventory.view")) {
     const children = [
       { href: "/inventory", label: "Stock by outlet" },
