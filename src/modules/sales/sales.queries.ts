@@ -18,6 +18,10 @@ export type SaleListItem = {
   createdAt: string;
 };
 
+/**
+ * Sales list. A search (receipt no., customer, phone, IMEI) looks through all dates — from / to are ignored —
+ * so a warranty check ("when did we sell this IMEI?") works without changing the dates.
+ */
 export async function listSales(
   db: TenantTx,
   options: { outletId?: string; from?: Date; to?: Date; q?: string; take?: number } = {},
@@ -25,13 +29,13 @@ export async function listSales(
   const q = options.q?.trim();
   const where: Prisma.SaleWhereInput = {
     outletId: options.outletId,
-    createdAt: options.from || options.to ? { gte: options.from, lt: options.to } : undefined,
+    createdAt: !q && (options.from || options.to) ? { gte: options.from, lt: options.to } : undefined,
     ...(q
       ? {
           OR: [
             { number: { contains: q, mode: "insensitive" } },
             { customer: { name: { contains: q, mode: "insensitive" } } },
-            { customer: { phone: { contains: q } } },
+            { customer: { phone: { contains: q.replace(/[\s-]/g, "") } } },
             { items: { some: { imei: { contains: normalizeIdentifier(q) } } } },
           ],
         }
