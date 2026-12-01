@@ -66,7 +66,18 @@ class RowErrors {
   }
 }
 
-const lower = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
+const lower = (s: string | null | undefined) => (s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+
+/** "iPhone 16 Pro 256GB Black Titanium (Apple)" */
+function describeVariant(
+  name: string,
+  brand: string | null,
+  v: { storage?: string | null; ram?: string | null; color?: string | null; condition?: string | null },
+): string {
+  const memory = v.ram && v.storage ? `${v.ram}/${v.storage}` : (v.storage ?? v.ram ?? null);
+  const condition = v.condition && v.condition !== "NEW" ? (v.condition === "USED" ? "Used" : "Refurbished") : null;
+  return [name, memory, v.color, condition ? `(${condition})` : null, brand ? `· ${brand}` : null].filter(Boolean).join(" ");
+}
 
 // ───────────────────────── products ─────────────────────────
 
@@ -121,7 +132,20 @@ async function checkProducts(db: TenantTx, records: ImportRecord[]): Promise<Che
   const barcodes = parsed.map((p) => p.variant?.barcode).filter((s): s is string => Boolean(s));
   const names = [...new Set(parsed.map((p) => p.name).filter((n): n is string => Boolean(n)))];
   const [skuRows, barcodeRows, products, brands, categories] = await Promise.all([
-    skus.length ? db.productVariant.findMany({ where: { sku: { in: skus } }, select: { sku: true } }) : [],
+    skus.length
+      ? db.productVariant.findMany({
+          where: { sku: { in: skus } },
+          select: {
+            sku: true,
+            color: true,
+            storage: true,
+            ram: true,
+            condition: true,
+            priceCents: true,
+            product: { select: { name: true, type: true, brand: { select: { name: true } } } },
+          },
+        })
+      : [],
     barcodes.length ? db.productVariant.findMany({ where: { barcode: { in: barcodes } }, select: { sku: true, barcode: true } }) : [],
     names.length
       ? db.product.findMany({
@@ -138,7 +162,7 @@ async function checkProducts(db: TenantTx, records: ImportRecord[]): Promise<Che
     db.brand.findMany({ select: { name: true } }),
     db.category.findMany({ select: { name: true } }),
   ]);
-  const existingSkus = new Set(skuRows.map((r) => r.sku.toUpperCase()));
+  const existingBySku = new Map(skuRows.map((r) => [r.sku.toUpperCase(), r]));
   const barcodeOwner = new Map(barcodeRows.map((r) => [r.barcode ?? "", r.sku]));
   const brandNames = new Set(brands.map((b) => lower(b.name)));
   const categoryNames = new Set(categories.map((c) => lower(c.name)));
@@ -163,7 +187,16 @@ async function checkProducts(db: TenantTx, records: ImportRecord[]): Promise<Che
     if (p.name && p.type && p.variant) {
       const key = productKey(p.name, p.brand);
       const v = p.variant;
+      const spec = `${key}#${specKey(v)}`;
       const existing = existingProduct.get(key);
+      // rows that pass (new or skipped) are what later rows are compared with
+      const remember = () => {
+        if (v.sku) seenSku.set(v.sku, record.row);
+        if (v.barcode) seenBarcode.set(v.barcode, record.row);
+        seenSpec.set(spec, record.row);
+      };
+
+      // 1. product type must match the product in the system / earlier rows of the same product
       const firstType = groupType.get(key);
       if (existing && existing.type !== p.type) {
         errors.add(`"${existing.name}" already exists as ${PRODUCT_TYPE_LABELS[existing.type]}`);
@@ -171,38 +204,61 @@ async function checkProducts(db: TenantTx, records: ImportRecord[]): Promise<Che
         errors.add(`Same product as row ${firstType.row} but a different type`);
       } else if (!firstType) groupType.set(key, { type: p.type, row: record.row });
 
-      // duplicates inside the file (compared with rows that are correct so far)
-      if (!errors.any) {
-        const dupSku = v.sku ? seenSku.get(v.sku) : undefined;
-        const dupBarcode = v.barcode ? seenBarcode.get(v.barcode) : undefined;
-        const spec = `${key}#${specKey(v)}`;
-        const dupSpec = seenSpec.get(spec);
-        if (dupSku) errors.add(`SKU ${v.sku} is also on row ${dupSku}`);
-        else if (dupSpec) errors.add(`Same product, storage, colour and condition as row ${dupSpec}`);
-        if (dupBarcode) errors.add(`Barcode ${v.barcode} is also on row ${dupBarcode}`);
-        if (!errors.any) {
-          if (v.sku) seenSku.set(v.sku, record.row);
-          if (v.barcode) seenBarcode.set(v.barcode, record.row);
-          seenSpec.set(spec, record.row);
+      // 2. SKU already in the system: skip only when it is the same product and variant — otherwise the SKU
+      //    or the product details are wrong, and skipping would hide the mistake.
+      const bySku = !errors.any && v.sku ? existingBySku.get(v.sku) : undefined;
+      if (bySku && v.sku) {
+        const systemLabel = describeVariant(bySku.product.name, bySku.product.brand?.name ?? null, bySku);
+        const differences = [
+          lower(bySku.product.name) !== lower(p.name) ? "product name" : null,
+          p.brand && lower(bySku.product.brand?.name) !== lower(p.brand) ? "brand" : null,
+          bySku.product.type !== p.type ? "type" : null,
+          lower(bySku.storage) !== lower(v.storage) ? "storage" : null,
+          lower(bySku.ram) !== lower(v.ram) ? "RAM" : null,
+          lower(bySku.color) !== lower(v.color) ? "colour" : null,
+          bySku.condition !== v.condition ? "condition" : null,
+        ].filter(Boolean);
+        if (differences.length > 0) {
+          errors.add(
+            `SKU ${v.sku} is already "${systemLabel}" in the system — the ${differences.join(", ")} in this row ${
+              differences.length === 1 ? "is" : "are"
+            } different. Check the SKU (or leave it blank for a new one) or the product details`,
+          );
+        } else {
+          const priceNote = bySku.priceCents !== v.priceCents ? ` (price stays ${(bySku.priceCents / 100).toFixed(2)})` : "";
+          remember();
+          rows.push({ row: record.row, status: "skip", label, message: `SKU ${v.sku} already exists — not changed${priceNote}` });
+          continue;
         }
       }
 
-      if (!errors.any) {
-        // already in the system → skip, never change it
-        if (v.sku && existingSkus.has(v.sku)) {
-          rows.push({ row: record.row, status: "skip", label, message: `SKU ${v.sku} already exists — not changed` });
-          continue;
-        }
-        const sameVariant = existing?.variants.find((ev) => specKey(ev) === specKey(v));
-        if (sameVariant) {
-          rows.push({ row: record.row, status: "skip", label, message: `Already exists as SKU ${sameVariant.sku} — not changed` });
-          continue;
-        }
-        if (v.barcode && barcodeOwner.has(v.barcode)) {
-          errors.add(`Barcode ${v.barcode} is already used by SKU ${barcodeOwner.get(v.barcode)}`);
-        }
+      // 3. the same model / storage / colour / condition already in the system under another SKU
+      const sameVariant = !errors.any ? existing?.variants.find((ev) => specKey(ev) === specKey(v)) : undefined;
+      if (sameVariant && v.sku && sameVariant.sku.toUpperCase() !== v.sku) {
+        errors.add(`This model is already in the system as SKU ${sameVariant.sku} — use that SKU, or leave SKU blank`);
+      } else if (sameVariant) {
+        remember();
+        rows.push({ row: record.row, status: "skip", label, message: `Already exists as SKU ${sameVariant.sku} — not changed` });
+        continue;
       }
+
+      // 4. duplicates inside the file (compared with rows that passed)
       if (!errors.any) {
+        const dupSku = v.sku ? seenSku.get(v.sku) : undefined;
+        const dupSpec = seenSpec.get(spec);
+        const dupBarcode = v.barcode ? seenBarcode.get(v.barcode) : undefined;
+        if (dupSku) errors.add(`SKU ${v.sku} is also on row ${dupSku}`);
+        else if (dupSpec) errors.add(`Same product, storage, colour and condition as row ${dupSpec}`);
+        if (dupBarcode) errors.add(`Barcode ${v.barcode} is also on row ${dupBarcode}`);
+      }
+
+      // 5. barcode used by another SKU in the system
+      if (!errors.any && v.barcode && barcodeOwner.has(v.barcode)) {
+        errors.add(`Barcode ${v.barcode} is already used by SKU ${barcodeOwner.get(v.barcode)}`);
+      }
+
+      if (!errors.any) {
+        remember();
         let item = plan.get(key);
         if (!item) {
           item = { productId: existing?.id ?? null, name: existing?.name ?? p.name, type: p.type, brandName: p.brand, categoryName: p.category, variants: [] };
