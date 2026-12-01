@@ -143,8 +143,8 @@ type ResolvedItem = {
 };
 
 function itemText(item: { description: string; serialized: boolean; identifier: string | null; quantity: number; reserved: number }): string {
-  if (item.serialized) return `${item.description} (${item.identifier ?? "to order"})`;
-  return `${item.description} × ${item.quantity}${item.reserved > 0 ? "" : " (to order)"}`;
+  if (item.serialized) return `${item.description} (${item.identifier ?? "pre-order"})`;
+  return `${item.description} × ${item.quantity}${item.reserved > 0 ? "" : " (pre-order)"}`;
 }
 
 function rowText(item: OrderItemRow): string {

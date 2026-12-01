@@ -317,28 +317,31 @@ flowchart LR
 
 ## 12. 订金 / 预留 / 预购（Orders & deposits）
 
-菜单 **Orders & deposits**。一张订单（`ORD-` 单号）= 一位顾客 + **一件或多件商品** + 订金。商品用同一个搜索框加入：
-**扫 IMEI / 序号**，或**打商品名称 / SKU**（手机、平板、手表、配件…都可以，不一定有 IMEI）。
+菜单 **Orders & deposits**，有两个按钮：**New order**（预留店里有货的）和 **New pre-order**（预购还没到货的）。两个是同一张表格，
+只是商品搜索框一开始的模式不同；在表格里随时可以切换 **Reserve from stock** / **Pre-order (not in stock yet)**，同一张订单可以两种都有。
+一张订单（`ORD-` 单号）= 一位顾客 + **一件或多件商品** + 订金。商品可以**扫 IMEI / 序号**，或**打商品名称 / SKU**
+（手机、平板、手表、配件…都可以，不一定有 IMEI）。
 
-| 商品 | 店里有货 | 店里没货 |
+| 商品 | Reserve from stock（店里有货） | Pre-order（还没到货） |
 | --- | --- | --- |
-| **有 IMEI / 序号的商品**（每台一行） | 扫 IMEI，或搜名称后选一台 → `IN_STOCK → RESERVED`（POS 卖不出去、调不走） | 搜名称 → **Order one** → 到货后在订单按 **Arrived — scan IMEI** → `RESERVED` |
-| **按数量的商品**（配件等） | 勾 **Set aside from stock now** → 从门店库存扣出来留着（`HOLD`，可卖数量减少） | 不勾 = 要订货 → 到货后按 **Set aside now** |
+| **有 IMEI / 序号的商品**（每台一行） | 扫 IMEI，或搜名称后选一台 → `IN_STOCK → RESERVED`（POS 卖不出去、调不走）。没货时可以按 **Pre-order this model instead** | 搜名称 → 加入 → 到货后在订单按 **Arrived — scan IMEI** → `RESERVED` |
+| **按数量的商品**（配件等） | 选 **Set aside from stock** → 从门店库存扣出来留着（`HOLD`，可卖数量减少）；没货会自动变成 Pre-order | 选 **Pre-order** → 到货后按 **Set aside now** |
 
 ```mermaid
 flowchart LR
     N[开单 + 收订金<br/>订金可分几次] --> I{每件商品}
     I -->|有货| RES[RESERVED / 扣出来留着]
-    I -->|没货| W[To order] --> A[到货：扫 IMEI / Set aside] --> RES
+    I -->|没货| W[Pre-order] --> A[到货：扫 IMEI / Set aside] --> RES
     RES --> C[POS 取货<br/>/pos?order=…]
     C --> S[销售单：订金当作付款<br/>先放回可卖，再卖出]
     RES --> X[取消（经理）<br/>退回多少由经理决定]
     X --> B[全部回到可卖]
 ```
 
-- **订金是部分货款**：总价 = 每件商品约定价格的总和；订金可以收几次（总额不能超过总价）；可以设定「留到哪一天」（过期显示 Overdue，不能选过去的日期）。
+- **订金是部分货款**：总价 = 每件商品约定价格的总和；订金可以收几次（总额不能超过总价）；可以设定「留到哪一天」（过期显示 Overdue，不能选过去的日期；
+  New order 默认 7 天，New pre-order 默认不设日期）。
 - **顾客资料必须有名字和电话**（到货 / 取货时联络用）。
-- **收据**：订单页面按 **Deposit receipt** 打印 80mm 订金收据（每件商品、IMEI 或「to order」、总价、每笔订金、GST、余额、留到哪天）。
+- **收据**：订单页面按 **Deposit receipt** 打印 80mm 订金收据（每件商品、IMEI 或「Pre-order」、总价、每笔订金、GST、余额、留到哪天）。
 - **POS 取货**（全部商品一起取）：订单页面按 **Collect at POS** → POS 自动放入订单的每件商品（约定价格、数量都锁定，不能删除或改价），带出顾客，
   订金当作一笔付款（系统付款方式 `Deposit`，`PaymentMethod.isDeposit`）。可以再加别的商品、用 Trade-in。结账时服务器在同一个交易里：锁定订单 →
   检查每件商品都在购物车 → 手机 `RESERVED → IN_STOCK`、留着的数量放回（RELEASE）→ 正常卖出（SALE）→ 订单改为已取货、记下销售单号。

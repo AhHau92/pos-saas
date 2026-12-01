@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { CustomerFields, type CustomerValue } from "@/components/customers/customer-fields";
-import { OrderItemsEditor, orderLinesPayload, orderLinesTotal, type OrderLineDraft } from "@/components/orders/order-items-editor";
+import { OrderItemsEditor, orderLinesPayload, orderLinesTotal, type OrderItemMode, type OrderLineDraft } from "@/components/orders/order-items-editor";
 import { Button } from "@/components/ui/button";
 import { Field, inputClass, selectClass } from "@/components/ui/form";
 import { Icon } from "@/components/ui/icons";
@@ -12,16 +12,19 @@ import { Alert, Card, CardHeader } from "@/components/ui/primitives";
 import { apiRequest, errorMessage } from "@/lib/client-api";
 import { formatMoney } from "@/lib/money";
 
-/** New order: one or more items (reserved from stock, or to order) with the customer's deposit. */
+/** New order: one or more items (reserved from stock, or pre-ordered) with the customer's deposit. */
 export function OrderForm({
   currency,
   paymentMethods,
   defaultHoldUntil,
+  initialMode = "reserve",
 }: {
   currency: string;
   paymentMethods: { id: string; name: string }[];
-  /** e.g. 7 days from today ("YYYY-MM-DD") */
+  /** e.g. 7 days from today ("YYYY-MM-DD"); "" = no date */
   defaultHoldUntil: string;
+  /** New pre-order: the item search starts in pre-order mode */
+  initialMode?: OrderItemMode;
 }) {
   const router = useRouter();
   const money = (c: number) => formatMoney(c, currency);
@@ -73,12 +76,9 @@ export function OrderForm({
       </Card>
 
       <Card>
-        <CardHeader
-          title="Items"
-          description="Phones in stock are reserved (nobody else can buy them). Accessories can be set aside from stock, or ordered. Items not in stock are ordered and assigned when they arrive."
-        />
+        <CardHeader title="Items" description="Reserve what is in stock and pre-order what is not — both can be on the same order." />
         <div className="px-5 py-4">
-          <OrderItemsEditor currency={currency} lines={lines} onChange={setLines} />
+          <OrderItemsEditor currency={currency} lines={lines} onChange={setLines} initialMode={initialMode} />
         </div>
       </Card>
 

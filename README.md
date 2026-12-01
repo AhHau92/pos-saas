@@ -120,7 +120,8 @@ npm run dev
 17. **IMEI 状态**：Inventory → IMEI / Serial → 点一台在库存的手机 → **Change status** → Send to repair（填 In-house）→
     回到 POS 扫这个 IMEI：显示 “in repair … cannot be sold”；再 Change status → Back to stock 就可以卖了。也可以试 Put on hold（展示机 / 待检查）
 18. **订金 / 预留**：**Orders & deposits → New order** → 填顾客电话和名字 → 在 Items 扫一台在库存的 IMEI，再打配件名称（例如 case）加入、
-    勾 Set aside → 再搜一个没货的型号按 **Order one** → 订金 $300（Cash）→ Save → 打印 Deposit receipt；去 POS 扫这个 IMEI：显示 reserved 卖不出去。
+    选 Set aside → 切换到 **Pre-order** 再搜一个没货的型号加入 → 订金 $300（Cash）→ Save → 打印 Deposit receipt；去 POS 扫这个 IMEI：显示 reserved 卖不出去。
+    （只有预购的话，直接按列表上的 **New pre-order**）
     在订单按 **Change order** → 删掉一件、加另一台手机（订金不变，删掉的回到可卖）、改 Keep until；看下面的 **Changes** 记录；
     没货的那件到货后在订单按 **Arrived — scan IMEI**，然后按 **Collect at POS** → 全部商品自动在购物车、订金已扣 → 付余款完成；
     再开一张订单，用 owner 试 **Cancel order**（退一部分、没收一部分）

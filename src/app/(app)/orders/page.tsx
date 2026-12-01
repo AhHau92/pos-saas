@@ -40,9 +40,14 @@ export default async function OrdersPage({ searchParams }: { searchParams: Searc
           status === "OPEN" ? `${rows.length} open order(s) · deposits held ${money(deposits)}` : `${rows.length} order(s)`
         }
         actions={
-          <Link href="/orders/new" className={buttonClass("primary")}>
-            <Icon name="plus" className="h-4 w-4" /> New order
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/orders/new?type=preorder" className={buttonClass("secondary")}>
+              <Icon name="plus" className="h-4 w-4" /> New pre-order
+            </Link>
+            <Link href="/orders/new" className={buttonClass("primary")}>
+              <Icon name="plus" className="h-4 w-4" /> New order
+            </Link>
+          </div>
         }
       />
       <FilterBar>
@@ -117,7 +122,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Searc
                             </span>
                           ))}
                         {o.status === "OPEN" && o.items.some((i) => !i.ready) ? (
-                          <span className="text-amber-700">{o.items.filter((i) => !i.ready).length} to order</span>
+                          <span className="text-amber-700">{o.items.filter((i) => !i.ready).length} pre-order</span>
                         ) : null}
                       </div>
                     </Td>

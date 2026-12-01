@@ -68,7 +68,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
       {isOpen && !here ? <Alert tone="amber">This order belongs to {o.outletCode}. Switch to that outlet to collect, change, add a deposit or cancel it.</Alert> : null}
       {isOpen && here && toOrder.length > 0 ? (
         <Alert tone="amber">
-          {toOrder.length} item(s) not set aside yet — when they arrive, use the button on the item.
+          {toOrder.length} pre-order item(s) not in yet — when they arrive, use the button on the item.
           {phonesWaiting.length > 0 ? " The order can be collected after every phone has its IMEI." : ""}
         </Alert>
       ) : null}
@@ -120,12 +120,12 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                         <Badge tone="purple">Reserved</Badge> <span className="font-mono text-xs">{i.identifier}</span>
                       </span>
                     ) : (
-                      <Badge tone="amber">To order — no phone yet</Badge>
+                      <Badge tone="amber">Pre-order — no phone yet</Badge>
                     )
                   ) : i.ready ? (
                     <Badge tone="purple">Set aside</Badge>
                   ) : (
-                    <Badge tone="amber">To order</Badge>
+                    <Badge tone="amber">Pre-order</Badge>
                   )}
                   {isOpen && here && !i.ready ? (
                     <div className="mt-1.5">

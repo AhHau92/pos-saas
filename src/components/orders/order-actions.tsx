@@ -29,7 +29,7 @@ function toDraft(item: OrderItemView): OrderLineDraft {
     unitPriceCents: item.unitPriceCents,
     reserve: item.reservedQuantity > 0,
     onHand: null,
-    state: item.serialized ? (item.identifier ? `Reserved ${item.identifier}` : "To order") : item.ready ? "Set aside" : "To order",
+    state: item.serialized ? (item.identifier ? `Reserved ${item.identifier}` : "Pre-order") : item.ready ? "Set aside" : "Pre-order",
   };
 }
 

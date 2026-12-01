@@ -55,7 +55,7 @@ export default async function OrderReceiptPage({ params, searchParams }: { param
             <div>{i.description}</div>
             <div className="flex justify-between">
               <span>
-                {i.serialized ? (i.identifier ? `IMEI/SN: ${i.identifier}` : "To order (IMEI when it arrives)") : `${i.quantity} x ${money(i.unitPriceCents)}${i.ready ? "" : " · to order"}`}
+                {i.serialized ? (i.identifier ? `IMEI/SN: ${i.identifier}` : "Pre-order (IMEI when it arrives)") : `${i.quantity} x ${money(i.unitPriceCents)}${i.ready ? "" : " · pre-order"}`}
               </span>
               <span>{money(i.unitPriceCents * i.quantity)}</span>
             </div>
