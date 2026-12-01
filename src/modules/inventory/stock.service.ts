@@ -715,6 +715,53 @@ export async function setUnitStatus(
   return { outletId: unit.outletId, variantId: unit.variantId, costCents: unit.costCents };
 }
 
+/**
+ * Quantity products (no IMEI): set N aside for a customer order — off sale until released (HOLD −N).
+ * Fails when the outlet has fewer than N for sale.
+ */
+export async function holdStock(
+  tx: TenantTx,
+  input: { outletId: string; variantId: string; quantity: number; ref: DocumentRef; userId: string; note?: string | null },
+): Promise<void> {
+  if (!Number.isInteger(input.quantity) || input.quantity <= 0) throw new ValidationError("Quantity must be at least 1");
+  const variant = await loadVariant(tx, input.variantId);
+  if (variant.type !== "NON_SERIALIZED") throw new ValidationError(`${variant.label}: only products counted by quantity are held this way`);
+  const balanceAfter = await decreaseLevel(tx, input.outletId, variant.id, input.quantity, variant.label);
+  await recordMovement(tx, {
+    outletId: input.outletId,
+    variantId: variant.id,
+    type: "HOLD",
+    quantity: -input.quantity,
+    balanceAfter,
+    unitCostCents: variant.costCents,
+    ref: input.ref,
+    userId: input.userId,
+    note: input.note ?? `${variant.label} × ${input.quantity} set aside`,
+  });
+}
+
+/** Quantity products: put N held items back on sale (RELEASE +N) — order collected, changed or cancelled. */
+export async function releaseStock(
+  tx: TenantTx,
+  input: { outletId: string; variantId: string; quantity: number; ref: DocumentRef; userId: string; note?: string | null },
+): Promise<void> {
+  if (!Number.isInteger(input.quantity) || input.quantity <= 0) throw new ValidationError("Quantity must be at least 1");
+  const variant = await loadVariant(tx, input.variantId);
+  if (variant.type !== "NON_SERIALIZED") throw new ValidationError(`${variant.label}: only products counted by quantity are released this way`);
+  const balanceAfter = await increaseLevel(tx, input.outletId, variant.id, input.quantity);
+  await recordMovement(tx, {
+    outletId: input.outletId,
+    variantId: variant.id,
+    type: "RELEASE",
+    quantity: input.quantity,
+    balanceAfter,
+    unitCostCents: variant.costCents,
+    ref: input.ref,
+    userId: input.userId,
+    note: input.note ?? `${variant.label} × ${input.quantity} back on sale`,
+  });
+}
+
 export type UnitAction = "MARK_DEFECTIVE" | "WRITE_OFF" | "RESTORE" | "SEND_TO_REPAIR" | "PUT_ON_HOLD" | "BACK_TO_STOCK";
 
 /** Manual status change of one IMEI unit (adjustments). Returns the outlet the unit belongs to. */

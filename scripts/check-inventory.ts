@@ -60,6 +60,35 @@ const CHECKS: { name: string; sql: string }[] = [
                 AND i.quantity - i."receivedQuantity" - i."lostQuantity" - i."returnedQuantity" > 0)`,
   },
   {
+    name: "RESERVED units belong to an open customer order",
+    sql: `SELECT u.id, u.imei, u."serialNumber", u."statusNote"
+          FROM "StockUnit" u
+          WHERE u.status = 'RESERVED'
+            AND NOT EXISTS (
+              SELECT 1 FROM "CustomerOrderItem" i JOIN "CustomerOrder" o ON o.id = i."orderId"
+              WHERE i."stockUnitId" = u.id AND o.status = 'OPEN')`,
+  },
+  {
+    name: "Quantity products set aside for open orders = HOLD − RELEASE in the ledger",
+    sql: `WITH ledger AS (
+            SELECT m."outletId", m."variantId", (-SUM(m.quantity))::int AS held
+            FROM "InventoryMovement" m
+            JOIN "ProductVariant" v ON v.id = m."variantId"
+            JOIN "Product" p ON p.id = v."productId" AND p.type = 'NON_SERIALIZED'
+            WHERE m."refType" = 'RESERVATION' AND m.type IN ('HOLD', 'RELEASE')
+            GROUP BY m."outletId", m."variantId"
+          ), orders AS (
+            SELECT o."outletId", i."variantId", SUM(i."reservedQuantity")::int AS held
+            FROM "CustomerOrderItem" i JOIN "CustomerOrder" o ON o.id = i."orderId"
+            WHERE o.status = 'OPEN' AND i."reservedQuantity" > 0
+            GROUP BY o."outletId", i."variantId"
+          )
+          SELECT COALESCE(l."outletId", o."outletId") AS "outletId", COALESCE(l."variantId", o."variantId") AS "variantId",
+                 COALESCE(l.held, 0) AS ledger, COALESCE(o.held, 0) AS orders
+          FROM ledger l FULL OUTER JOIN orders o ON o."outletId" = l."outletId" AND o."variantId" = l."variantId"
+          WHERE COALESCE(l.held, 0) <> COALESCE(o.held, 0)`,
+  },
+  {
     name: "Sales: items add up to the sale total",
     sql: `SELECT s.number, s."totalCents", SUM(i."totalCents")::int AS items
           FROM "Sale" s JOIN "SaleItem" i ON i."saleId" = s.id

@@ -111,7 +111,7 @@ export async function checkout(
       if (tradeInCredit > totals.totalCents) {
         throw new ValidationError("The trade-in is worth more than this sale — record it as a buy-back (Trade-ins) instead");
       }
-      // collecting an order: release its reserved phone (so the line below can sell it) and use its deposit
+      // collecting an order: put its reserved phones / set-aside items back on sale (so the lines below sell them) and use its deposit
       const order = data.orderId ? await prepareOrderCollection(tx, ctx, data.orderId, data.lines) : null;
       const depositCredit = order?.depositCents ?? 0;
       if (tradeInCredit + depositCredit > totals.totalCents) {
@@ -143,7 +143,7 @@ export async function checkout(
       const receiptEmail = data.receiptEmail ? normalizeEmail(data.receiptEmail) : null;
       const customerId =
         (await resolveSaleCustomer(tx, data.customer, receiptEmail)) ??
-        (order ? (await tx.customerOrder.findUniqueOrThrow({ where: { id: order.id } })).customerId : null) ??
+        order?.customerId ??
         repair?.customerId ??
         null;
       const number = await nextSaleNumber(tx, outlet.code);

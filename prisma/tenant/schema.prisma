@@ -348,6 +348,7 @@ model ProductVariant {
   saleItems          SaleItem[]
   tradeInItems       TradeInItem[]
   orders             CustomerOrder[]
+  orderItems         CustomerOrderItem[]
   repairLines        RepairLine[]
 
   @@index([productId])
@@ -402,6 +403,7 @@ model StockUnit {
   saleItems     SaleItem[]
   tradeInItems  TradeInItem[]
   orders        CustomerOrder[]
+  orderItems    CustomerOrderItem[]
 
   @@index([variantId, outletId, status])
   @@index([outletId, status])
@@ -1000,14 +1002,15 @@ model CustomerOrder {
   customerId       String
   customer         Customer        @relation(fields: [customerId], references: [id])
   status           OrderStatus     @default(OPEN)
-  variantId        String
-  variant          ProductVariant  @relation(fields: [variantId], references: [id])
-  /// The reserved phone (null = pre-order, no unit assigned yet)
+  /// Old single-item orders only (before CustomerOrderItem; copied into items by `npm run tenants:sync`)
+  variantId        String?
+  variant          ProductVariant? @relation(fields: [variantId], references: [id])
+  /// Old single-item orders only (see variantId)
   stockUnitId      String?
   stockUnit        StockUnit?      @relation(fields: [stockUnitId], references: [id])
-  /// Snapshot, e.g. "iPhone 16 Pro 256GB Black Titanium"
+  /// Summary of the items for lists, e.g. "iPhone 16 Pro 256GB Black Titanium + 1 more"
   description      String
-  /// Agreed price (what the customer pays; includes GST when the outlet charges it)
+  /// Agreed price = sum of the items (what the customer pays; includes GST when the outlet charges it)
   priceCents       Int
   /// Keep the phone until (optional)
   holdUntil        DateTime?
@@ -1027,6 +1030,7 @@ model CustomerOrder {
   updatedAt        DateTime        @updatedAt
   payments         OrderPayment[]
   changes          OrderChange[]
+  items            CustomerOrderItem[]
 
   @@index([outletId, status])
   @@index([customerId])
@@ -1060,7 +1064,33 @@ model OrderPayment {
   @@index([cashSessionId])
 }
 
-/// Who changed an open order and what: item (another phone / model), agreed price, keep-until date, notes.
+/// One item of a customer order: a phone (its IMEI is reserved, or assigned when it arrives) or a quantity product
+/// (held from the outlet's stock, or to order).
+model CustomerOrderItem {
+  id               String         @id @default(cuid())
+  orderId          String
+  order            CustomerOrder  @relation(fields: [orderId], references: [id])
+  variantId        String
+  variant          ProductVariant @relation(fields: [variantId], references: [id])
+  /// IMEI / serial products: the reserved unit (null = not assigned yet — pre-order / not in stock)
+  stockUnitId      String?
+  stockUnit        StockUnit?     @relation(fields: [stockUnitId], references: [id])
+  /// Always 1 for IMEI / serial products
+  quantity         Int            @default(1)
+  /// Quantity products: how many are held from the outlet's stock (HOLD movement); 0 = to order
+  reservedQuantity Int            @default(0)
+  /// Snapshot, e.g. "iPhone 16 Pro 256GB Black Titanium"
+  description      String
+  /// Agreed price, each
+  unitPriceCents   Int
+  sortOrder        Int            @default(0)
+  createdAt        DateTime       @default(now())
+
+  @@index([orderId])
+  @@index([stockUnitId])
+}
+
+/// Who changed an open order and what: items added / removed, prices, keep-until date, notes.
 model OrderChange {
   id        String        @id @default(cuid())
   orderId   String

@@ -148,7 +148,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
                 ) : null}
                 {orders.waitingForStock > 0 ? (
                   <li className="flex justify-between px-5 py-2.5">
-                    <span className="text-amber-700">Pre-orders waiting for stock</span>
+                    <span className="text-amber-700">Orders with items not in yet</span>
                     <span className="font-medium tabular-nums">{orders.waitingForStock}</span>
                   </li>
                 ) : null}

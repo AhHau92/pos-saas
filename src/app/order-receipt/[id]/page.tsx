@@ -50,10 +50,19 @@ export default async function OrderReceiptPage({ params, searchParams }: { param
         {o.customer.phone ? <div>Tel: {maskPhone(o.customer.phone)}</div> : null}
 
         <div className="my-2 border-t border-dashed border-black" />
-        <div>{o.description}</div>
-        <div>{o.identifier ? `IMEI/SN: ${o.identifier}` : o.serialized ? "Pre-order (IMEI when it arrives)" : `SKU: ${o.sku}`}</div>
-        <div className="flex justify-between">
-          <span>Agreed price</span>
+        {o.items.map((i) => (
+          <div key={i.id} className="mb-1">
+            <div>{i.description}</div>
+            <div className="flex justify-between">
+              <span>
+                {i.serialized ? (i.identifier ? `IMEI/SN: ${i.identifier}` : "To order (IMEI when it arrives)") : `${i.quantity} x ${money(i.unitPriceCents)}${i.ready ? "" : " · to order"}`}
+              </span>
+              <span>{money(i.unitPriceCents * i.quantity)}</span>
+            </div>
+          </div>
+        ))}
+        <div className="flex justify-between font-bold">
+          <span>Total</span>
           <span>{money(o.priceCents)}</span>
         </div>
 
@@ -89,7 +98,7 @@ export default async function OrderReceiptPage({ params, searchParams }: { param
 
         <div className="my-2 border-t border-dashed border-black" />
         <div className="text-[10px]">
-          This deposit is part payment for the item above and will be deducted when you collect it. Please bring this
+          This deposit is part payment for the items above and will be deducted when you collect them. Please bring this
           receipt. If the order is cancelled, refund of the deposit is at the shop&apos;s discretion.
         </div>
         <div className="mt-3 text-center">Thank you!</div>

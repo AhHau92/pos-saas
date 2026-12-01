@@ -317,39 +317,46 @@ flowchart LR
 
 ## 12. 订金 / 预留 / 预购（Orders & deposits）
 
-菜单 **Orders & deposits**。一张订单（`ORD-` 单号）= 一位顾客 + 一件商品 + 订金：
+菜单 **Orders & deposits**。一张订单（`ORD-` 单号）= 一位顾客 + **一件或多件商品** + 订金。商品用同一个搜索框加入：
+**扫 IMEI / 序号**，或**打商品名称 / SKU**（手机、平板、手表、配件…都可以，不一定有 IMEI）。
 
-| 情况 | 怎么做 | 手机状态 |
+| 商品 | 店里有货 | 店里没货 |
 | --- | --- | --- |
-| **预留店里的手机** | New order → Reserve a phone in stock → 扫 IMEI | `IN_STOCK → RESERVED`（POS 卖不出去、调不走） |
-| **预购（还没到货）** | New order → Pre-order → 选 SKU | 到货后在订单按 **Phone arrived — assign IMEI** → `RESERVED` |
+| **有 IMEI / 序号的商品**（每台一行） | 扫 IMEI，或搜名称后选一台 → `IN_STOCK → RESERVED`（POS 卖不出去、调不走） | 搜名称 → **Order one** → 到货后在订单按 **Arrived — scan IMEI** → `RESERVED` |
+| **按数量的商品**（配件等） | 勾 **Set aside from stock now** → 从门店库存扣出来留着（`HOLD`，可卖数量减少） | 不勾 = 要订货 → 到货后按 **Set aside now** |
 
 ```mermaid
 flowchart LR
-    N[收订金<br/>可分几次] --> R{有指定手机?}
-    R -->|有| RES[手机 RESERVED]
-    R -->|预购| W[等货] --> A[到货：扫 IMEI 分配] --> RES
+    N[开单 + 收订金<br/>订金可分几次] --> I{每件商品}
+    I -->|有货| RES[RESERVED / 扣出来留着]
+    I -->|没货| W[To order] --> A[到货：扫 IMEI / Set aside] --> RES
     RES --> C[POS 取货<br/>/pos?order=…]
-    C --> S[销售单：订金当作付款<br/>手机先释放再卖出]
+    C --> S[销售单：订金当作付款<br/>先放回可卖，再卖出]
     RES --> X[取消（经理）<br/>退回多少由经理决定]
-    X --> B[手机回到库存]
+    X --> B[全部回到可卖]
 ```
 
-- **订金是部分货款**：约定价格（含 GST）、订金可以收几次（总额不能超过价格）、可以设定「留到哪一天」（过期显示 Overdue）。
+- **订金是部分货款**：总价 = 每件商品约定价格的总和；订金可以收几次（总额不能超过总价）；可以设定「留到哪一天」（过期显示 Overdue，不能选过去的日期）。
 - **顾客资料必须有名字和电话**（到货 / 取货时联络用）。
-- **收据**：订单页面按 **Deposit receipt** 打印 80mm 订金收据（订单号、商品 / IMEI、约定价格、每笔订金、GST、余额、留到哪天）。
-- **POS 取货**：订单页面按 **Collect at POS** → POS 自动放入那台手机（约定价格、不能删除或改价）、带出顾客、订金当作一笔付款（系统付款方式 `Deposit`，`PaymentMethod.isDeposit`）。可以再加配件、用 Trade-in。结账时服务器在同一个交易里：锁定订单 → 手机 `RESERVED → IN_STOCK`（RELEASE）→ 正常卖出（SALE）→ 订单改为已取货、记下销售单号。必须在订单所属的门店取货。
-- **修改订单**（Change order，所有员工，必须在订单所属门店）：顾客临时换型号 / 换另一台、改约定价格、延长「留到哪天」、改备注。
-  **订金留在原订单**，不用取消再开新单（取消要经理、要退钱再收钱、订金 GST 要冲回再报、单号也变了）。换成另一台在库存的手机：
-  旧手机 `RESERVED → IN_STOCK`（RELEASE），新手机 `IN_STOCK → RESERVED`（HOLD），同一个交易完成；也可以改成预购另一个型号。
-  新价格不能低于已付订金（那种情况要取消并退款）。每次修改都记在 `OrderChange`（谁、什么时候、改了什么），订单页面的 **Changes** 显示；
-  换了商品 / 价格 / 日期之后，提示重新打印订金收据给顾客。
-- **价格写法**：只写 Agreed price（不写 incl. GST），因为有些店 / 门店没有 GST 登记；有 GST 的门店，订单页面才显示订金里包含的 GST。
-- **取消**：只有经理 / 店主（`orders.cancel`）。输入要退回多少（0 = 全部没收），选退款方式，写原因；手机回到库存；没收的金额记在订单上（`forfeitedCents`）。
+- **收据**：订单页面按 **Deposit receipt** 打印 80mm 订金收据（每件商品、IMEI 或「to order」、总价、每笔订金、GST、余额、留到哪天）。
+- **POS 取货**（全部商品一起取）：订单页面按 **Collect at POS** → POS 自动放入订单的每件商品（约定价格、数量都锁定，不能删除或改价），带出顾客，
+  订金当作一笔付款（系统付款方式 `Deposit`，`PaymentMethod.isDeposit`）。可以再加别的商品、用 Trade-in。结账时服务器在同一个交易里：锁定订单 →
+  检查每件商品都在购物车 → 手机 `RESERVED → IN_STOCK`、留着的数量放回（RELEASE）→ 正常卖出（SALE）→ 订单改为已取货、记下销售单号。
+  还有手机没到货（没 IMEI）就不能取货。必须在订单所属的门店取货。
+- **修改订单**（Change order，所有员工，必须在订单所属门店）：加商品、删商品、改价格 / 数量、改「留到哪天」、改备注。
+  **订金留在原订单**，不用取消再开新单（取消要经理、要退钱再收钱、订金 GST 要冲回再报、单号也变了）。顾客临时换型号 = 删掉旧的、加新的：
+  删掉的手机 `RESERVED → IN_STOCK`、留着的配件放回，新的照样预留，全部在同一个交易完成。新总价不能低于已付订金（那种情况要取消并退款）。
+  每次修改（包括到货分配 IMEI、Set aside）都记在 `OrderChange`（谁、什么时候、改了什么），订单页面的 **Changes** 显示；
+  改了商品 / 价格 / 日期之后，提示重新打印订金收据给顾客。
+- **价格写法**：只写价格 / Total（不写 incl. GST），因为有些店 / 门店没有 GST 登记；有 GST 的门店，订单页面才显示订金里包含的 GST。
+- **取消**：只有经理 / 店主（`orders.cancel`）。输入要退回多少（0 = 全部没收），选退款方式，写原因；预留的手机、留着的配件全部回到可卖；
+  没收的金额记在订单上（`forfeitedCents`）。
+- **库存**：留着的配件用 `HOLD` / `RELEASE` 流水（单据 `RESERVATION`），所以库存报表的可卖库存不包括它们，另外显示「Accessories set aside for orders」。
+  `npm run inventory:check` 会检查：每台 `RESERVED` 手机都属于一张进行中的订单；留着的配件数量 = 流水里的 HOLD − RELEASE。
+- **旧订单**：以前一张订单只有一件商品（存在订单本身）。`npm run tenants:sync` 会自动把它们搬到 `CustomerOrderItem`（可以重复执行）。
 - **钱箱**：现金订金、现金退订金都算进当时开着的钱箱（`OrderPayment.cashSessionId`）；钱箱的应有现金 = … + 现金订金 − 现金退订金。
 - **GST（IRAS）**：订金如果是货款的一部分，**收到时就要报 GST**（就算以后可能退回）。每笔订金存下它包含的 GST（`OrderPayment.taxCents` = 金额 × 税率 ÷ (1 + 税率)，用门店所属公司的税率）。报表的「GST for the period」= 销售 GST + 收到订金的 GST − 退回订金的 GST − 本期取货订单的订金 GST（那部分以前已经报过）。**请和会计确认。**
-- Dashboard 显示进行中的订单、过期的、等货的预购，以及收着的订金总额；顾客页面显示他的订单。
-
+- Dashboard 显示进行中的订单、过期的、还有商品没到货的订单，以及收着的订金总额；顾客页面显示他的订单。
 
 ## 13. 维修单（Repairs）
 

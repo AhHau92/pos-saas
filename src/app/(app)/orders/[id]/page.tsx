@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { OrderActions } from "@/components/orders/order-actions";
+import { OrderActions, OrderItemArrived } from "@/components/orders/order-actions";
 import { NoAccess } from "@/components/no-access";
 import { Alert, Badge, Card, CardHeader, DetailList, PageHeader, Table, Td, Th } from "@/components/ui/primitives";
 import { requireTenantContext } from "@/lib/auth/context";
@@ -25,6 +25,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const isOpen = o.status === "OPEN";
   const here = o.outletId === ctx.outletId;
   const late = isOpen ? overdueDays(o.holdUntil) : 0;
+  const phonesWaiting = o.items.filter((i) => i.serialized && !i.stockUnitId);
+  const toOrder = o.items.filter((i) => !i.ready);
 
   return (
     <div className="space-y-6">
@@ -60,10 +62,16 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           <Link href={`/order-receipt/${o.id}?print=1`} target="_blank" className="font-medium underline">
             Print a new deposit receipt
           </Link>{" "}
-          for the customer — the old one shows the old item / price / date.
+          for the customer — the old one shows the old items / prices / date.
         </Alert>
       ) : null}
       {isOpen && !here ? <Alert tone="amber">This order belongs to {o.outletCode}. Switch to that outlet to collect, change, add a deposit or cancel it.</Alert> : null}
+      {isOpen && here && toOrder.length > 0 ? (
+        <Alert tone="amber">
+          {toOrder.length} item(s) not set aside yet — when they arrive, use the button on the item.
+          {phonesWaiting.length > 0 ? " The order can be collected after every phone has its IMEI." : ""}
+        </Alert>
+      ) : null}
 
       {isOpen && here ? (
         <OrderActions
@@ -71,20 +79,12 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           currency={profile.currency}
           balanceCents={balance}
           depositCents={o.depositCents}
-          canCollect={!o.serialized || Boolean(o.stockUnitId)}
-          needsPhone={o.serialized && !o.stockUnitId}
+          canCollect={phonesWaiting.length === 0}
           canCancel={can(ctx.role, "orders.cancel")}
           paymentMethods={methods.map((m) => ({ id: m.id, name: m.name }))}
-          editable={{
-            outletId: o.outletId,
-            description: o.description,
-            identifier: o.identifier,
-            stockUnitId: o.stockUnitId,
-            serialized: o.serialized,
-            priceCents: o.priceCents,
-            holdUntil: o.holdUntil ? toDateInputValue(new Date(o.holdUntil)) : "",
-            notes: o.notes ?? "",
-          }}
+          items={o.items}
+          holdUntil={o.holdUntil ? toDateInputValue(new Date(o.holdUntil)) : ""}
+          notes={o.notes ?? ""}
         />
       ) : (
         <div>
@@ -93,6 +93,54 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           </Link>
         </div>
       )}
+
+      <Card>
+        <CardHeader title={`Items (${o.items.length})`} />
+        <Table>
+          <thead>
+            <tr>
+              <Th>Item</Th>
+              <Th>Status</Th>
+              <Th className="text-right">Qty</Th>
+              <Th className="text-right">Price</Th>
+              <Th className="text-right">Total</Th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {o.items.map((i) => (
+              <tr key={i.id}>
+                <Td>
+                  {i.description}
+                  <div className="text-xs text-slate-500">{i.sku}</div>
+                </Td>
+                <Td>
+                  {i.serialized ? (
+                    i.identifier ? (
+                      <span>
+                        <Badge tone="purple">Reserved</Badge> <span className="font-mono text-xs">{i.identifier}</span>
+                      </span>
+                    ) : (
+                      <Badge tone="amber">To order — no phone yet</Badge>
+                    )
+                  ) : i.ready ? (
+                    <Badge tone="purple">Set aside</Badge>
+                  ) : (
+                    <Badge tone="amber">To order</Badge>
+                  )}
+                  {isOpen && here && !i.ready ? (
+                    <div className="mt-1.5">
+                      <OrderItemArrived orderId={o.id} item={i} />
+                    </div>
+                  ) : null}
+                </Td>
+                <Td className="text-right tabular-nums">{i.quantity}</Td>
+                <Td className="text-right tabular-nums">{money(i.unitPriceCents)}</Td>
+                <Td className="text-right tabular-nums">{money(i.unitPriceCents * i.quantity)}</Td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      </Card>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
@@ -106,18 +154,6 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                     {o.customer.name}
                     {o.customer.phone ? ` · ${o.customer.phone}` : ""}
                   </Link>
-                ),
-              },
-              { label: "Item", value: o.description },
-              { label: "SKU", value: o.sku },
-              {
-                label: "Phone",
-                value: o.identifier ? (
-                  <span className="font-mono">{o.identifier}</span>
-                ) : o.serialized ? (
-                  <span className="text-amber-700">Pre-order — assign the IMEI when it arrives</span>
-                ) : (
-                  "—"
                 ),
               },
               { label: "Keep until", value: o.holdUntil ? formatDate(o.holdUntil) : "—" },
@@ -148,7 +184,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           <CardHeader title="Money" />
           <dl className="space-y-1.5 px-5 py-4 text-sm">
             <div className="flex justify-between">
-              <dt className="text-slate-600">Agreed price</dt>
+              <dt className="text-slate-600">Total</dt>
               <dd className="tabular-nums">{money(o.priceCents)}</dd>
             </div>
             <div className="flex justify-between">
@@ -200,7 +236,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
 
       {o.changes.length > 0 ? (
         <Card>
-          <CardHeader title="Changes" description="Item, price, keep-until date and notes changed after the order was made" />
+          <CardHeader title="Changes" description="Items, prices, keep-until date and notes changed after the order was made" />
           <ul className="divide-y divide-slate-100 text-sm">
             {o.changes.map((c) => (
               <li key={c.id} className="px-5 py-2.5">

@@ -32,3 +32,31 @@ export function overdueDays(holdUntil: Date | string | null, now: Date = new Dat
   const days = Math.floor((now.getTime() - end.getTime()) / 86400000);
   return days > 0 ? days : 0;
 }
+
+export type OrderItemValue = {
+  description: string;
+  quantity: number;
+  unitPriceCents: number;
+  /** IMEI / serial products */
+  serialized: boolean;
+  stockUnitId: string | null;
+  reservedQuantity: number;
+};
+
+/** Agreed price of the order = sum of its items. */
+export function orderTotal(items: { quantity: number; unitPriceCents: number }[]): number {
+  return items.reduce((s, i) => s + i.quantity * i.unitPriceCents, 0);
+}
+
+/** One line for lists: "iPhone 16 Pro 256GB + 2 more", "Clear case × 2". */
+export function orderSummary(items: { description: string; quantity: number }[]): string {
+  if (items.length === 0) return "—";
+  const first = items[0].quantity > 1 ? `${items[0].description} × ${items[0].quantity}` : items[0].description;
+  const text = items.length > 1 ? `${first} + ${items.length - 1} more` : first;
+  return text.length > 300 ? `${text.slice(0, 297)}...` : text;
+}
+
+/** The item is ready to collect: its phone is reserved / its quantity is held from stock. */
+export function orderItemReady(item: Pick<OrderItemValue, "serialized" | "stockUnitId" | "quantity" | "reservedQuantity">): boolean {
+  return item.serialized ? Boolean(item.stockUnitId) : item.reservedQuantity >= item.quantity;
+}

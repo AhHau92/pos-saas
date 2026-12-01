@@ -70,8 +70,8 @@ stateDiagram-v2
 | `ADJUSTMENT_IN` | + | 期初入库、盘盈、找回、维修完成 | `ADJUSTMENT` |
 | `TRADE_IN` | + | 向顾客收购旧机（换购 / 纯回收），成本 = 收购价 | `TRADE_IN` |
 | `ADJUSTMENT_OUT` | − | 盘亏、损坏、遗失、标记故障 | `ADJUSTMENT` |
-| `HOLD` | − | IMEI 暂停销售：预留 / 送修 / 暂扣 | `ADJUSTMENT` / `RESERVATION` / `REPAIR` |
-| `RELEASE` | + | IMEI 回到可售库存 | `ADJUSTMENT` / `RESERVATION` / `REPAIR` |
+| `HOLD` | − | 暂停销售：IMEI 预留 / 送修 / 暂扣；配件为订单扣出来留着（`holdStock`） | `ADJUSTMENT` / `RESERVATION` / `REPAIR` |
+| `RELEASE` | + | 回到可售库存（IMEI 或留着的配件，`releaseStock`） | `ADJUSTMENT` / `RESERVATION` / `REPAIR` |
 | `REPAIR_PART` | − | 零件用在顾客的维修单（按数量的商品，从技师所在门店扣） | `REPAIR` |
 | `REPAIR_PART_RETURN` | + | 维修单删掉零件（没用到），退回原门店 | `REPAIR` |
 

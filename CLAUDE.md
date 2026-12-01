@@ -82,11 +82,13 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
 - Reports (`src/modules/reports`): revenue excl. GST − `SaleItem.unitCostCents`; refunds count on their own day/outlet.
 - Unit statuses: only `IN_STOCK` sells / transfers. `RESERVED` (customer order), `IN_REPAIR`, `ON_HOLD` are off sale with
   `statusNote`; change them only with `setUnitStatus` (writes HOLD/RELEASE movements). `RESERVED` is changed only by orders.
-- Customer orders (`src/modules/sales/orders*.ts`): deposits are `OrderPayment`s with their GST share (`depositTax`), in the
-  cash drawer when cash; collecting at the POS passes `orderId` to checkout, which releases the reserved unit and adds a
-  payment with the system `isDeposit` method. Cancel = manager decides the refund; the rest is `forfeitedCents`.
-  `changeOrder` swaps the item (release old unit / reserve new one) or changes price / keep-until / notes with the
-  deposits kept, and logs an `OrderChange`. Don't label prices "incl. GST" — show tax only where the outlet charges it.
+- Customer orders (`src/modules/sales/orders*.ts`): one or more `CustomerOrderItem`s — a phone (reserved unit, or to order
+  and assigned later) or a quantity product (`holdStock` / `releaseStock` = HOLD / RELEASE, or to order). Deposits are
+  `OrderPayment`s with their GST share (`depositTax`), in the cash drawer when cash; collecting at the POS passes `orderId`
+  to checkout, which releases every item and adds a payment with the system `isDeposit` method. Cancel = manager decides
+  the refund; the rest is `forfeitedCents`. `changeOrder` adds / removes / re-prices items with the deposits kept and
+  logs an `OrderChange`. Don't label prices "incl. GST" — show tax only where the outlet charges it.
+- Schema changes that need data fixes: add an idempotent step to `scripts/lib/data-migrations.ts` (run by tenants:sync).
 - Repair jobs (`src/modules/sales/repairs*.ts`): the customer's device is NOT stock. Charges are `RepairLine`s; a
   `PART_STOCK` line is deducted with `issueStock(movementType: "REPAIR_PART")` when added and returned with
   `returnStock(movementType: "REPAIR_PART_RETURN")` when removed. Paid at the POS with `repairId`: one line of the system

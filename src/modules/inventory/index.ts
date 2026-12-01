@@ -8,6 +8,8 @@ export {
   writeOffTransitStock,
   changeUnitStatus,
   setUnitStatus,
+  holdStock,
+  releaseStock,
   type DocumentRef,
   type IncomingUnit,
   type IssuedStock,

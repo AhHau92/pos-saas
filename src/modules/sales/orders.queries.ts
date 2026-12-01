@@ -1,7 +1,26 @@
 import type { Prisma } from "@/generated/tenant/client";
 import type { TenantTx } from "@/lib/db/tenant";
 import { NotFoundError } from "@/lib/errors";
-import { netDeposit, type OrderStatusValue } from "./orders";
+import { netDeposit, orderItemReady, type OrderStatusValue } from "./orders";
+
+/** One item of an order, as the pages show it. */
+export type OrderItemView = {
+  id: string;
+  variantId: string;
+  sku: string;
+  description: string;
+  /** IMEI / serial product */
+  serialized: boolean;
+  /** The reserved phone (null = not assigned yet) */
+  stockUnitId: string | null;
+  identifier: string | null;
+  quantity: number;
+  /** Quantity products: how many are set aside from stock */
+  reservedQuantity: number;
+  unitPriceCents: number;
+  /** Phone reserved / quantity set aside */
+  ready: boolean;
+};
 
 export type OrderListItem = {
   id: string;
@@ -10,14 +29,42 @@ export type OrderListItem = {
   createdAt: string;
   outletCode: string;
   customer: { id: string; name: string; phone: string | null };
+  /** e.g. "iPhone 16 Pro 256GB Black Titanium + 1 more" */
   description: string;
-  /** IMEI / serial of the reserved phone; null = pre-order not arrived yet (or accessory) */
-  identifier: string | null;
-  serialized: boolean;
+  items: OrderItemView[];
   priceCents: number;
   depositCents: number;
   holdUntil: string | null;
 };
+
+type ItemRow = {
+  id: string;
+  variantId: string;
+  stockUnitId: string | null;
+  quantity: number;
+  reservedQuantity: number;
+  description: string;
+  unitPriceCents: number;
+  stockUnit: { imei: string | null; serialNumber: string | null } | null;
+  variant: { sku: string; product: { type: "SERIALIZED" | "NON_SERIALIZED" | "SERVICE" } };
+};
+
+function toItemView(i: ItemRow): OrderItemView {
+  const serialized = i.variant.product.type === "SERIALIZED";
+  return {
+    id: i.id,
+    variantId: i.variantId,
+    sku: i.variant.sku,
+    description: i.description,
+    serialized,
+    stockUnitId: i.stockUnitId,
+    identifier: i.stockUnit ? (i.stockUnit.imei ?? i.stockUnit.serialNumber) : null,
+    quantity: i.quantity,
+    reservedQuantity: i.reservedQuantity,
+    unitPriceCents: i.unitPriceCents,
+    ready: orderItemReady({ serialized, stockUnitId: i.stockUnitId, quantity: i.quantity, reservedQuantity: i.reservedQuantity }),
+  };
+}
 
 export async function listOrders(
   db: TenantTx,
@@ -33,9 +80,11 @@ export async function listOrders(
           OR: [
             { number: { contains: q, mode: "insensitive" } },
             { description: { contains: q, mode: "insensitive" } },
+            { items: { some: { description: { contains: q, mode: "insensitive" } } } },
             { customer: { name: { contains: q, mode: "insensitive" } } },
             ...(digits.length >= 3 ? [{ customer: { phone: { contains: digits.length > 8 ? digits.slice(-8) : digits } } }] : []),
-            ...(digits.length >= 5 ? [{ stockUnit: { imei: { contains: digits } } }] : []),
+            ...(digits.length >= 5 ? [{ items: { some: { stockUnit: { imei: { contains: digits } } } } }] : []),
+            ...(q.length >= 4 ? [{ items: { some: { stockUnit: { serialNumber: { contains: q, mode: "insensitive" as const } } } } }] : []),
           ],
         }
       : {}),
@@ -45,9 +94,11 @@ export async function listOrders(
     include: {
       outlet: true,
       customer: true,
-      stockUnit: true,
       payments: { select: { kind: true, amountCents: true } },
-      variant: { include: { product: true } },
+      items: {
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        include: { stockUnit: { select: { imei: true, serialNumber: true } }, variant: { select: { sku: true, product: { select: { type: true } } } } },
+      },
     },
     orderBy: [{ createdAt: "desc" }],
     take: options.take ?? 300,
@@ -60,8 +111,7 @@ export async function listOrders(
     outletCode: o.outlet.code,
     customer: { id: o.customer.id, name: o.customer.name, phone: o.customer.phone },
     description: o.description,
-    identifier: o.stockUnit ? (o.stockUnit.imei ?? o.stockUnit.serialNumber) : null,
-    serialized: o.variant.product.type === "SERIALIZED",
+    items: o.items.map(toItemView),
     priceCents: o.priceCents,
     depositCents: netDeposit(o.payments),
     holdUntil: o.holdUntil?.toISOString() ?? null,
@@ -74,9 +124,6 @@ export type OrderDetail = OrderListItem & {
   outletAddress: string | null;
   outletPhone: string | null;
   customerEmail: string | null;
-  variantId: string;
-  sku: string;
-  stockUnitId: string | null;
   notes: string | null;
   createdBy: string;
   sale: { id: string; number: string } | null;
@@ -96,7 +143,7 @@ export type OrderDetail = OrderListItem & {
     createdBy: string;
   }[];
   depositTaxCents: number;
-  /** Changes made to the order (item, price, keep-until, notes), oldest first */
+  /** Changes made to the order (items, prices, keep-until, notes, items arrived), oldest first */
   changes: { id: string; summary: string; user: string; createdAt: string }[];
 };
 
@@ -106,11 +153,13 @@ export async function getOrderDetail(db: TenantTx, id: string): Promise<OrderDet
     include: {
       outlet: true,
       customer: true,
-      stockUnit: true,
-      variant: { include: { product: true } },
       sale: true,
       createdBy: true,
       cancelledBy: true,
+      items: {
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        include: { stockUnit: { select: { imei: true, serialNumber: true } }, variant: { select: { sku: true, product: { select: { type: true } } } } },
+      },
       payments: { include: { createdBy: true }, orderBy: { createdAt: "asc" } },
       changes: { include: { user: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
     },
@@ -129,11 +178,7 @@ export async function getOrderDetail(db: TenantTx, id: string): Promise<OrderDet
     customerEmail: o.customer.email,
     customer: { id: o.customer.id, name: o.customer.name, phone: o.customer.phone },
     description: o.description,
-    variantId: o.variantId,
-    sku: o.variant.sku,
-    stockUnitId: o.stockUnitId,
-    identifier: o.stockUnit ? (o.stockUnit.imei ?? o.stockUnit.serialNumber) : null,
-    serialized: o.variant.product.type === "SERIALIZED",
+    items: o.items.map(toItemView),
     priceCents: o.priceCents,
     depositCents: netDeposit(o.payments),
     depositTaxCents: o.payments.reduce((s, p) => s + (p.kind === "DEPOSIT" ? p.taxCents : -p.taxCents), 0),
@@ -160,34 +205,44 @@ export async function getOrderDetail(db: TenantTx, id: string): Promise<OrderDet
   };
 }
 
-/** What the POS needs to collect an order: the cart line, the customer and the deposit. */
+/** One cart line of an order collected at the POS (price agreed, locked). */
+export type PosOrderLine = {
+  itemId: string;
+  variantId: string;
+  stockUnitId: string | null;
+  identifier: string | null;
+  label: string;
+  sku: string;
+  productType: "SERIALIZED" | "NON_SERIALIZED" | "SERVICE";
+  quantity: number;
+  priceCents: number;
+};
+
+/** What the POS needs to collect an order: its cart lines, the customer and the deposit. */
 export type PosOrder = {
   id: string;
   number: string;
   customer: { id: string; name: string; phone: string | null; email: string | null };
   depositCents: number;
-  line: {
-    variantId: string;
-    stockUnitId: string | null;
-    identifier: string | null;
-    label: string;
-    sku: string;
-    productType: "SERIALIZED" | "NON_SERIALIZED" | "SERVICE";
-    priceCents: number;
-  };
+  lines: PosOrderLine[];
 };
 
-/** null when the order cannot be collected here (wrong outlet, not open, phone not assigned yet). */
+/** null when the order cannot be collected here (wrong outlet, not open, a phone not assigned yet). */
 export async function getOrderForPos(db: TenantTx, id: string, outletId: string): Promise<{ order: PosOrder | null; problem: string | null }> {
   const o = await db.customerOrder.findUnique({
     where: { id },
-    include: { customer: true, stockUnit: true, payments: true, variant: { include: { product: true } }, outlet: true },
+    include: { customer: true, payments: true, outlet: true, items: {
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        include: { stockUnit: { select: { imei: true, serialNumber: true } }, variant: { select: { sku: true, product: { select: { type: true } } } } },
+      } },
   });
   if (!o) return { order: null, problem: "Order not found" };
   if (o.status !== "OPEN") return { order: null, problem: `Order ${o.number} is ${o.status === "COMPLETED" ? "already collected" : "cancelled"}` };
   if (o.outletId !== outletId) return { order: null, problem: `Order ${o.number} is at ${o.outlet.code} — switch to that outlet to collect it` };
-  if (o.variant.product.type === "SERIALIZED" && !o.stockUnit) {
-    return { order: null, problem: `Order ${o.number}: assign the phone first (it has not arrived yet)` };
+  if (o.items.length === 0) return { order: null, problem: `Order ${o.number} has no items` };
+  const waiting = o.items.filter((i) => i.variant.product.type === "SERIALIZED" && !i.stockUnitId);
+  if (waiting.length > 0) {
+    return { order: null, problem: `Order ${o.number}: assign the phone for ${waiting.map((i) => i.description).join(", ")} first (not arrived yet)` };
   }
   return {
     problem: null,
@@ -196,15 +251,17 @@ export async function getOrderForPos(db: TenantTx, id: string, outletId: string)
       number: o.number,
       customer: { id: o.customer.id, name: o.customer.name, phone: o.customer.phone, email: o.customer.email },
       depositCents: netDeposit(o.payments),
-      line: {
-        variantId: o.variantId,
-        stockUnitId: o.stockUnitId,
-        identifier: o.stockUnit ? (o.stockUnit.imei ?? o.stockUnit.serialNumber) : null,
-        label: o.description,
-        sku: o.variant.sku,
-        productType: o.variant.product.type,
-        priceCents: o.priceCents,
-      },
+      lines: o.items.map((i) => ({
+        itemId: i.id,
+        variantId: i.variantId,
+        stockUnitId: i.stockUnitId,
+        identifier: i.stockUnit ? (i.stockUnit.imei ?? i.stockUnit.serialNumber) : null,
+        label: i.description,
+        sku: i.variant.sku,
+        productType: i.variant.product.type,
+        quantity: i.quantity,
+        priceCents: i.unitPriceCents,
+      })),
     },
   };
 }
@@ -215,12 +272,20 @@ export type OpenOrderSummary = { open: number; overdue: number; waitingForStock:
 export async function getOpenOrderSummary(db: TenantTx, outletIds: string[], now: Date = new Date()): Promise<OpenOrderSummary> {
   const rows = await db.customerOrder.findMany({
     where: { status: "OPEN", outletId: { in: outletIds } },
-    select: { holdUntil: true, stockUnitId: true, variant: { select: { product: { select: { type: true } } } }, payments: { select: { kind: true, amountCents: true } } },
+    select: {
+      holdUntil: true,
+      payments: { select: { kind: true, amountCents: true } },
+      items: { select: { stockUnitId: true, quantity: true, reservedQuantity: true, variant: { select: { product: { select: { type: true } } } } } },
+    },
   });
   return {
     open: rows.length,
     overdue: rows.filter((r) => r.holdUntil && r.holdUntil < now).length,
-    waitingForStock: rows.filter((r) => !r.stockUnitId && r.variant.product.type === "SERIALIZED").length,
+    waitingForStock: rows.filter((r) =>
+      r.items.some(
+        (i) => !orderItemReady({ serialized: i.variant.product.type === "SERIALIZED", stockUnitId: i.stockUnitId, quantity: i.quantity, reservedQuantity: i.reservedQuantity }),
+      ),
+    ).length,
     depositsCents: rows.reduce((s, r) => s + netDeposit(r.payments), 0),
   };
 }

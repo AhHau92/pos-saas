@@ -433,7 +433,7 @@ function StockTab({ report, money }: { report: StockReport; money: (c: number) =
         </Table>
       </Card>
 
-      {report.notForSale.some((n) => n.units > 0) ? (
+      {report.notForSale.some((n) => n.units > 0) || report.setAside.pieces > 0 ? (
         <Card>
           <CardHeader title="Phones not for sale" description="Still yours, but not counted in the stock for sale above" />
           <ul className="grid divide-y divide-slate-100 text-sm sm:grid-cols-4 sm:divide-x sm:divide-y-0">
@@ -447,6 +447,14 @@ function StockTab({ report, money }: { report: StockReport; money: (c: number) =
               </li>
             ))}
           </ul>
+          {report.setAside.pieces > 0 ? (
+            <div className="border-t border-slate-100 px-5 py-3 text-sm">
+              <Link href="/orders" className="text-indigo-600 hover:underline">
+                Accessories set aside for orders
+              </Link>
+              : <span className="font-semibold tabular-nums">{report.setAside.pieces}</span> pcs · cost {money(report.setAside.costCents)}
+            </div>
+          ) : null}
         </Card>
       ) : null}
 

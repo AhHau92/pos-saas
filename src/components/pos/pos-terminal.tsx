@@ -109,20 +109,22 @@ export function PosTerminal({
   const [cart, setCart] = useState<CartLine[]>(() => {
     const lines: CartLine[] = [];
     if (initialOrder) {
-      lines.push({
-        key: `order-${initialOrder.id}`,
-        variantId: initialOrder.line.variantId,
-        stockUnitId: initialOrder.line.stockUnitId,
-        identifier: initialOrder.line.identifier,
-        label: initialOrder.line.label,
-        sku: initialOrder.line.sku,
-        productType: initialOrder.line.productType,
-        quantity: 1,
-        unitPriceCents: initialOrder.line.priceCents,
-        discountCents: 0,
-        maxQuantity: null,
-        orderLine: true,
-      });
+      for (const line of initialOrder.lines) {
+        lines.push({
+          key: `order-${line.itemId}`,
+          variantId: line.variantId,
+          stockUnitId: line.stockUnitId,
+          identifier: line.identifier,
+          label: line.label,
+          sku: line.sku,
+          productType: line.productType,
+          quantity: line.quantity,
+          unitPriceCents: line.priceCents,
+          discountCents: 0,
+          maxQuantity: line.quantity,
+          orderLine: true,
+        });
+      }
     }
     if (initialRepair) {
       lines.push({
@@ -637,8 +639,8 @@ export function PosTerminal({
                       </div>
                     </div>
                     <div className="col-span-3 md:col-span-2">
-                      {line.stockUnitId || line.repairLine ? (
-                        <div className="text-center text-sm text-slate-500">1</div>
+                      {line.stockUnitId || line.repairLine || line.orderLine ? (
+                        <div className="text-center text-sm text-slate-500">{line.quantity}</div>
                       ) : (
                         <input
                           type="number"

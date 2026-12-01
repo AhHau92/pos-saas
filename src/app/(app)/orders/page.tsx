@@ -67,13 +67,13 @@ export default async function OrdersPage({ searchParams }: { searchParams: Searc
           </FilterField>
         ) : null}
         <FilterField label="Search">
-          <input name="q" defaultValue={q} placeholder="Order no., customer, phone, IMEI" className={`${inputClass} w-64`} />
+          <input name="q" defaultValue={q} placeholder="Order no., customer, phone, product, IMEI" className={`${inputClass} w-72`} />
         </FilterField>
       </FilterBar>
       <Card>
         {rows.length === 0 ? (
           <EmptyState title={status === "OPEN" ? "No open orders" : "No orders found"}>
-            Take a deposit to reserve a phone, or for a phone that is not in stock yet.
+            Take a deposit to reserve phones or accessories in stock, or for items that are not in stock yet.
           </EmptyState>
         ) : (
           <Table>
@@ -81,8 +81,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Searc
               <tr>
                 <Th>Order</Th>
                 <Th>Customer</Th>
-                <Th>Item</Th>
-                <Th className="text-right">Price</Th>
+                <Th>Items</Th>
+                <Th className="text-right">Total</Th>
                 <Th className="text-right">Deposit</Th>
                 <Th className="text-right">Balance</Th>
                 <Th>Status</Th>
@@ -107,8 +107,18 @@ export default async function OrdersPage({ searchParams }: { searchParams: Searc
                     </Td>
                     <Td>
                       {o.description}
-                      <div className="font-mono text-xs text-slate-500">
-                        {o.identifier ?? (o.serialized ? <span className="font-sans text-amber-700">Pre-order — not arrived</span> : "")}
+                      <div className="text-xs text-slate-500">
+                        {o.items
+                          .filter((i) => i.identifier)
+                          .slice(0, 3)
+                          .map((i) => (
+                            <span key={i.id} className="mr-2 font-mono">
+                              {i.identifier}
+                            </span>
+                          ))}
+                        {o.status === "OPEN" && o.items.some((i) => !i.ready) ? (
+                          <span className="text-amber-700">{o.items.filter((i) => !i.ready).length} to order</span>
+                        ) : null}
                       </div>
                     </Td>
                     <Td className="text-right tabular-nums">{money(o.priceCents)}</Td>

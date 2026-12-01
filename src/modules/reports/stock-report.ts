@@ -27,6 +27,8 @@ export type StockReport = {
   aging: AgingBucket[];
   /** Phones that are ours but not for sale (reserved, in repair, on hold, defective) */
   notForSale: { status: string; label: string; units: number; costCents: number }[];
+  /** Quantity products set aside for open customer orders (not in the stock for sale above) */
+  setAside: { pieces: number; costCents: number };
   /** Phones in stock the longest */
   oldest: {
     id: string;
@@ -65,7 +67,7 @@ export const AGING_BUCKETS: { label: string; minDays: number; maxDays: number | 
 export async function getStockReport(db: TenantTx, options: { outletId?: string; now?: Date } = {}): Promise<StockReport> {
   const now = options.now ?? new Date();
   const outletFilter = options.outletId ? { outletId: options.outletId } : {};
-  const [units, levels, outlets, offSale] = await Promise.all([
+  const [units, levels, outlets, offSale, heldForOrders] = await Promise.all([
     db.stockUnit.findMany({
       where: { ...outletFilter, status: "IN_STOCK" },
       select: {
@@ -101,6 +103,10 @@ export async function getStockReport(db: TenantTx, options: { outletId?: string;
       _count: { _all: true },
       _sum: { costCents: true },
     }) as Promise<{ status: UnitStatus; _count: { _all: number }; _sum: { costCents: number | null } }[]>,
+    db.customerOrderItem.findMany({
+      where: { reservedQuantity: { gt: 0 }, order: { status: "OPEN", ...outletFilter } },
+      select: { reservedQuantity: true, variant: { select: { costCents: true } } },
+    }),
   ]);
 
   // When each phone came (back) into stock
@@ -202,5 +208,9 @@ export async function getStockReport(db: TenantTx, options: { outletId?: string;
       return { status, label: UNIT_STATUS_LABELS[status], units: row?._count._all ?? 0, costCents: Number(row?._sum.costCents ?? 0) };
     }),
     oldest: aged.sort((a, b) => b.days - a.days).slice(0, 100),
+    setAside: heldForOrders.reduce(
+      (s, i) => ({ pieces: s.pieces + i.reservedQuantity, costCents: s.costCents + i.reservedQuantity * i.variant.costCents }),
+      { pieces: 0, costCents: 0 },
+    ),
   };
 }

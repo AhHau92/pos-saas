@@ -39,7 +39,7 @@ import {
   tradeInTotal,
 } from "../src/modules/sales/tradein";
 import { effectiveTax } from "../src/modules/outlets/tax";
-import { depositTax, netDeposit, overdueDays } from "../src/modules/sales/orders";
+import { depositTax, netDeposit, orderItemReady, orderSummary, orderTotal, overdueDays } from "../src/modules/sales/orders";
 import {
   canMoveRepair,
   daysSince,
@@ -628,4 +628,21 @@ test("repair permissions: all staff take in repairs; cost and cancel are for man
   assert.equal(can("CASHIER", "repairs.viewCost"), false);
   assert.equal(can("CASHIER", "repairs.cancel"), false);
   assert.equal(can("MANAGER", "repairs.cancel"), true);
+});
+
+test("orders with several items: total, list summary, ready", () => {
+  const items = [
+    { description: "iPhone 16 Pro 256GB Black Titanium", quantity: 1, unitPriceCents: 174900 },
+    { description: "Clear case", quantity: 2, unitPriceCents: 2500 },
+  ];
+  assert.equal(orderTotal(items), 179900);
+  assert.equal(orderSummary(items), "iPhone 16 Pro 256GB Black Titanium + 1 more");
+  assert.equal(orderSummary([items[1]]), "Clear case × 2");
+  assert.equal(orderSummary([]), "—");
+  assert.ok(orderSummary([{ description: "x".repeat(400), quantity: 1 }]).length <= 300);
+  // a phone is ready when its IMEI is reserved; a quantity product when it is set aside from stock
+  assert.equal(orderItemReady({ serialized: true, stockUnitId: "u1", quantity: 1, reservedQuantity: 0 }), true);
+  assert.equal(orderItemReady({ serialized: true, stockUnitId: null, quantity: 1, reservedQuantity: 0 }), false);
+  assert.equal(orderItemReady({ serialized: false, stockUnitId: null, quantity: 2, reservedQuantity: 2 }), true);
+  assert.equal(orderItemReady({ serialized: false, stockUnitId: null, quantity: 2, reservedQuantity: 0 }), false);
 });

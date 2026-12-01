@@ -119,11 +119,11 @@ npm run dev
 16. **顾客**：菜单 **Customers** → 搜索 `9123 4567` → 点进 Jason Lim 看购买记录和买过的 IMEI；按 **Edit** 修改资料
 17. **IMEI 状态**：Inventory → IMEI / Serial → 点一台在库存的手机 → **Change status** → Send to repair（填 In-house）→
     回到 POS 扫这个 IMEI：显示 “in repair … cannot be sold”；再 Change status → Back to stock 就可以卖了。也可以试 Put on hold（展示机 / 待检查）
-18. **订金 / 预留**：**Orders & deposits → New order** → 填顾客电话和名字 → Reserve a phone in stock → 扫一台在库存的 IMEI →
-    订金 $300（Cash）→ Save → 打印 Deposit receipt；去 POS 扫这个 IMEI：显示 reserved 卖不出去。回到订单按 **Collect at POS** →
-    手机自动在购物车、订金已扣 → 付余款完成。再开一张 **Pre-order**（选 SKU）→ 到货后按 Phone arrived 分配 IMEI；
-    在订单按 **Change order** → Change item → 扫另一台手机（订金不变，旧手机回到可卖）、改 Keep until；看下面的 **Changes** 记录；
-    用 owner 试 **Cancel order**（退一部分、没收一部分）
+18. **订金 / 预留**：**Orders & deposits → New order** → 填顾客电话和名字 → 在 Items 扫一台在库存的 IMEI，再打配件名称（例如 case）加入、
+    勾 Set aside → 再搜一个没货的型号按 **Order one** → 订金 $300（Cash）→ Save → 打印 Deposit receipt；去 POS 扫这个 IMEI：显示 reserved 卖不出去。
+    在订单按 **Change order** → 删掉一件、加另一台手机（订金不变，删掉的回到可卖）、改 Keep until；看下面的 **Changes** 记录；
+    没货的那件到货后在订单按 **Arrived — scan IMEI**，然后按 **Collect at POS** → 全部商品自动在购物车、订金已扣 → 付余款完成；
+    再开一张订单，用 owner 试 **Cancel order**（退一部分、没收一部分）
 19. **维修单**：**Repairs → New repair** → 顾客电话和名字、设备、问题、收机状况 → **Save and print ticket**（顾客签名联 + 剪下的标签）→
     在维修单加 **Labour**（Screen replacement $80）和 **Part from stock**（选一个配件，库存马上 −1）→ **Give quote** → **WhatsApp quote** →
     **Customer approved** → 试 **Send to outside repairer** → **Back — ready for pickup**（填外送成本、选 Repaired）→

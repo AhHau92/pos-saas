@@ -158,7 +158,10 @@ export function stockReportWorkbook(report: StockReport): Uint8Array<ArrayBuffer
     {
       name: "Not for sale",
       columns: [{ header: "Status", width: 16 }, { header: "Phones", type: "number" }, { header: "Cost", type: "money" }],
-      rows: report.notForSale.map((n) => [n.label, n.units, $(n.costCents)]),
+      rows: [
+        ...report.notForSale.map((n) => [n.label, n.units, $(n.costCents)]),
+        ["Accessories set aside for orders (pieces)", report.setAside.pieces, $(report.setAside.costCents)],
+      ],
     },
     {
       name: "Oldest phones",

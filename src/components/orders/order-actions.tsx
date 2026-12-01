@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { OrderItemPicker, type OrderItemMode, type PickedOrderItem } from "@/components/orders/order-item-picker";
+import { OrderItemsEditor, orderLinesPayload, orderLinesTotal, type OrderLineDraft } from "@/components/orders/order-items-editor";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Field, inputClass, selectClass } from "@/components/ui/form";
 import { Icon } from "@/components/ui/icons";
@@ -12,22 +12,26 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Alert } from "@/components/ui/primitives";
 import { apiRequest, errorMessage } from "@/lib/client-api";
 import { formatMoney } from "@/lib/money";
+import type { OrderItemView } from "@/modules/sales/client";
 
-type Dialog = "deposit" | "assign" | "change" | "cancel" | null;
+type Dialog = "deposit" | "change" | "cancel" | null;
 
-/** The order as it is now (for the Change dialog) */
-export type OrderEditable = {
-  outletId: string;
-  description: string;
-  /** IMEI / serial of the reserved phone; null = pre-order or accessory */
-  identifier: string | null;
-  stockUnitId: string | null;
-  serialized: boolean;
-  priceCents: number;
-  /** YYYY-MM-DD or "" */
-  holdUntil: string;
-  notes: string;
-};
+function toDraft(item: OrderItemView): OrderLineDraft {
+  return {
+    key: item.id,
+    existingId: item.id,
+    identifier: null,
+    variantId: item.variantId,
+    description: item.description,
+    sku: item.sku,
+    serialized: item.serialized,
+    quantity: item.quantity,
+    unitPriceCents: item.unitPriceCents,
+    reserve: item.reservedQuantity > 0,
+    onHand: null,
+    state: item.serialized ? (item.identifier ? `Reserved ${item.identifier}` : "To order") : item.ready ? "Set aside" : "To order",
+  };
+}
 
 export function OrderActions({
   orderId,
@@ -35,22 +39,24 @@ export function OrderActions({
   balanceCents,
   depositCents,
   canCollect,
-  needsPhone,
   canCancel,
   paymentMethods,
-  editable,
+  items,
+  holdUntil,
+  notes,
 }: {
   orderId: string;
   currency: string;
   balanceCents: number;
   depositCents: number;
-  /** Phone reserved (or accessory) and the order is at this outlet */
+  /** Every phone of the order is reserved (assigned) */
   canCollect: boolean;
-  /** Pre-order of a phone that has not been assigned */
-  needsPhone: boolean;
   canCancel: boolean;
   paymentMethods: { id: string; name: string }[];
-  editable: OrderEditable;
+  items: OrderItemView[];
+  /** YYYY-MM-DD or "" */
+  holdUntil: string;
+  notes: string;
 }) {
   const router = useRouter();
   const money = (c: number) => formatMoney(c, currency);
@@ -58,60 +64,24 @@ export function OrderActions({
   const [amountCents, setAmountCents] = useState(0);
   const [methodId, setMethodId] = useState(paymentMethods[0]?.id ?? "");
   const [reference, setReference] = useState("");
-  const [identifier, setIdentifier] = useState("");
   const [reason, setReason] = useState("");
+  const [lines, setLines] = useState<OrderLineDraft[]>([]);
+  const [newHoldUntil, setNewHoldUntil] = useState(holdUntil);
+  const [newNotes, setNewNotes] = useState(notes);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Change dialog
-  const [changeItem, setChangeItem] = useState(false);
-  const [itemMode, setItemMode] = useState<OrderItemMode>("reserve");
-  const [picked, setPicked] = useState<PickedOrderItem | null>(null);
-  const [priceCents, setPriceCents] = useState(editable.priceCents);
-  const [holdUntil, setHoldUntil] = useState(editable.holdUntil);
-  const [notes, setNotes] = useState(editable.notes);
-
-  function openChange() {
-    open("change");
-    setChangeItem(false);
-    setItemMode("reserve");
-    setPicked(null);
-    setPriceCents(editable.priceCents);
-    setHoldUntil(editable.holdUntil);
-    setNotes(editable.notes);
-  }
-
-  async function saveChange() {
-    setError(null);
-    if (changeItem && !picked) return setError("Scan the new phone or choose the model — or keep the current item");
-    if (priceCents < depositCents) return setError(`The deposit paid (${money(depositCents)}) is more than the new price`);
-    setBusy(true);
-    try {
-      const result = await apiRequest<{ changed: boolean; reprint: boolean }>(`/api/orders/${orderId}`, {
-        method: "PUT",
-        body: {
-          item: !changeItem || !picked ? { kind: "keep" } : picked.kind === "unit" ? { kind: "unit", identifier: picked.identifier } : { kind: "variant", variantId: picked.variantId },
-          priceCents,
-          holdUntil: holdUntil || null,
-          notes: notes.trim() || null,
-        },
-      });
-      setDialog(null);
-      if (result.reprint) router.push(`/orders/${orderId}?changed=1`);
-      else router.refresh();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   function open(next: Dialog) {
     setDialog(next);
     setError(null);
     setReference("");
-    setIdentifier("");
     setReason("");
     setAmountCents(next === "cancel" ? depositCents : 0);
+    if (next === "change") {
+      setLines(items.map(toDraft));
+      setNewHoldUntil(holdUntil);
+      setNewNotes(notes);
+    }
   }
 
   async function run(path: string, body: unknown) {
@@ -128,6 +98,29 @@ export function OrderActions({
     }
   }
 
+  async function saveChange() {
+    setError(null);
+    if (lines.length === 0) return setError("An order needs at least one item — cancel it instead");
+    const total = orderLinesTotal(lines);
+    if (total < depositCents) return setError(`The deposit paid (${money(depositCents)}) is more than the new total (${money(total)})`);
+    setBusy(true);
+    try {
+      const result = await apiRequest<{ changed: boolean; reprint: boolean }>(`/api/orders/${orderId}`, {
+        method: "PUT",
+        body: { items: orderLinesPayload(lines), holdUntil: newHoldUntil || null, notes: newNotes.trim() || null },
+      });
+      setDialog(null);
+      if (result.reprint) router.push(`/orders/${orderId}?changed=1`);
+      else router.refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const changeTotal = orderLinesTotal(lines);
+
   return (
     <>
       <div className="flex flex-wrap gap-2">
@@ -136,12 +129,7 @@ export function OrderActions({
             <Icon name="pos" className="h-4 w-4" /> Collect at POS
           </Link>
         ) : null}
-        {needsPhone ? (
-          <Button onClick={() => open("assign")}>
-            <Icon name="phone" className="h-4 w-4" /> Phone arrived — assign IMEI
-          </Button>
-        ) : null}
-        <Button variant="secondary" onClick={openChange}>
+        <Button variant="secondary" onClick={() => open("change")}>
           Change order
         </Button>
         {balanceCents > 0 ? (
@@ -195,33 +183,9 @@ export function OrderActions({
       </Modal>
 
       <Modal
-        open={dialog === "assign"}
-        title="Assign the phone"
-        onClose={() => setDialog(null)}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setDialog(null)}>
-              Close
-            </Button>
-            <Button loading={busy} onClick={() => run("assign", { identifier: identifier.trim() })}>
-              Reserve this phone
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          {error ? <Alert>{error}</Alert> : null}
-          <p className="text-sm text-slate-600">Scan the IMEI of the phone that arrived. It must be the same SKU and in stock at this outlet; it becomes Reserved.</p>
-          <Field label="IMEI / serial">
-            <input className={`${inputClass} font-mono`} value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoFocus />
-          </Field>
-        </div>
-      </Modal>
-
-      <Modal
         open={dialog === "change"}
         title="Change order"
-        size="lg"
+        size="xl"
         onClose={() => setDialog(null)}
         footer={
           <>
@@ -236,59 +200,20 @@ export function OrderActions({
       >
         <div className="space-y-4">
           {error ? <Alert>{error}</Alert> : null}
-          <div>
-            <div className="mb-1 text-xs font-medium text-slate-700">Item</div>
-            {!changeItem ? (
-              <div className="flex items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
-                <span>
-                  <span className="font-medium">{editable.description}</span>
-                  <span className="block text-slate-600">
-                    {editable.identifier ? <span className="font-mono">{editable.identifier}</span> : editable.serialized ? "Pre-order — no phone assigned yet" : ""}
-                  </span>
-                </span>
-                <Button variant="secondary" size="sm" onClick={() => setChangeItem(true)}>
-                  Change item
-                </Button>
-              </div>
-            ) : (
-              <div className="space-y-2 rounded-md border border-indigo-100 p-3">
-                <OrderItemPicker
-                  currency={currency}
-                  outletId={editable.outletId}
-                  mode={itemMode}
-                  onModeChange={setItemMode}
-                  currentUnitId={editable.stockUnitId}
-                  onPick={(item) => {
-                    setPicked(item);
-                    if (item) setPriceCents(item.priceCents);
-                  }}
-                />
-                <p className="text-xs text-slate-500">
-                  The deposit stays on the order. {editable.identifier ? `${editable.identifier} goes back on sale.` : ""}
-                </p>
-                <button
-                  type="button"
-                  className="text-xs text-indigo-600 underline"
-                  onClick={() => {
-                    setChangeItem(false);
-                    setPicked(null);
-                    setPriceCents(editable.priceCents);
-                  }}
-                >
-                  Keep {editable.description}
-                </button>
-              </div>
-            )}
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Agreed price" hint={`Deposit paid ${money(depositCents)} · balance ${money(Math.max(0, priceCents - depositCents))}`}>
-              <MoneyInput value={priceCents} onChange={setPriceCents} ariaLabel="Agreed price" />
-            </Field>
+          <p className="text-sm text-slate-600">
+            Add or remove items, change prices. The deposit ({money(depositCents)}) stays on the order. Removed phones and set-aside items go back on sale.
+          </p>
+          <OrderItemsEditor currency={currency} lines={lines} onChange={setLines} />
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="text-sm">
+              <div className="text-xs font-medium text-slate-700">Balance on collection</div>
+              <div className="mt-2 font-semibold tabular-nums">{money(Math.max(0, changeTotal - depositCents))}</div>
+            </div>
             <Field label="Keep until" hint="Empty = no date">
-              <input type="date" className={inputClass} value={holdUntil} onChange={(e) => setHoldUntil(e.target.value)} />
+              <input type="date" className={inputClass} value={newHoldUntil} onChange={(e) => setNewHoldUntil(e.target.value)} />
             </Field>
-            <Field label="Notes" className="sm:col-span-2">
-              <input className={inputClass} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} />
+            <Field label="Notes">
+              <input className={inputClass} value={newNotes} onChange={(e) => setNewNotes(e.target.value)} maxLength={500} />
             </Field>
           </div>
         </div>
@@ -323,7 +248,8 @@ export function OrderActions({
         <div className="space-y-3">
           {error ? <Alert>{error}</Alert> : null}
           <p className="text-sm text-slate-600">
-            Deposit paid: <strong>{money(depositCents)}</strong>. Decide how much goes back to the customer — the rest is kept by the shop. A reserved phone goes back on sale.
+            Deposit paid: <strong>{money(depositCents)}</strong>. Decide how much goes back to the customer — the rest is kept by the shop. Reserved phones and set-aside
+            items go back on sale.
           </p>
           <Field label="Refund to the customer" hint={`Shop keeps ${money(Math.max(0, depositCents - amountCents))}`}>
             <MoneyInput value={amountCents} onChange={setAmountCents} ariaLabel="Refund" />
@@ -347,6 +273,89 @@ export function OrderActions({
           <Field label="Reason">
             <input className={inputClass} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Customer changed mind" maxLength={300} />
           </Field>
+        </div>
+      </Modal>
+    </>
+  );
+}
+
+/** Items table action: an ordered item arrived — scan its IMEI, or set its quantity aside from stock. */
+export function OrderItemArrived({ orderId, item }: { orderId: string; item: OrderItemView }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [identifier, setIdentifier] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      await apiRequest(`/api/orders/${orderId}/assign`, { body: { itemId: item.id, identifier: item.serialized ? identifier.trim() : null } });
+      setOpen(false);
+      router.refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="secondary"
+        onClick={() => {
+          setOpen(true);
+          setIdentifier("");
+          setError(null);
+        }}
+      >
+        {item.serialized ? "Arrived — scan IMEI" : "Set aside now"}
+      </Button>
+      <Modal
+        open={open}
+        title={item.serialized ? "Assign the phone" : "Set aside from stock"}
+        onClose={() => setOpen(false)}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setOpen(false)}>
+              Close
+            </Button>
+            <Button loading={busy} onClick={save}>
+              {item.serialized ? "Reserve this phone" : `Set aside ${item.quantity - item.reservedQuantity}`}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {error ? <Alert>{error}</Alert> : null}
+          {item.serialized ? (
+            <>
+              <p className="text-sm text-slate-600">
+                Scan the IMEI / serial of the {item.description} that arrived. It must be in stock at this outlet; it becomes Reserved.
+              </p>
+              <Field label="IMEI / serial">
+                <input
+                  className={`${inputClass} font-mono`}
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void save();
+                    }
+                  }}
+                  autoFocus
+                />
+              </Field>
+            </>
+          ) : (
+            <p className="text-sm text-slate-600">
+              Take {item.quantity - item.reservedQuantity} × {item.description} off sale at this outlet and keep them for this customer.
+            </p>
+          )}
         </div>
       </Modal>
     </>

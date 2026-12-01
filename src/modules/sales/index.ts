@@ -89,7 +89,7 @@ export {
   type CashMovementType,
 } from "./cash";
 // Customer orders: deposits / reservations
-export { createOrder, addOrderDeposit, assignOrderUnit, changeOrder, cancelOrder } from "./orders.service";
+export { createOrder, addOrderDeposit, assignOrderItem, changeOrder, cancelOrder, backfillOrderItems } from "./orders.service";
 export {
   listOrders,
   getOrderDetail,
@@ -97,10 +97,22 @@ export {
   getOpenOrderSummary,
   type OrderListItem,
   type OrderDetail,
+  type OrderItemView,
   type PosOrder,
+  type PosOrderLine,
   type OpenOrderSummary,
 } from "./orders.queries";
-export { ORDER_STATUS_LABELS, depositTax, netDeposit, overdueDays, type OrderStatusValue } from "./orders";
+export {
+  ORDER_STATUS_LABELS,
+  depositTax,
+  netDeposit,
+  overdueDays,
+  orderTotal,
+  orderSummary,
+  orderItemReady,
+  type OrderStatusValue,
+  type OrderItemValue,
+} from "./orders";
 // Repair jobs (intake → quote → repair in-house / outside → ready → collect at the POS)
 export {
   createRepairJob,

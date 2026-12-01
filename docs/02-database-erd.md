@@ -423,7 +423,9 @@ erDiagram
     CUSTOMER ||--o{ CUSTOMER_ORDER : ""
     CUSTOMER_ORDER ||--|{ ORDER_PAYMENT : "订金 / 退订金"
     CUSTOMER_ORDER ||--o{ ORDER_CHANGE : "修改记录"
-    CUSTOMER_ORDER }o--o| STOCK_UNIT : "预留的手机"
+    CUSTOMER_ORDER ||--|{ CUSTOMER_ORDER_ITEM : "商品（一件或多件）"
+    CUSTOMER_ORDER_ITEM }o--o| STOCK_UNIT : "预留的手机"
+    CUSTOMER_ORDER_ITEM }o--|| PRODUCT_VARIANT : ""
     CUSTOMER_ORDER |o--o| SALE : "取货"
     CASH_SESSION ||--o{ ORDER_PAYMENT : "现金"
 
@@ -432,14 +434,21 @@ erDiagram
         string outletId FK
         string customerId FK
         enum status "OPEN / COMPLETED / CANCELLED"
-        string variantId FK
-        string stockUnitId FK "预购时为空"
-        string description "快照"
-        int priceCents "约定价格（含 GST）"
+        string description "商品摘要（列表用）"
+        int priceCents "总价 = 商品总和"
         datetime holdUntil
         string saleId FK "取货的销售单（唯一）"
         int forfeitedCents "取消时没收"
         string cancelReason
+    }
+    CUSTOMER_ORDER_ITEM {
+        string orderId FK
+        string variantId FK
+        string stockUnitId FK "手机：预留的那台；空 = 还没到货"
+        int quantity "手机永远 1"
+        int reservedQuantity "配件：从库存扣出来留着的数量；0 = 要订货"
+        string description "快照"
+        int unitPriceCents "约定单价"
     }
     ORDER_CHANGE {
         string orderId FK
@@ -457,6 +466,7 @@ erDiagram
     }
 ```
 
+- `CustomerOrder.variantId` / `stockUnitId`：只有旧的单件订单才有，`npm run tenants:sync` 会复制到 `CustomerOrderItem`（以后改用 prisma migrate 时删除）。
 - `PaymentMethod.isDeposit`：系统的「Deposit」付款方式（取货时订金当作付款），不显示在收银按钮。
 - `CashSession.cashDepositsCents` / `cashDepositRefundsCents`：关钱箱时的现金订金快照。
 

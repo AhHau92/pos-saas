@@ -1,7 +1,11 @@
 /**
- * Customer orders: a deposit for one item — a phone in stock (reserved: RESERVED, only this order can sell it)
- * or a SKU not in stock yet (pre-order; assign the phone when it arrives). Collected at the POS, where the
- * deposit is a payment on the sale. Cancelling (manager) refunds the deposit or keeps it — the manager decides.
+ * Customer orders: a deposit for one or more items. Each item is
+ *  - a phone / IMEI-or-serial product: reserved now (RESERVED — only this order can sell it) or ordered
+ *    (the IMEI is assigned when it arrives);
+ *  - a quantity product (case, charger …): set aside from the outlet's stock now (HOLD) or ordered.
+ * All items are collected together at the POS, where the deposit is a payment on the sale. While the order is open,
+ * items can be added / removed / re-priced and the keep-until date changed — the deposits stay (OrderChange log).
+ * Cancelling (manager) refunds the deposit or keeps it — the manager decides.
  * GST on a part-payment deposit is accounted when it is received (IRAS): each payment stores its GST share.
  * See docs/04-business-flows.md §12.
  */
@@ -9,17 +13,17 @@ import { z } from "zod";
 import type { TenantTx } from "@/lib/db/tenant";
 import { nextDocumentNumber } from "@/lib/doc-number";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
-import { assertCan, type ServiceContext } from "@/lib/service-context";
 import { formatMoney } from "@/lib/money";
+import { assertCan, type ServiceContext } from "@/lib/service-context";
 import { formatDate, parseDateInput, startOfDay } from "@/lib/time";
-import { centsSchema, emptyToNull, idSchema, optionalText, parseInput, requiredText } from "@/lib/validation";
-import { findUnitByIdentifier, setUnitStatus, type DocumentRef } from "@/modules/inventory";
+import { centsSchema, emptyToNull, idSchema, optionalText, parseInput } from "@/lib/validation";
+import { findUnitByIdentifier, holdStock, releaseStock, setUnitStatus, UNIT_STATUS_LABELS, type DocumentRef } from "@/modules/inventory";
 import { getOutletTax } from "@/modules/outlets";
 import { variantLabel } from "@/modules/products";
 import { getBusinessProfile } from "@/modules/settings";
 import { cashSessionFor } from "./cash.service";
 import { resolveSaleCustomer, saleCustomerSchema } from "./customers.service";
-import { depositTax, netDeposit } from "./orders";
+import { depositTax, netDeposit, orderSummary, orderTotal } from "./orders";
 import { loadTenderMethod } from "./payment-methods.service";
 
 const paymentSchema = z.object({
@@ -28,25 +32,71 @@ const paymentSchema = z.object({
   reference: optionalText(80),
 });
 
+/** A phone in stock: reserve this IMEI / serial now. */
+const unitItemSchema = z.object({ kind: z.literal("unit"), identifier: z.string().trim().min(1).max(40), unitPriceCents: centsSchema });
+/** A product: quantity products are set aside from stock now (`reserve`) or ordered; phones are ordered (IMEI later). */
+const variantItemSchema = z.object({
+  kind: z.literal("variant"),
+  variantId: idSchema,
+  quantity: z.number().int().min(1).max(99),
+  unitPriceCents: centsSchema,
+  reserve: z.boolean().optional(),
+});
+/** Change order: an item already on the order (new price / quantity) */
+const existingItemSchema = z.object({
+  kind: z.literal("existing"),
+  id: idSchema,
+  quantity: z.number().int().min(1).max(99),
+  unitPriceCents: centsSchema,
+});
+
+const newItemSchema = z.discriminatedUnion("kind", [unitItemSchema, variantItemSchema]);
+type NewItem = z.infer<typeof newItemSchema>;
+
 const createSchema = z.object({
   customer: saleCustomerSchema,
-  /** Reserve this phone (IMEI / serial) … */
-  identifier: optionalText(40),
-  /** … or pre-order this SKU */
-  variantId: idSchema.optional().nullable(),
-  priceCents: centsSchema,
+  items: z.array(newItemSchema).min(1, "Add at least one item").max(30, "At most 30 items per order"),
   holdUntil: optionalText(10),
   notes: optionalText(500),
   deposit: paymentSchema,
 });
 
-const ref = (order: { id: string; number: string }): DocumentRef => ({ refType: "RESERVATION", refId: order.id, refNo: order.number });
+const orderRef = (order: { id: string; number: string }): DocumentRef => ({ refType: "RESERVATION", refId: order.id, refNo: order.number });
 
 async function lockOrder(tx: TenantTx, id: string) {
   await tx.$queryRaw`SELECT id FROM "CustomerOrder" WHERE id = ${id} FOR UPDATE`;
-  const order = await tx.customerOrder.findUnique({ where: { id }, include: { payments: true, customer: true, stockUnit: true } });
+  const order = await tx.customerOrder.findUnique({
+    where: { id },
+    include: {
+      payments: true,
+      customer: true,
+      items: {
+        include: { stockUnit: true, variant: { include: { product: true } } },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      },
+    },
+  });
   if (!order) throw new NotFoundError("Order not found");
   return order;
+}
+
+type LockedOrder = Awaited<ReturnType<typeof lockOrder>>;
+type OrderItemRow = LockedOrder["items"][number];
+
+function assertOpenHere(ctx: ServiceContext, order: { number: string; status: string; outletId: string }, action: string) {
+  if (order.status !== "OPEN") throw new ConflictError(`${order.number} is ${order.status.toLowerCase()}`);
+  if (order.outletId !== ctx.outletId) throw new ValidationError(`Switch to the order's outlet to ${action}`);
+}
+
+function readHoldUntil(value: string | null | undefined): Date | null {
+  if (!emptyToNull(value)) return null;
+  const date = parseDateInput(value!);
+  if (!date) throw new ValidationError("Keep until: choose a valid date");
+  return date;
+}
+
+function assertNotPast(date: Date | null) {
+  if (date && date < startOfDay(new Date())) throw new ValidationError("Keep until: choose today or a later date");
 }
 
 async function recordDeposit(
@@ -76,14 +126,156 @@ async function recordDeposit(
   });
 }
 
+// ───────────────────────── items ─────────────────────────
+
+/** A new item, checked but not reserved yet. */
+type ResolvedItem = {
+  variantId: string;
+  /** phone to reserve now */
+  stockUnitId: string | null;
+  identifier: string | null;
+  serialized: boolean;
+  quantity: number;
+  /** quantity products: how many to set aside now */
+  reserve: number;
+  description: string;
+  unitPriceCents: number;
+};
+
+function itemText(item: { description: string; serialized: boolean; identifier: string | null; quantity: number; reserved: number }): string {
+  if (item.serialized) return `${item.description} (${item.identifier ?? "to order"})`;
+  return `${item.description} × ${item.quantity}${item.reserved > 0 ? "" : " (to order)"}`;
+}
+
+function rowText(item: OrderItemRow): string {
+  return itemText({
+    description: item.description,
+    serialized: item.variant.product.type === "SERIALIZED",
+    identifier: item.stockUnit ? (item.stockUnit.imei ?? item.stockUnit.serialNumber) : null,
+    quantity: item.quantity,
+    reserved: item.reservedQuantity,
+  });
+}
+
+/** Checks new items: phones must be in stock at the order's outlet; products active and not services. */
+async function resolveItems(tx: TenantTx, outletId: string, inputs: NewItem[], taken: Set<string>): Promise<ResolvedItem[]> {
+  const out: ResolvedItem[] = [];
+  for (const input of inputs) {
+    if (input.kind === "unit") {
+      const unit = await findUnitByIdentifier(tx, input.identifier);
+      if (!unit) throw new NotFoundError(`${input.identifier} was not found`);
+      const name = unit.imei ?? unit.serialNumber ?? input.identifier;
+      if (taken.has(unit.id)) throw new ValidationError(`${name} is on the order twice`);
+      if (unit.status !== "IN_STOCK") {
+        throw new ConflictError(`${name} is ${UNIT_STATUS_LABELS[unit.status].toLowerCase()}${unit.statusNote ? ` (${unit.statusNote})` : ""} — it cannot be reserved`);
+      }
+      if (unit.outletId !== outletId) throw new ConflictError(`${name} is at ${unit.outlet.code} — reserve it there, or transfer it first`);
+      if (!unit.variant.isActive || !unit.variant.product.isActive) throw new ValidationError(`${name}: this product is inactive`);
+      taken.add(unit.id);
+      out.push({
+        variantId: unit.variantId,
+        stockUnitId: unit.id,
+        identifier: name,
+        serialized: true,
+        quantity: 1,
+        reserve: 0,
+        description: variantLabel(unit.variant.product.name, unit.variant),
+        unitPriceCents: input.unitPriceCents,
+      });
+      continue;
+    }
+    const variant = await tx.productVariant.findUnique({ where: { id: input.variantId }, include: { product: true } });
+    if (!variant || !variant.isActive || !variant.product.isActive) throw new ValidationError("Choose an active product");
+    if (variant.product.type === "SERVICE" || variant.product.isSystem) throw new ValidationError(`${variant.product.name}: services cannot be ordered with a deposit`);
+    const description = variantLabel(variant.product.name, variant);
+    if (variant.product.type === "SERIALIZED") {
+      // one line per phone — each gets its IMEI when it arrives
+      for (let i = 0; i < input.quantity; i++) {
+        out.push({ variantId: variant.id, stockUnitId: null, identifier: null, serialized: true, quantity: 1, reserve: 0, description, unitPriceCents: input.unitPriceCents });
+      }
+    } else {
+      out.push({
+        variantId: variant.id,
+        stockUnitId: null,
+        identifier: null,
+        serialized: false,
+        quantity: input.quantity,
+        reserve: input.reserve ? input.quantity : 0,
+        description,
+        unitPriceCents: input.unitPriceCents,
+      });
+    }
+  }
+  return out;
+}
+
+/** Saves new items: reserves their phones / sets their quantities aside (stock changes in the same transaction). */
+async function addItems(
+  tx: TenantTx,
+  ctx: ServiceContext,
+  order: { id: string; number: string; outletId: string },
+  customerName: string,
+  items: ResolvedItem[],
+  firstSortOrder: number,
+): Promise<void> {
+  let sortOrder = firstSortOrder;
+  for (const item of items) {
+    if (item.stockUnitId) {
+      await setUnitStatus(tx, {
+        stockUnitId: item.stockUnitId,
+        to: "RESERVED",
+        from: ["IN_STOCK"],
+        outletId: order.outletId,
+        statusNote: `${order.number} · ${customerName}`,
+        ref: orderRef(order),
+        userId: ctx.userId,
+        note: `Reserved for ${customerName}`,
+      });
+    }
+    if (item.reserve > 0) {
+      await holdStock(tx, {
+        outletId: order.outletId,
+        variantId: item.variantId,
+        quantity: item.reserve,
+        ref: orderRef(order),
+        userId: ctx.userId,
+        note: `Set aside for ${customerName} (${order.number})`,
+      });
+    }
+    await tx.customerOrderItem.create({
+      data: {
+        orderId: order.id,
+        variantId: item.variantId,
+        stockUnitId: item.stockUnitId,
+        quantity: item.quantity,
+        reservedQuantity: item.reserve,
+        description: item.description,
+        unitPriceCents: item.unitPriceCents,
+        sortOrder: sortOrder++,
+      },
+    });
+  }
+}
+
+/** Puts an item's reserved phone / set-aside quantity back on sale. */
+async function releaseItem(tx: TenantTx, ctx: ServiceContext, order: LockedOrder, item: OrderItemRow, note: string): Promise<void> {
+  if (item.stockUnitId) {
+    await setUnitStatus(tx, { stockUnitId: item.stockUnitId, to: "IN_STOCK", from: ["RESERVED"], ref: orderRef(order), userId: ctx.userId, note });
+  }
+  if (item.reservedQuantity > 0) {
+    await releaseStock(tx, { outletId: order.outletId, variantId: item.variantId, quantity: item.reservedQuantity, ref: orderRef(order), userId: ctx.userId, note });
+  }
+}
+
+// ───────────────────────── create ─────────────────────────
+
 export async function createOrder(ctx: ServiceContext, input: unknown): Promise<{ id: string; number: string }> {
   assertCan(ctx, "orders.create");
   const data = parseInput(createSchema, input);
-  if (!emptyToNull(data.identifier) && !data.variantId) throw new ValidationError("Scan the phone to reserve, or choose the product to pre-order");
-  if (data.deposit.amountCents > data.priceCents) throw new ValidationError("The deposit is more than the price");
-  const holdUntil = emptyToNull(data.holdUntil) ? parseDateInput(data.holdUntil!) : null;
-  if (emptyToNull(data.holdUntil) && !holdUntil) throw new ValidationError("Keep until: choose a valid date");
-  if (holdUntil && holdUntil < startOfDay(new Date())) throw new ValidationError("Keep until: choose today or a later date");
+  const holdUntil = readHoldUntil(data.holdUntil);
+  assertNotPast(holdUntil);
+  const total = orderTotal(data.items.map((i) => ({ quantity: i.kind === "unit" ? 1 : i.quantity, unitPriceCents: i.unitPriceCents })));
+  if (data.deposit.amountCents > total) throw new ValidationError("The deposit is more than the price");
 
   return ctx.db.$transaction(
     async (tx) => {
@@ -94,48 +286,22 @@ export async function createOrder(ctx: ServiceContext, input: unknown): Promise<
       const customer = await tx.customer.findUniqueOrThrow({ where: { id: customerId } });
       if (!customer.phone) throw new ValidationError("Enter the customer's phone number — needed to contact them when the order is ready");
 
-      let unit: { id: string; variantId: string } | null = null;
-      let variantId = data.variantId ?? null;
-      if (emptyToNull(data.identifier)) {
-        const found = await findUnitByIdentifier(tx, data.identifier!);
-        if (!found) throw new NotFoundError(`${data.identifier} was not found`);
-        if (found.status !== "IN_STOCK") throw new ConflictError(`${found.imei ?? found.serialNumber} is not in stock (${found.status.toLowerCase().replace("_", " ")})`);
-        if (found.outletId !== ctx.outletId) throw new ConflictError(`${found.imei ?? found.serialNumber} is at ${found.outlet.code} — reserve it there, or transfer it first`);
-        unit = { id: found.id, variantId: found.variantId };
-        variantId = found.variantId;
-      }
-      const variant = await tx.productVariant.findUnique({ where: { id: variantId! }, include: { product: true } });
-      if (!variant || !variant.isActive || !variant.product.isActive) throw new ValidationError("Choose an active product");
-      if (variant.product.type === "SERVICE") throw new ValidationError("Services cannot be ordered with a deposit");
-
+      const items = await resolveItems(tx, outlet.id, data.items, new Set());
       const number = await nextDocumentNumber(tx, "ORD");
       const order = await tx.customerOrder.create({
         data: {
           number,
-          outletId: ctx.outletId,
+          outletId: outlet.id,
           customerId,
-          variantId: variant.id,
-          stockUnitId: unit?.id ?? null,
-          description: variantLabel(variant.product.name, variant),
-          priceCents: data.priceCents,
+          description: orderSummary(items),
+          priceCents: orderTotal(items),
           holdUntil,
           notes: emptyToNull(data.notes),
           createdById: ctx.userId,
         },
       });
+      await addItems(tx, ctx, order, customer.name, items, 0);
       await recordDeposit(tx, ctx, order, data.deposit, "DEPOSIT");
-      if (unit) {
-        await setUnitStatus(tx, {
-          stockUnitId: unit.id,
-          to: "RESERVED",
-          from: ["IN_STOCK"],
-          outletId: ctx.outletId,
-          statusNote: `${number} · ${customer.name}`,
-          ref: ref(order),
-          userId: ctx.userId,
-          note: `Reserved for ${customer.name} (deposit)`,
-        });
-      }
       return { id: order.id, number };
     },
     { timeout: 30000, maxWait: 10000 },
@@ -148,198 +314,208 @@ export async function addOrderDeposit(ctx: ServiceContext, orderId: string, inpu
   const data = parseInput(paymentSchema, input);
   return ctx.db.$transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
-    if (order.status !== "OPEN") throw new ConflictError(`${order.number} is ${order.status.toLowerCase()}`);
-    if (order.outletId !== ctx.outletId) throw new ValidationError("Switch to the order's outlet to take a deposit");
+    assertOpenHere(ctx, order, "take a deposit");
     if (netDeposit(order.payments) + data.amountCents > order.priceCents) throw new ValidationError("The deposits would be more than the price");
     await recordDeposit(tx, ctx, order, data, "DEPOSIT");
     return { ok: true as const };
   });
 }
 
-const assignSchema = z.object({ identifier: requiredText(40) });
+// ───────────────────────── item arrived ─────────────────────────
 
-/** Pre-order: the phone has arrived — reserve it for this order. */
-export async function assignOrderUnit(ctx: ServiceContext, orderId: string, input: unknown): Promise<{ ok: true }> {
+const assignSchema = z.object({ itemId: idSchema, identifier: optionalText(40) });
+
+/** An ordered item has arrived: reserve its phone (scan the IMEI) or set its quantity aside from stock. */
+export async function assignOrderItem(ctx: ServiceContext, orderId: string, input: unknown): Promise<{ ok: true }> {
   assertCan(ctx, "orders.create");
   const data = parseInput(assignSchema, input);
   return ctx.db.$transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
-    if (order.status !== "OPEN") throw new ConflictError(`${order.number} is ${order.status.toLowerCase()}`);
-    if (order.stockUnitId) throw new ConflictError("A phone is already reserved for this order");
-    if (order.outletId !== ctx.outletId) throw new ValidationError("Switch to the order's outlet to assign the phone");
-    const variant = await tx.productVariant.findUniqueOrThrow({ where: { id: order.variantId }, include: { product: true } });
-    if (variant.product.type !== "SERIALIZED") throw new ValidationError("This product is not tracked by IMEI — no phone to assign");
-    const unit = await findUnitByIdentifier(tx, data.identifier);
-    if (!unit) throw new NotFoundError(`${data.identifier} was not found`);
-    if (unit.variantId !== order.variantId) {
-      throw new ValidationError(`${unit.imei ?? unit.serialNumber} is a ${variantLabel(unit.variant.product.name, unit.variant)}, not ${order.description}`);
+    assertOpenHere(ctx, order, "do this");
+    const item = order.items.find((i) => i.id === data.itemId);
+    if (!item) throw new NotFoundError("Item not found on this order");
+    let summary: string;
+    if (item.variant.product.type === "SERIALIZED") {
+      if (item.stockUnitId) throw new ConflictError(`A phone is already reserved for ${item.description}`);
+      const identifier = emptyToNull(data.identifier);
+      if (!identifier) throw new ValidationError("Scan the IMEI / serial of the phone that arrived");
+      const unit = await findUnitByIdentifier(tx, identifier);
+      if (!unit) throw new NotFoundError(`${identifier} was not found`);
+      const name = unit.imei ?? unit.serialNumber ?? identifier;
+      if (unit.variantId !== item.variantId) {
+        throw new ValidationError(`${name} is a ${variantLabel(unit.variant.product.name, unit.variant)}, not ${item.description}`);
+      }
+      await setUnitStatus(tx, {
+        stockUnitId: unit.id,
+        to: "RESERVED",
+        from: ["IN_STOCK"],
+        outletId: order.outletId,
+        statusNote: `${order.number} · ${order.customer.name}`,
+        ref: orderRef(order),
+        userId: ctx.userId,
+        note: `Reserved for ${order.customer.name} (arrived)`,
+      });
+      await tx.customerOrderItem.update({ where: { id: item.id }, data: { stockUnitId: unit.id } });
+      summary = `Phone assigned: ${item.description} (${name})`;
+    } else {
+      const missing = item.quantity - item.reservedQuantity;
+      if (missing <= 0) throw new ConflictError(`${item.description} is already set aside`);
+      await holdStock(tx, {
+        outletId: order.outletId,
+        variantId: item.variantId,
+        quantity: missing,
+        ref: orderRef(order),
+        userId: ctx.userId,
+        note: `Set aside for ${order.customer.name} (${order.number})`,
+      });
+      await tx.customerOrderItem.update({ where: { id: item.id }, data: { reservedQuantity: item.quantity } });
+      summary = `Set aside from stock: ${item.description} × ${missing}`;
     }
-    await setUnitStatus(tx, {
-      stockUnitId: unit.id,
-      to: "RESERVED",
-      from: ["IN_STOCK"],
-      outletId: order.outletId,
-      statusNote: `${order.number} · ${order.customer.name}`,
-      ref: ref(order),
-      userId: ctx.userId,
-      note: `Reserved for ${order.customer.name} (pre-order arrived)`,
-    });
-    await tx.customerOrder.update({ where: { id: order.id }, data: { stockUnitId: unit.id } });
+    await tx.orderChange.create({ data: { orderId: order.id, summary, userId: ctx.userId } });
     return { ok: true as const };
   });
 }
 
+// ───────────────────────── change ─────────────────────────
+
 const changeSchema = z.object({
-  /** keep = same item; unit = reserve another phone in stock; variant = another model (pre-order, no phone yet) */
-  item: z
-    .discriminatedUnion("kind", [
-      z.object({ kind: z.literal("keep") }),
-      z.object({ kind: z.literal("unit"), identifier: requiredText(40) }),
-      z.object({ kind: z.literal("variant"), variantId: idSchema }),
-    ])
-    .optional(),
-  priceCents: centsSchema,
+  /** The order's items after the change: existing ones (new price / quantity) and new ones; missing ones are removed */
+  items: z
+    .array(z.discriminatedUnion("kind", [existingItemSchema, unitItemSchema, variantItemSchema]))
+    .min(1, "An order needs at least one item — cancel it instead")
+    .max(30, "At most 30 items per order"),
   holdUntil: optionalText(10),
   notes: optionalText(500),
 });
 
-const unitText = (unit: { imei: string | null; serialNumber: string | null } | null) => (unit ? (unit.imei ?? unit.serialNumber ?? "") : "");
-
 /**
- * Change an open order — the deposits stay on it (no refund + new deposit, same order number):
- * another phone / model (the old phone goes back on sale, the new one is reserved), agreed price, keep-until date, notes.
+ * Change an open order — the deposits stay on it (no refund + new deposit, same order number): add / remove items
+ * (a removed phone or set-aside quantity goes back on sale), change prices and quantities, keep-until date, notes.
  * Every change is logged in OrderChange (who / when / what).
  */
 export async function changeOrder(ctx: ServiceContext, orderId: string, input: unknown): Promise<{ changed: boolean; reprint: boolean }> {
   assertCan(ctx, "orders.create");
   const data = parseInput(changeSchema, input);
-  const holdUntil = emptyToNull(data.holdUntil) ? parseDateInput(data.holdUntil!) : null;
-  if (emptyToNull(data.holdUntil) && !holdUntil) throw new ValidationError("Keep until: choose a valid date");
+  const holdUntil = readHoldUntil(data.holdUntil);
 
   return ctx.db.$transaction(
     async (tx) => {
       const order = await lockOrder(tx, orderId);
-      if (order.status !== "OPEN") throw new ConflictError(`${order.number} is ${order.status.toLowerCase()}`);
-      if (order.outletId !== ctx.outletId) throw new ValidationError("Switch to the order's outlet to change it");
+      assertOpenHere(ctx, order, "change it");
       const profile = await getBusinessProfile(tx);
       const money = (c: number) => formatMoney(c, profile.currency);
       const changes: string[] = [];
 
-      // ── item ──
-      const old = { variantId: order.variantId, stockUnitId: order.stockUnitId, description: order.description, identifier: unitText(order.stockUnit) };
-      let next = old;
-      const item = data.item ?? { kind: "keep" as const };
-      if (item.kind === "unit") {
-        const unit = await findUnitByIdentifier(tx, item.identifier);
-        if (!unit) throw new NotFoundError(`${item.identifier} was not found`);
-        if (unit.id !== order.stockUnitId) {
-          const name = unitText(unit);
-          if (unit.status !== "IN_STOCK") throw new ConflictError(`${name} is not in stock (${unit.status.toLowerCase().replace("_", " ")})`);
-          if (unit.outletId !== order.outletId) throw new ConflictError(`${name} is at ${unit.outlet.code} — transfer it to this outlet first`);
-          if (!unit.variant.isActive || !unit.variant.product.isActive) throw new ValidationError(`${name}: this product is inactive`);
-          next = { variantId: unit.variantId, stockUnitId: unit.id, description: variantLabel(unit.variant.product.name, unit.variant), identifier: name };
+      const keep = new Map<string, z.infer<typeof existingItemSchema>>();
+      const newInputs: NewItem[] = [];
+      for (const line of data.items) {
+        if (line.kind !== "existing") {
+          newInputs.push(line);
+          continue;
         }
-      } else if (item.kind === "variant") {
-        const variant = await tx.productVariant.findUnique({ where: { id: item.variantId }, include: { product: true } });
-        if (!variant || !variant.isActive || !variant.product.isActive) throw new ValidationError("Choose an active product");
-        if (variant.product.type === "SERVICE" || variant.product.isSystem) throw new ValidationError("Services cannot be ordered with a deposit");
-        if (variant.id !== order.variantId || order.stockUnitId) {
-          next = { variantId: variant.id, stockUnitId: null, description: variantLabel(variant.product.name, variant), identifier: "" };
-        }
-      }
-      const itemChanged = next.variantId !== old.variantId || next.stockUnitId !== old.stockUnitId;
-      if (itemChanged) {
-        const ref = { refType: "RESERVATION" as const, refId: order.id, refNo: order.number };
-        // the old phone goes back on sale, then the new one is reserved for this order
-        if (old.stockUnitId) {
-          await setUnitStatus(tx, {
-            stockUnitId: old.stockUnitId,
-            to: "IN_STOCK",
-            from: ["RESERVED"],
-            outletId: order.outletId,
-            ref,
-            userId: ctx.userId,
-            note: `Order ${order.number} changed to ${next.description}`,
-          });
-        }
-        if (next.stockUnitId) {
-          await setUnitStatus(tx, {
-            stockUnitId: next.stockUnitId,
-            to: "RESERVED",
-            from: ["IN_STOCK"],
-            outletId: order.outletId,
-            statusNote: `${order.number} · ${order.customer.name}`,
-            ref,
-            userId: ctx.userId,
-            note: `Reserved for ${order.customer.name} (order changed)`,
-          });
-        }
-        const describe = (i: typeof old) => `${i.description} (${i.identifier || "pre-order"})`;
-        changes.push(`Item: ${describe(old)} → ${describe(next)}`);
+        if (keep.has(line.id)) throw new ValidationError("An item is listed twice");
+        if (!order.items.some((i) => i.id === line.id)) throw new NotFoundError("Item not found on this order");
+        keep.set(line.id, line);
       }
 
-      // ── price ──
+      // the deposits must still fit the new total — checked before anything changes
+      const newTotal = orderTotal([...keep.values(), ...newInputs.map((i) => ({ quantity: i.kind === "unit" ? 1 : i.quantity, unitPriceCents: i.unitPriceCents }))]);
       const deposit = netDeposit(order.payments);
-      if (deposit > data.priceCents) {
-        throw new ValidationError(`The deposit paid (${money(deposit)}) is more than the new price — cancel the order and refund instead`);
+      if (deposit > newTotal) {
+        throw new ValidationError(`The deposit paid (${money(deposit)}) is more than the new total (${money(newTotal)}) — cancel the order and refund instead`);
       }
-      if (data.priceCents !== order.priceCents) changes.push(`Price: ${money(order.priceCents)} → ${money(data.priceCents)}`);
 
-      // ── keep until ──
+      // 1. removed items go back on sale
+      for (const item of order.items) {
+        if (keep.has(item.id)) continue;
+        await releaseItem(tx, ctx, order, item, `Removed from order ${order.number}`);
+        await tx.customerOrderItem.delete({ where: { id: item.id } });
+        changes.push(`Removed: ${rowText(item)}`);
+      }
+
+      // 2. items that stay: quantity / price
+      for (const item of order.items) {
+        const next = keep.get(item.id);
+        if (!next) continue;
+        const patch: { quantity?: number; reservedQuantity?: number; unitPriceCents?: number } = {};
+        if (next.quantity !== item.quantity) {
+          if (item.variant.product.type === "SERIALIZED") throw new ValidationError(`${item.description}: one line per phone — add or remove lines instead`);
+          patch.quantity = next.quantity;
+          if (item.reservedQuantity > 0) {
+            // keep the set-aside quantity equal to the ordered quantity
+            const diff = next.quantity - item.reservedQuantity;
+            const common = { outletId: order.outletId, variantId: item.variantId, ref: orderRef(order), userId: ctx.userId };
+            if (diff > 0) await holdStock(tx, { ...common, quantity: diff, note: `Set aside for ${order.customer.name} (${order.number})` });
+            if (diff < 0) await releaseStock(tx, { ...common, quantity: -diff, note: `Order ${order.number}: quantity changed` });
+            patch.reservedQuantity = next.quantity;
+          }
+          changes.push(`${item.description}: quantity ${item.quantity} → ${next.quantity}`);
+        }
+        if (next.unitPriceCents !== item.unitPriceCents) {
+          patch.unitPriceCents = next.unitPriceCents;
+          changes.push(`${item.description}: price ${money(item.unitPriceCents)} → ${money(next.unitPriceCents)}`);
+        }
+        if (Object.keys(patch).length > 0) await tx.customerOrderItem.update({ where: { id: item.id }, data: patch });
+      }
+
+      // 3. new items
+      const taken = new Set(order.items.filter((i) => keep.has(i.id) && i.stockUnitId).map((i) => i.stockUnitId!));
+      const added = await resolveItems(tx, order.outletId, newInputs, taken);
+      const nextSort = order.items.reduce((m, i) => Math.max(m, i.sortOrder), -1) + 1;
+      await addItems(tx, ctx, order, order.customer.name, added, nextSort);
+      for (const item of added) changes.push(`Added: ${itemText({ ...item, reserved: item.reserve })}`);
+
+      const items = await tx.customerOrderItem.findMany({ where: { orderId: order.id }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] });
+      const total = orderTotal(items);
+      if (total !== order.priceCents) changes.push(`Total: ${money(order.priceCents)} → ${money(total)}`);
+
+      // keep until
       if ((holdUntil?.getTime() ?? null) !== (order.holdUntil?.getTime() ?? null)) {
-        if (holdUntil && holdUntil < startOfDay(new Date())) throw new ValidationError("Keep until: choose today or a later date");
+        assertNotPast(holdUntil);
         changes.push(`Keep until: ${order.holdUntil ? formatDate(order.holdUntil) : "no date"} → ${holdUntil ? formatDate(holdUntil) : "no date"}`);
       }
-
-      // ── notes ──
+      // notes
       const notes = emptyToNull(data.notes);
-      if (notes !== order.notes) changes.push(notes ? `Notes: ${notes}` : "Notes removed");
+      const notesChanged = notes !== order.notes;
+      if (notesChanged) changes.push(notes ? `Notes: ${notes}` : "Notes removed");
 
       if (changes.length === 0) return { changed: false, reprint: false };
       await tx.customerOrder.update({
         where: { id: order.id },
-        data: { variantId: next.variantId, stockUnitId: next.stockUnitId, description: next.description, priceCents: data.priceCents, holdUntil, notes },
+        data: { description: orderSummary(items), priceCents: total, holdUntil, notes },
       });
-      await tx.orderChange.create({ data: { orderId: order.id, summary: changes.join(" · ").slice(0, 1000), userId: ctx.userId } });
-      // the customer's deposit receipt shows the item, price and date: give them a new one
-      return { changed: true, reprint: itemChanged || data.priceCents !== order.priceCents || changes.some((c) => c.startsWith("Keep until")) };
+      await tx.orderChange.create({ data: { orderId: order.id, summary: changes.join(" · ").slice(0, 2000), userId: ctx.userId } });
+      // the deposit receipt shows the items, prices and date — give the customer a new one (not for a notes-only change)
+      return { changed: true, reprint: changes.length > (notesChanged ? 1 : 0) };
     },
     { timeout: 30000, maxWait: 10000 },
   );
 }
+
+// ───────────────────────── cancel ─────────────────────────
 
 const cancelSchema = z.object({
   /** Amount given back (0 = the shop keeps the whole deposit) */
   refundCents: centsSchema,
   paymentMethodId: idSchema.optional().nullable(),
   reference: optionalText(80),
-  reason: requiredText(300),
+  reason: z.string().trim().min(1, "Required").max(300),
 });
 
-/** Cancel: the manager decides how much of the deposit goes back. The reserved phone goes back on sale. */
+/** Cancel: the manager decides how much of the deposit goes back. Reserved phones / set-aside items go back on sale. */
 export async function cancelOrder(ctx: ServiceContext, orderId: string, input: unknown): Promise<{ refundedCents: number; forfeitedCents: number }> {
   assertCan(ctx, "orders.cancel");
   const data = parseInput(cancelSchema, input);
   return ctx.db.$transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
-    if (order.status !== "OPEN") throw new ConflictError(`${order.number} is ${order.status.toLowerCase()}`);
-    if (order.outletId !== ctx.outletId) throw new ValidationError("Switch to the order's outlet to cancel it");
+    assertOpenHere(ctx, order, "cancel it");
     const deposit = netDeposit(order.payments);
     if (data.refundCents > deposit) throw new ValidationError("The refund is more than the deposit");
     if (data.refundCents > 0) {
       if (!data.paymentMethodId) throw new ValidationError("Choose how the deposit is given back");
       await recordDeposit(tx, ctx, order, { paymentMethodId: data.paymentMethodId, amountCents: data.refundCents, reference: data.reference }, "REFUND");
     }
-    if (order.stockUnitId) {
-      await setUnitStatus(tx, {
-        stockUnitId: order.stockUnitId,
-        to: "IN_STOCK",
-        from: ["RESERVED"],
-        ref: ref(order),
-        userId: ctx.userId,
-        note: `Order ${order.number} cancelled`,
-      });
-    }
+    for (const item of order.items) await releaseItem(tx, ctx, order, item, `Order ${order.number} cancelled`);
     const forfeitedCents = deposit - data.refundCents;
     await tx.customerOrder.update({
       where: { id: order.id },
@@ -349,38 +525,61 @@ export async function cancelOrder(ctx: ServiceContext, orderId: string, input: u
   });
 }
 
+// ───────────────────────── collect (POS) ─────────────────────────
+
 /**
- * At checkout (inside the sale's transaction): checks the order can be collected with these cart lines,
- * releases the reserved phone so the sale can sell it, and returns the deposit to apply as a payment.
+ * At checkout (inside the sale's transaction): checks every item of the order is in the cart, puts the reserved
+ * phones / set-aside quantities back on sale so the sale lines can sell them, and returns the deposit to apply.
  */
 export async function prepareOrderCollection(
   tx: TenantTx,
   ctx: ServiceContext,
   orderId: string,
-  lines: { variantId: string; stockUnitId?: string | null }[],
-): Promise<{ id: string; number: string; depositCents: number }> {
+  lines: { variantId: string; stockUnitId?: string | null; quantity: number }[],
+): Promise<{ id: string; number: string; depositCents: number; customerId: string }> {
   const order = await lockOrder(tx, orderId);
   if (order.status !== "OPEN") throw new ConflictError(`Order ${order.number} is ${order.status.toLowerCase()}`);
   if (order.outletId !== ctx.outletId) throw new ValidationError(`Order ${order.number} is collected at its own outlet — switch outlet first`);
-  const variant = await tx.productVariant.findUniqueOrThrow({ where: { id: order.variantId }, include: { product: true } });
-  if (variant.product.type === "SERIALIZED") {
-    if (!order.stockUnitId) throw new ValidationError(`Order ${order.number}: assign the phone first (it has not arrived yet)`);
-    if (!lines.some((l) => l.stockUnitId === order.stockUnitId)) throw new ValidationError(`The reserved phone of order ${order.number} is not in the cart`);
-    await setUnitStatus(tx, {
-      stockUnitId: order.stockUnitId,
-      to: "IN_STOCK",
-      from: ["RESERVED"],
-      outletId: ctx.outletId,
-      ref: ref(order),
-      userId: ctx.userId,
-      note: `Collected — order ${order.number}`,
-    });
-  } else if (!lines.some((l) => l.variantId === order.variantId)) {
-    throw new ValidationError(`${order.description} (order ${order.number}) is not in the cart`);
+  if (order.items.length === 0) throw new ValidationError(`Order ${order.number} has no items`);
+
+  const inCart = new Map<string, number>();
+  for (const l of lines) if (!l.stockUnitId) inCart.set(l.variantId, (inCart.get(l.variantId) ?? 0) + l.quantity);
+  const needed = new Map<string, { quantity: number; description: string }>();
+  for (const item of order.items) {
+    if (item.variant.product.type === "SERIALIZED") {
+      if (!item.stockUnitId) throw new ValidationError(`Order ${order.number}: assign the phone for ${item.description} first (it has not arrived yet)`);
+      if (!lines.some((l) => l.stockUnitId === item.stockUnitId)) throw new ValidationError(`${rowText(item)} of order ${order.number} is not in the cart`);
+    } else {
+      const n = needed.get(item.variantId);
+      needed.set(item.variantId, { quantity: (n?.quantity ?? 0) + item.quantity, description: item.description });
+    }
   }
-  return { id: order.id, number: order.number, depositCents: netDeposit(order.payments) };
+  for (const [variantId, n] of needed) {
+    if ((inCart.get(variantId) ?? 0) < n.quantity) throw new ValidationError(`${n.description} × ${n.quantity} of order ${order.number} is not in the cart`);
+  }
+  for (const item of order.items) await releaseItem(tx, ctx, order, item, `Collected — order ${order.number}`);
+  return { id: order.id, number: order.number, depositCents: netDeposit(order.payments), customerId: order.customerId };
 }
 
 export async function completeOrderCollection(tx: TenantTx, orderId: string, saleId: string): Promise<void> {
   await tx.customerOrder.update({ where: { id: orderId }, data: { status: "COMPLETED", saleId, completedAt: new Date() } });
+}
+
+// ───────────────────────── old data ─────────────────────────
+
+/**
+ * Orders made before orders had several items stored their one item on the order itself.
+ * Copies it into CustomerOrderItem (run by `npm run tenants:sync`; safe to run again). Returns how many were copied.
+ */
+export async function backfillOrderItems(db: TenantTx): Promise<number> {
+  const legacy = await db.customerOrder.findMany({
+    where: { variantId: { not: null }, items: { none: {} } },
+    select: { id: true, variantId: true, stockUnitId: true, description: true, priceCents: true },
+  });
+  for (const o of legacy) {
+    await db.customerOrderItem.create({
+      data: { orderId: o.id, variantId: o.variantId!, stockUnitId: o.stockUnitId, quantity: 1, reservedQuantity: 0, description: o.description, unitPriceCents: o.priceCents },
+    });
+  }
+  return legacy.length;
 }

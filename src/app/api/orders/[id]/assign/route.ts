@@ -1,4 +1,5 @@
 import { readJson, tenantRoute } from "@/lib/api/handler";
-import { assignOrderUnit } from "@/modules/sales";
+import { assignOrderItem } from "@/modules/sales";
 
-export const POST = tenantRoute<{ id: string }>(async ({ req, ctx, params }) => assignOrderUnit(ctx, params.id, await readJson(req)));
+/** An ordered item arrived: reserve its phone (IMEI) or set its quantity aside from stock. */
+export const POST = tenantRoute<{ id: string }>(async ({ req, ctx, params }) => assignOrderItem(ctx, params.id, await readJson(req)));

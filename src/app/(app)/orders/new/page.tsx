@@ -28,7 +28,6 @@ export default async function NewOrderPage() {
       />
       <OrderForm
         currency={profile.currency}
-        outletId={ctx.outletId}
         paymentMethods={methods.map((m) => ({ id: m.id, name: m.name }))}
         defaultHoldUntil={toDateInputValue(addDays(new Date(), 7))}
       />
