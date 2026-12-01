@@ -8,7 +8,8 @@ export {
   DEFAULT_PAYMENT_METHODS,
   type PaymentMethodDTO,
 } from "./payment-methods.service";
-export { searchCustomers, createCustomer, normalizePhone, insertCustomerTx, type CustomerDTO } from "./customers.service";
+export { searchCustomers, createCustomer, updateCustomer, normalizePhone, insertCustomerTx, type CustomerDTO } from "./customers.service";
+export { listCustomers, getCustomerDetail, type CustomerListItem, type CustomerDetail } from "./customers.queries";
 export { posLookup, type PosLookupResult, type PosUnit } from "./pos-lookup";
 export {
   listSales,

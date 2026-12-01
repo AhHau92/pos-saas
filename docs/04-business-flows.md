@@ -110,6 +110,12 @@ flowchart TD
 - **WhatsApp**：按钮会打开 WhatsApp（`wa.me` 链接），顾客号码和收据内容已填好，店员按「发送」。免费，不需要 API。
 - 顾客 email 只用来寄收据（PDPA）；要拿来发促销，需另外取得同意。
 
+### 顾客（Customers）
+
+- 菜单 **Customers**：按名字、电话（`+65 9123 4567`、`9123 4567`、`91234567` 都找得到，按最后 8 位比对）或 email 搜索；列出购买次数、消费金额（扣掉退款）、最后购买日期。
+- 顾客页面：联络资料和备注（可以修改，电话不能和别人重复）、**买过的手机 IMEI**（查保修）、购买记录、Trade-in 记录。
+- 顾客来源：POS 结账时输入、在 Customers 页面新增、Settings → Import from Excel。
+
 ## 4. 退款（Refund）
 
 ```mermaid

@@ -68,7 +68,7 @@ export type SaleDetail = {
   createdAt: string;
   outlet: { id: string; code: string; name: string; address: string | null; phone: string | null };
   cashier: string;
-  customer: { name: string; phone: string | null; email: string | null } | null;
+  customer: { id: string; name: string; phone: string | null; email: string | null } | null;
   subtotalCents: number;
   discountCents: number;
   taxCents: number;
@@ -142,7 +142,7 @@ export async function getSaleDetail(db: TenantTx, id: string): Promise<SaleDetai
     createdAt: s.createdAt.toISOString(),
     outlet: { id: s.outlet.id, code: s.outlet.code, name: s.outlet.name, address: s.outlet.address, phone: s.outlet.phone },
     cashier: s.cashier.name,
-    customer: s.customer ? { name: s.customer.name, phone: s.customer.phone, email: s.customer.email } : null,
+    customer: s.customer ? { id: s.customer.id, name: s.customer.name, phone: s.customer.phone, email: s.customer.email } : null,
     subtotalCents: s.subtotalCents,
     discountCents: s.discountCents,
     taxCents: s.taxCents,

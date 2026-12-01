@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { TenantTx } from "@/lib/db/tenant";
-import { ConflictError, ValidationError, isPrismaError } from "@/lib/errors";
+import { normalizeEmail } from "@/lib/contact";
+import { ConflictError, NotFoundError, ValidationError, isPrismaError } from "@/lib/errors";
 import { assertCan, type ServiceContext } from "@/lib/service-context";
 import { emptyToNull, idSchema, optionalEmail, optionalText, parseInput, requiredText } from "@/lib/validation";
 
@@ -51,6 +52,29 @@ export async function createCustomer(ctx: ServiceContext, input: unknown): Promi
         email: emptyToNull(data.email),
         notes: emptyToNull(data.notes),
       },
+    });
+    return { id: c.id, name: c.name, phone: c.phone, email: c.email };
+  } catch (error) {
+    if (isPrismaError(error, "P2002")) throw new ConflictError("A customer with this phone number already exists");
+    throw error;
+  }
+}
+
+/** Edits a customer's name, phone, email and notes. The phone number must stay unique. */
+export async function updateCustomer(ctx: ServiceContext, id: string, input: unknown): Promise<CustomerDTO> {
+  assertCan(ctx, "customers.manage");
+  const data = parseInput(createSchema, input);
+  const existing = await ctx.db.customer.findUnique({ where: { id } });
+  if (!existing) throw new NotFoundError("Customer not found");
+  const phone = normalizePhone(data.phone);
+  if (phone && phone !== existing.phone) {
+    const clash = await ctx.db.customer.findUnique({ where: { phone } });
+    if (clash && clash.id !== id) throw new ConflictError(`${phone} already belongs to ${clash.name}`);
+  }
+  try {
+    const c = await ctx.db.customer.update({
+      where: { id },
+      data: { name: data.name, phone, email: data.email ? normalizeEmail(data.email) : null, notes: emptyToNull(data.notes) },
     });
     return { id: c.id, name: c.name, phone: c.phone, email: c.email };
   } catch (error) {

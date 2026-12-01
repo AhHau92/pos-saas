@@ -76,6 +76,12 @@ const PATHS = {
   ),
   store: <path d="M3 9l2-5h14l2 5M4 9v11h16V9M3 9h18M9 20v-6h6v6" />,
   chart: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
+  users: (
+    <>
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c2 .7 3.2 2.4 3.5 5.2" />
+    </>
+  ),
   download: <path d="M12 3v12M7 10l5 5 5-5M4 21h16" />,
   cash: (
     <>

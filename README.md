@@ -116,7 +116,8 @@ npm run dev
 15. **Excel 导入**：owner 登录 → **Settings → Import from Excel** → ① Products 按 **Download template** → 填两三行（故意填错一个价钱）→ 上传：
     看到 ✕ 的行和原因、不能导入 → 改好再上传 → **Import**。② Opening stock 模板里有 Outlets 和 SKU list 可以复制，IMEI 用
     `351234560000556`、`351234560000663`（数量栏空白），配件填 Quantity。导入后在 **Inventory → Adjustments** 看到「期初库存」调整单
-16. 终端执行 `npm run inventory:check`，确认库存数据全部一致
+16. **顾客**：菜单 **Customers** → 搜索 `9123 4567` → 点进 Jason Lim 看购买记录和买过的 IMEI；按 **Edit** 修改资料
+17. 终端执行 `npm run inventory:check`，确认库存数据全部一致
 
 ## 电子收据（Email）设定
 

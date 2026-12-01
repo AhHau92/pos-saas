@@ -55,7 +55,14 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
           items={[
             {
               label: "Customer",
-              value: sale.customer ? `${sale.customer.name}${sale.customer.phone ? ` · ${sale.customer.phone}` : ""}` : "Walk-in",
+              value: sale.customer ? (
+                <Link href={`/customers/${sale.customer.id}`} className="text-indigo-600 hover:underline">
+                  {sale.customer.name}
+                  {sale.customer.phone ? ` · ${sale.customer.phone}` : ""}
+                </Link>
+              ) : (
+                "Walk-in"
+              ),
             },
             { label: "Total", value: money(sale.totalCents) },
             { label: "Refunded", value: sale.refundedCents > 0 ? money(sale.refundedCents) : "—" },
