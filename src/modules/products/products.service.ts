@@ -34,7 +34,15 @@ const productSchema = z.object({
   variants: z.array(variantSchema).min(1, "Add at least one variant (SKU)").max(200),
 });
 
-type VariantInput = z.infer<typeof variantSchema>;
+export type VariantInput = z.infer<typeof variantSchema>;
+export type NewProductInput = {
+  name: string;
+  type: (typeof TYPES)[number];
+  brandName: string | null;
+  categoryName: string | null;
+  description?: string | null;
+  variants: VariantInput[];
+};
 
 async function findOrCreateBrand(tx: TenantTx, name: string | null): Promise<string | null> {
   if (!name) return null;
@@ -120,30 +128,61 @@ export async function createProduct(ctx: ServiceContext, input: unknown): Promis
   const brandName = emptyToNull(data.brandName);
 
   return ctx.db.$transaction(async (tx) => {
-    const product = await tx.product.create({
+    const created = await createProductTx(tx, {
+      name: data.name,
+      type: data.type,
+      brandName,
+      categoryName: emptyToNull(data.categoryName),
+      description: emptyToNull(data.description),
+      variants: data.variants,
+      isActive: data.isActive,
+    });
+    return { id: created.id };
+  });
+}
+
+/** Creates a product and its variants inside the caller's transaction (product form, Excel import). */
+export async function createProductTx(
+  tx: TenantTx,
+  data: NewProductInput & { isActive?: boolean },
+): Promise<{ id: string; variantIds: string[] }> {
+  const product = await tx.product.create({
+    data: {
+      name: data.name,
+      type: data.type,
+      brandId: await findOrCreateBrand(tx, data.brandName),
+      categoryId: await findOrCreateCategory(tx, data.categoryName),
+      description: data.description ?? null,
+      isActive: data.isActive ?? true,
+    },
+  });
+  const variantIds = await addVariantsTx(tx, product.id, data.variants, { productName: data.name, brandName: data.brandName });
+  return { id: product.id, variantIds };
+}
+
+/** Adds variants (SKUs) to a product inside the caller's transaction. Blank SKU = generated. */
+export async function addVariantsTx(
+  tx: TenantTx,
+  productId: string,
+  variants: VariantInput[],
+  context: { productName: string; brandName: string | null },
+): Promise<string[]> {
+  assertNoDuplicatesInInput(variants);
+  const ids: string[] = [];
+  for (const v of variants) {
+    const values = variantValues(v);
+    await assertBarcodeFree(tx, values.barcode);
+    const created = await tx.productVariant.create({
       data: {
-        name: data.name,
-        type: data.type,
-        brandId: await findOrCreateBrand(tx, brandName),
-        categoryId: await findOrCreateCategory(tx, emptyToNull(data.categoryName)),
-        description: emptyToNull(data.description),
-        isActive: data.isActive ?? true,
+        ...values,
+        productId,
+        sku: await resolveSku(tx, v, context),
+        costCents: v.costCents ?? 0,
       },
     });
-    for (const v of data.variants) {
-      const values = variantValues(v);
-      await assertBarcodeFree(tx, values.barcode);
-      await tx.productVariant.create({
-        data: {
-          ...values,
-          productId: product.id,
-          sku: await resolveSku(tx, v, { productName: data.name, brandName }),
-          costCents: v.costCents ?? 0,
-        },
-      });
-    }
-    return { id: product.id };
-  });
+    ids.push(created.id);
+  }
+  return ids;
 }
 
 /**

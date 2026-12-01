@@ -59,6 +59,15 @@ export async function createCustomer(ctx: ServiceContext, input: unknown): Promi
   }
 }
 
+/** Creates a customer inside the caller's transaction (Excel import). Input already validated and normalised. */
+export async function insertCustomerTx(
+  tx: TenantTx,
+  data: { name: string; phone: string | null; email: string | null; notes: string | null },
+): Promise<{ id: string }> {
+  const created = await tx.customer.create({ data });
+  return { id: created.id };
+}
+
 export const saleCustomerSchema = z.object({
   id: idSchema.optional().nullable(),
   name: optionalText(80),

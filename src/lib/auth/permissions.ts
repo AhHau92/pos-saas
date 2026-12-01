@@ -39,6 +39,8 @@ export const PERMISSIONS = {
   "outlets.manage": OWNER_ONLY,
   "users.manage": OWNER_ONLY,
   "settings.manage": OWNER_ONLY,
+  /** Import products, opening stock and customers from Excel */
+  "data.import": OWNER_ONLY,
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

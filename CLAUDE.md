@@ -75,6 +75,11 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
   (FOR SHARE lock) and stores `cashSessionId`. Expected cash = `expectedCash(totals)`. Closed sessions are snapshots —
   never recompute or edit them. Blind count: hide expected cash of an OPEN drawer unless `cash.viewExpected` or the
   setting is off.
+- Excel import (`src/modules/imports`): check first (nothing saved), then the same file is checked again inside ONE
+  transaction and saved all-or-nothing; existing rows are skipped, never updated. Writes go through the owning modules'
+  tx functions (`createProductTx`, `addVariantsTx`, `createAdjustmentDocument` + `receiveStock`, `insertCustomerTx`).
+  Spreadsheets: `src/lib/xlsx.ts` (no dependency) — `buildXlsx` for downloads, `readSpreadsheet` for uploads.
+- Reports (`src/modules/reports`): revenue excl. GST − `SaleItem.unitCostCents`; refunds count on their own day/outlet.
 - This is a SaaS for many phone shops: shop-specific rules are settings with sensible Singapore defaults, not code.
 - Prisma 7: import the client and types from `@/generated/tenant/client`, enums from `@/generated/tenant/enums`.
   Clients use the `@prisma/adapter-pg` driver adapter. Generated code is in `src/generated/` (git-ignored).

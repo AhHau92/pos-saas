@@ -14,6 +14,7 @@ export {
 } from "./stock.service";
 export {
   createAdjustment,
+  createAdjustmentDocument,
   incomingUnitSchema,
   ADJUSTMENT_REASONS,
   ADJUSTMENT_REASON_LABELS,

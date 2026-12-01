@@ -44,6 +44,7 @@ function buildNav(role: Role): NavItem[] {
         { href: "/settings/companies", label: "Companies" },
         { href: "/settings/users", label: "Users" },
         { href: "/settings/payment-methods", label: "Payment methods" },
+        { href: "/settings/import", label: "Import from Excel" },
       ],
     });
   }

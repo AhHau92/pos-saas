@@ -20,6 +20,7 @@
 - **二手机收购（Trade-in）**：POS 换购（旧机抵扣，GST 照全价）、纯回收（现金 / PayNow 付给顾客）、IMEI 查历史、检查清单、
   卖方证件 + 警方查询记录（可在 Settings 关掉）、收购单打印给顾客签名
 - **多公司 / GST**：门店可以归属不同公司（有 / 没有 GST 登记）；只有一家公司的店不用设定
+- **Excel 导入**：商品、期初库存（IMEI / 配件数量）、顾客——下载模板、上传先检查（什么都不存）、全部正确才导入、只新增不覆盖
 - **报表**：销售 / 毛利（按日、门店、员工、商品、分类、品牌、付款方式）、库存价值和在库天数、二手机收购利润，可下载 Excel
 - **钱箱 / 现金管理**：每间店开钱箱（opening balance）才可以卖、Cash in / out 记录开销和存银行、关钱箱按面额盲点、
   自动算应有现金和差额（Over / Short）、历史报告、Dashboard 看各店钱箱
@@ -112,7 +113,10 @@ npm run dev
     **Cash drawer** 页面：按 **Cash out** 记一笔开销（例如 $12.50 买清洁用品）→ 卖一单现金 → 按 **Close drawer**，
     按面额输入张数（盲点：收银员关了才看到差额）→ 报告显示应有、点到、Over / Short。用 cashier@example.com 登录试试盲点
 14. **报表**：用 owner 登录 → **Reports** → 看本月的销售和毛利、按员工、热卖商品 → 换到 **Stock value**、**Trade-ins** → 按 **Download Excel**
-15. 终端执行 `npm run inventory:check`，确认库存数据全部一致
+15. **Excel 导入**：owner 登录 → **Settings → Import from Excel** → ① Products 按 **Download template** → 填两三行（故意填错一个价钱）→ 上传：
+    看到 ✕ 的行和原因、不能导入 → 改好再上传 → **Import**。② Opening stock 模板里有 Outlets 和 SKU list 可以复制，IMEI 用
+    `351234560000556`、`351234560000663`（数量栏空白），配件填 Quantity。导入后在 **Inventory → Adjustments** 看到「期初库存」调整单
+16. 终端执行 `npm run inventory:check`，确认库存数据全部一致
 
 ## 电子收据（Email）设定
 

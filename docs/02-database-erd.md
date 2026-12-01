@@ -426,4 +426,5 @@ erDiagram
 | `Company` | 法律实体：公司名、UEN、是否 GST 登记、GST 号、地址（见 04 §8） |
 | `Outlet` | 门店，`code` 唯一（例：HQ、TPY、JUR），用于销售单号前缀；`companyId` 可选（没有 = 用 BusinessProfile 的资料） |
 | `User` | 员工：email 唯一、角色、默认门店、是否启用 |
+| `ImportBatch` | Excel 导入记录：`IMP-` 单号、类型（PRODUCTS / STOCK / CUSTOMERS）、档名、行数、新增 / 跳过笔数、摘要（含库存调整单号）、导入的人和时间 |
 | `DocumentSequence` | 单号流水：`key` → 当前值 |

@@ -240,6 +240,7 @@ model User {
   cashSessionsOpened  CashSession[]       @relation("CashSessionOpenedBy")
   cashSessionsClosed  CashSession[]       @relation("CashSessionClosedBy")
   cashMovements       CashMovement[]      @relation("CashMovementCreatedBy")
+  importBatches       ImportBatch[]       @relation("ImportBatchCreatedBy")
 }
 
 /// Running counters for document numbers (PO-2026-00001 ...)
@@ -891,3 +892,33 @@ model CashMovement {
   @@index([sessionId])
   @@index([createdAt])
 }
+
+// ───────────────────────── Excel import (owned by imports) ─────────────────────────
+
+enum ImportType {
+  PRODUCTS
+  STOCK
+  CUSTOMERS
+}
+
+/// One Excel / CSV import: checked first (nothing saved), then saved all-or-nothing. See docs/04-business-flows.md §11.
+model ImportBatch {
+  id           String     @id @default(cuid())
+  /// IMP-2026-00001
+  number       String     @unique
+  type         ImportType
+  fileName     String
+  /// Data rows in the file
+  rowCount     Int
+  createdCount Int
+  /// Rows already in the system (not changed)
+  skippedCount Int
+  /// What was created, e.g. { "products": 3, "variants": 12, "adjustments": ["ADJ-2026-00004"] }
+  summary      Json?
+  createdById  String
+  createdBy    User       @relation("ImportBatchCreatedBy", fields: [createdById], references: [id])
+  createdAt    DateTime   @default(now())
+
+  @@index([createdAt])
+}
+

@@ -269,3 +269,39 @@ sequenceDiagram
 - Trade-in 利润 = 之后卖出的价钱（不含 GST）− 收购价；卖出后又退款的不算"已卖出"。
 - 导出 Excel 时，以 `=`、`+`、`-`、`@` 开头的文字会加上 `'`，防止 Excel 把它当成公式执行（CSV / 公式注入）。
 
+## 11. Excel 导入（Import from Excel）
+
+只有店主可以导入（`data.import`）：**Settings → Import from Excel**。按顺序：① 商品（Products）→ ② 期初库存（Opening stock）→ ③ 顾客（Customers）。
+
+```mermaid
+flowchart LR
+    T[下载模板] --> F[在 Excel 填好]
+    F --> U[上传 → 检查<br/>什么都不存]
+    U --> R{每一行<br/>✓ 新增 / ⏭ 已存在 / ✕ 要改}
+    R -->|有 ✕| F
+    R -->|全部 ✓ 或 ⏭| I[Import<br/>同一个档案再检查一次<br/>一个交易：全部成功或全部不存]
+    I --> H[导入记录 IMP-…]
+```
+
+**防止数据被弄乱的规则**
+
+1. **固定模板**：系统产生的 .xlsx 模板，表头固定，附「How to fill in」说明；IMEI、SKU、电话等栏位预设为「文字」格式（不会变成 3.57E+14、不会吃掉开头的 0）。期初库存模板另附 **Outlets**（门店代码）和 **SKU list**（现有 SKU）可以复制。
+2. **先检查，什么都不存**：上传后逐行检查，显示第几行、什么问题。**只要有一行 ✕，就不能导入**。
+3. **导入时再检查一次**：按 Import 时同一个档案在交易里重新检查（不相信之前的检查结果——这段时间系统资料可能变了），有任何问题整批取消。
+4. **全部成功或全部不存**：一个数据库交易；中途出错 → 什么都没有存。
+5. **只新增，不覆盖**：SKU 已存在、同一个型号 + 容量 + 颜色 + 成色已存在、电话已存在 → 跳过（⏭），**系统原有资料不会被改**。
+6. **库存走正常流程**：每间门店一张库存调整单（`ADJ-…`，原因「期初库存」，备注写导入单号），用 `receiveStock` 入库，库存流水、IMEI 历史都有记录；以前卖出过的 IMEI 可以重新入库（标示 "Sold before — received again"），还在库存 / 在途 / 故障的 IMEI 不行。
+7. **严格检查**：IMEI 校验码（Luhn）、档案内重复（IMEI、SKU、条码、电话）、门店代码存在且启用、SKU 存在且不是服务、手机一行一台、配件数量是整数、价钱是数字（最多 2 位小数，Excel 的 1749.9000000000001 会正确读成 1749.90）、成色只能 A+ / A / B / C / D、电池 0–100、email 格式。
+8. **限制**：每个档案最多 5,000 行、5 MB；接受 .xlsx 和 .csv（旧的 .xls 要先另存为 .xlsx）。上传只接受 `application/octet-stream`（和 JSON API 一样防 CSRF），解压有大小上限（防 zip bomb）。
+9. **导入记录**：`ImportBatch`（`IMP-` 单号）：谁、什么时候、档名、几行、新增几笔、跳过几笔、建立了哪些库存调整单。
+
+**栏位**
+
+| 导入 | 必填 | 其他 |
+| --- | --- | --- |
+| 商品 | Product name、Type（Phone / Accessory / Service）、Selling price | Brand、Category（新的会自动建立）、Storage、RAM、Colour、Condition（New / Used / Refurbished）、SKU（空白 = 自动产生）、Barcode、Cost price、Min stock。同名 + 同品牌的行 = 同一个商品的不同 SKU |
+| 期初库存 | Outlet code、SKU；手机：IMEI / Serial no.（一行一台）；配件：Quantity | Cost price (each)（空白 = SKU 的成本）、Grade、Battery %、Notes |
+| 顾客 | Name、Phone | Email、Notes。电话按最后 8 位比对（`+65 9123 4567` = `91234567`） |
+
+表头可以是别的系统常用的名称（例如 IMEI、Qty、Price、Mobile），顺序不限；不认识的栏位会被忽略并列出来。
+

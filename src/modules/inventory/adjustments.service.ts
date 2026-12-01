@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { TenantTx } from "@/lib/db/tenant";
 import { nextDocumentNumber } from "@/lib/doc-number";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { assertCan, type ServiceContext } from "@/lib/service-context";
@@ -41,6 +42,21 @@ const adjustmentSchema = z.object({
   stockUnitId: idSchema.optional(),
   action: z.enum(["MARK_DEFECTIVE", "WRITE_OFF", "RESTORE"]).optional(),
 });
+
+/**
+ * Creates an adjustment document (ADJ-…) inside the caller's transaction and returns the reference to pass to
+ * receiveStock / issueStock (used by the Excel import for opening stock).
+ */
+export async function createAdjustmentDocument(
+  tx: TenantTx,
+  input: { outletId: string; reason: AdjustmentReasonValue; note: string | null; userId: string },
+): Promise<DocumentRef & { id: string; number: string }> {
+  const number = await nextDocumentNumber(tx, "ADJ");
+  const adjustment = await tx.stockAdjustment.create({
+    data: { number, outletId: input.outletId, reason: input.reason, note: input.note, createdById: input.userId },
+  });
+  return { id: adjustment.id, number, refType: "ADJUSTMENT", refId: adjustment.id, refNo: number };
+}
 
 export async function createAdjustment(ctx: ServiceContext, input: unknown): Promise<{ id: string; number: string }> {
   assertCan(ctx, "inventory.adjust");

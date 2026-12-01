@@ -40,6 +40,22 @@ export async function readJson(req: Request): Promise<unknown> {
   }
 }
 
+/**
+ * Reads an uploaded file sent as the raw request body. Requires Content-Type: application/octet-stream
+ * (a cross-site form cannot send it, like the JSON rule above) and a size limit.
+ */
+export async function readFileBody(req: Request, maxBytes: number): Promise<Uint8Array> {
+  const contentType = req.headers.get("content-type") ?? "";
+  if (!contentType.includes("application/octet-stream")) {
+    throw new AppError(415, "UNSUPPORTED_MEDIA_TYPE", "Expected application/octet-stream");
+  }
+  const declared = Number(req.headers.get("content-length") ?? "0");
+  if (declared > maxBytes) throw new AppError(413, "FILE_TOO_LARGE", `The file is larger than ${Math.round(maxBytes / 1024 / 1024)} MB`);
+  const bytes = new Uint8Array(await req.arrayBuffer());
+  if (bytes.length > maxBytes) throw new AppError(413, "FILE_TOO_LARGE", `The file is larger than ${Math.round(maxBytes / 1024 / 1024)} MB`);
+  return bytes;
+}
+
 function toResponse(result: unknown): Response {
   if (result instanceof Response) return result;
   return NextResponse.json(result === undefined ? { ok: true } : result);

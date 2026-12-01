@@ -1,4 +1,13 @@
-export { createProduct, updateProduct, setVariantCost } from "./products.service";
+export {
+  createProduct,
+  updateProduct,
+  setVariantCost,
+  // Write side for other modules — call ONLY inside the caller's transaction (tx)
+  createProductTx,
+  addVariantsTx,
+  type VariantInput,
+  type NewProductInput,
+} from "./products.service";
 export {
   listProducts,
   getProductDetail,
