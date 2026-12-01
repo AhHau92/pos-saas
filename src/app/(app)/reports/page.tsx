@@ -379,6 +379,23 @@ function StockTab({ report, money }: { report: StockReport; money: (c: number) =
         </Table>
       </Card>
 
+      {report.notForSale.some((n) => n.units > 0) ? (
+        <Card>
+          <CardHeader title="Phones not for sale" description="Still yours, but not counted in the stock for sale above" />
+          <ul className="grid divide-y divide-slate-100 text-sm sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+            {report.notForSale.map((n) => (
+              <li key={n.status} className="px-5 py-3">
+                <Link href={`/inventory/units?status=${n.status}`} className="text-indigo-600 hover:underline">
+                  {n.label}
+                </Link>
+                <div className="text-lg font-semibold tabular-nums">{n.units}</div>
+                <div className="text-xs text-slate-500">cost {money(n.costCents)}</div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader title="How long phones have been in stock" description="Since they were received, bought in or returned" />

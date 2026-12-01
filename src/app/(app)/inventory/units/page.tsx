@@ -91,6 +91,7 @@ export default async function UnitsPage({ searchParams }: { searchParams: Search
                   </Td>
                   <Td>
                     <StatusBadge status={u.status} />
+                    {u.statusNote ? <div className="mt-0.5 max-w-48 truncate text-xs text-slate-500">{u.statusNote}</div> : null}
                   </Td>
                   <Td>{u.outletCode}</Td>
                   <Td className="text-xs">

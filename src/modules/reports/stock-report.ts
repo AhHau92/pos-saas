@@ -4,6 +4,7 @@
  */
 import type { TenantTx } from "@/lib/db/tenant";
 import { daysBetween } from "@/lib/time";
+import { NOT_FOR_SALE, UNIT_STATUS_LABELS, type UnitStatus } from "@/modules/inventory";
 import { variantLabel } from "@/modules/products";
 
 export type StockValueRow = {
@@ -24,6 +25,8 @@ export type StockReport = {
   byOutlet: (StockValueRow & { outletCode: string; outletName: string })[];
   byProduct: { variantId: string; description: string; sku: string; quantity: number; costCents: number; retailCents: number }[];
   aging: AgingBucket[];
+  /** Phones that are ours but not for sale (reserved, in repair, on hold, defective) */
+  notForSale: { status: string; label: string; units: number; costCents: number }[];
   /** Phones in stock the longest */
   oldest: {
     id: string;
@@ -62,7 +65,7 @@ export const AGING_BUCKETS: { label: string; minDays: number; maxDays: number | 
 export async function getStockReport(db: TenantTx, options: { outletId?: string; now?: Date } = {}): Promise<StockReport> {
   const now = options.now ?? new Date();
   const outletFilter = options.outletId ? { outletId: options.outletId } : {};
-  const [units, levels, outlets] = await Promise.all([
+  const [units, levels, outlets, offSale] = await Promise.all([
     db.stockUnit.findMany({
       where: { ...outletFilter, status: "IN_STOCK" },
       select: {
@@ -92,6 +95,12 @@ export async function getStockReport(db: TenantTx, options: { outletId?: string;
       },
     }),
     db.outlet.findMany({ select: { id: true, code: true, name: true }, orderBy: { code: "asc" } }),
+    db.stockUnit.groupBy({
+      by: ["status"],
+      where: { ...outletFilter, status: { in: [...NOT_FOR_SALE] } },
+      _count: { _all: true },
+      _sum: { costCents: true },
+    }) as Promise<{ status: UnitStatus; _count: { _all: number }; _sum: { costCents: number | null } }[]>,
   ]);
 
   // When each phone came (back) into stock
@@ -188,6 +197,10 @@ export async function getStockReport(db: TenantTx, options: { outletId?: string;
       .map(([variantId, p]) => ({ variantId, ...p }))
       .sort((a, b) => b.costCents - a.costCents),
     aging,
+    notForSale: NOT_FOR_SALE.map((status) => {
+      const row = offSale.find((r) => r.status === status);
+      return { status, label: UNIT_STATUS_LABELS[status], units: row?._count._all ?? 0, costCents: Number(row?._sum.costCents ?? 0) };
+    }),
     oldest: aged.sort((a, b) => b.days - a.days).slice(0, 100),
   };
 }

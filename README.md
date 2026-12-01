@@ -117,7 +117,9 @@ npm run dev
     看到 ✕ 的行和原因、不能导入 → 改好再上传 → **Import**。② Opening stock 模板里有 Outlets 和 SKU list 可以复制，IMEI 用
     `351234560000556`、`351234560000663`（数量栏空白），配件填 Quantity。导入后在 **Inventory → Adjustments** 看到「期初库存」调整单
 16. **顾客**：菜单 **Customers** → 搜索 `9123 4567` → 点进 Jason Lim 看购买记录和买过的 IMEI；按 **Edit** 修改资料
-17. 终端执行 `npm run inventory:check`，确认库存数据全部一致
+17. **IMEI 状态**：Inventory → IMEI / Serial → 点一台在库存的手机 → **Change status** → Send to repair（填 In-house）→
+    回到 POS 扫这个 IMEI：显示 “in repair … cannot be sold”；再 Change status → Back to stock 就可以卖了。也可以试 Put on hold（展示机 / 待检查）
+18. 终端执行 `npm run inventory:check`，确认库存数据全部一致
 
 ## 电子收据（Email）设定
 

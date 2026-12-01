@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toIncomingUnits, UnitEntry, type UnitDraft } from "@/components/inventory/unit-entry";
 import { VariantPicker } from "@/components/variant-picker";
 import { Button } from "@/components/ui/button";
@@ -10,24 +10,28 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Alert, Badge, Card } from "@/components/ui/primitives";
 import { apiRequest, errorMessage } from "@/lib/client-api";
 import { formatMoney } from "@/lib/money";
-import { ADJUSTMENT_REASON_OPTIONS, UNIT_STATUS_LABELS, type UnitStatus } from "@/modules/inventory/client";
+import { ADJUSTMENT_REASON_OPTIONS, HOLD_REASONS, unitStatusText, type UnitStatus } from "@/modules/inventory/client";
 import type { VariantSearchResult } from "@/modules/products/client";
 
 type Kind = "STOCK_IN" | "STOCK_OUT" | "UNIT_STATUS";
-type Action = "MARK_DEFECTIVE" | "WRITE_OFF" | "RESTORE";
+type Action = "MARK_DEFECTIVE" | "WRITE_OFF" | "RESTORE" | "SEND_TO_REPAIR" | "PUT_ON_HOLD" | "BACK_TO_STOCK";
 
 type UnitInfo = {
   id: string;
   imei: string | null;
   serialNumber: string | null;
   status: UnitStatus;
+  statusNote: string | null;
   outletCode: string;
   label: string;
 };
 
 const ACTIONS: { value: Action; label: string; from: UnitStatus[]; reason: string }[] = [
-  { value: "MARK_DEFECTIVE", label: "Mark as defective", from: ["IN_STOCK"], reason: "DAMAGED" },
-  { value: "WRITE_OFF", label: "Write off (lost / scrapped)", from: ["IN_STOCK", "DEFECTIVE"], reason: "LOST" },
+  { value: "SEND_TO_REPAIR", label: "Send to repair (not for sale)", from: ["IN_STOCK", "DEFECTIVE"], reason: "REPAIR" },
+  { value: "PUT_ON_HOLD", label: "Put on hold (not for sale)", from: ["IN_STOCK"], reason: "HOLD" },
+  { value: "BACK_TO_STOCK", label: "Back to stock (for sale again)", from: ["IN_REPAIR", "ON_HOLD"], reason: "REPAIRED" },
+  { value: "MARK_DEFECTIVE", label: "Mark as defective", from: ["IN_STOCK", "IN_REPAIR", "ON_HOLD"], reason: "DAMAGED" },
+  { value: "WRITE_OFF", label: "Write off (lost / scrapped / seized)", from: ["IN_STOCK", "DEFECTIVE", "ON_HOLD"], reason: "LOST" },
   { value: "RESTORE", label: "Restore to stock (repaired / found)", from: ["DEFECTIVE", "WRITTEN_OFF"], reason: "REPAIRED" },
 ];
 
@@ -35,12 +39,15 @@ export function AdjustmentForm({
   outlets,
   defaultOutletId,
   currency,
+  initialIdentifier,
 }: {
   outlets: { id: string; code: string; name: string }[];
   defaultOutletId: string;
   currency: string;
+  /** Open on "IMEI status" with this IMEI looked up (from the IMEI page) */
+  initialIdentifier?: string;
 }) {
-  const [kind, setKind] = useState<Kind>("STOCK_IN");
+  const [kind, setKind] = useState<Kind>(initialIdentifier ? "UNIT_STATUS" : "STOCK_IN");
   const [outletId, setOutletId] = useState(defaultOutletId);
   const [reason, setReason] = useState("OPENING_STOCK");
   const [note, setNote] = useState("");
@@ -51,6 +58,9 @@ export function AdjustmentForm({
   const [identifier, setIdentifier] = useState("");
   const [unit, setUnit] = useState<UnitInfo | null>(null);
   const [action, setAction] = useState<Action>("MARK_DEFECTIVE");
+  /** Repairer (send to repair) / detail (hold) */
+  const [statusNote, setStatusNote] = useState("");
+  const [holdReason, setHoldReason] = useState<string>(HOLD_REASONS[0].value);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -73,12 +83,19 @@ export function AdjustmentForm({
     setUnits([]);
   }
 
-  async function lookupUnit() {
+  useEffect(() => {
+    if (initialIdentifier) void lookupUnit(initialIdentifier);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialIdentifier]);
+
+  async function lookupUnit(value?: string) {
     setError(null);
     setUnit(null);
-    if (!identifier.trim()) return;
+    const query = (value ?? identifier).trim();
+    if (value) setIdentifier(value);
+    if (!query) return;
     try {
-      const found = await apiRequest<UnitInfo>(`/api/inventory/units/lookup?identifier=${encodeURIComponent(identifier.trim())}`);
+      const found = await apiRequest<UnitInfo>(`/api/inventory/units/lookup?identifier=${encodeURIComponent(query)}`);
       setUnit(found);
       const firstAllowed = ACTIONS.find((a) => a.from.includes(found.status));
       if (firstAllowed) {
@@ -98,7 +115,15 @@ export function AdjustmentForm({
       let body: Record<string, unknown>;
       if (kind === "UNIT_STATUS") {
         if (!unit) throw new Error("Look up the IMEI first");
-        body = { kind, reason, note: note || null, stockUnitId: unit.id, action };
+        let note2: string | null = null;
+        if (action === "SEND_TO_REPAIR") {
+          if (!statusNote.trim()) throw new Error("Enter where the phone is repaired (e.g. In-house, or the repair shop's name)");
+          note2 = statusNote.trim();
+        } else if (action === "PUT_ON_HOLD") {
+          const label = HOLD_REASONS.find((r) => r.value === holdReason)?.label ?? "On hold";
+          note2 = statusNote.trim() ? `${label} – ${statusNote.trim()}` : label;
+        } else if (statusNote.trim()) note2 = statusNote.trim();
+        body = { kind, reason, note: note || null, stockUnitId: unit.id, action, statusNote: note2 };
       } else {
         if (!variant) throw new Error("Choose a product");
         if (kind === "STOCK_IN" && serialized) {
@@ -131,6 +156,7 @@ export function AdjustmentForm({
       setUnit(null);
       setIdentifier("");
       setNote("");
+      setStatusNote("");
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -261,7 +287,7 @@ export function AdjustmentForm({
                   }}
                   placeholder="Scan IMEI…"
                 />
-                <Button variant="secondary" onClick={lookupUnit}>
+                <Button variant="secondary" onClick={() => lookupUnit()}>
                   Find
                 </Button>
               </div>
@@ -270,7 +296,7 @@ export function AdjustmentForm({
               <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
                 <div className="font-medium">{unit.label}</div>
                 <div className="text-slate-600">
-                  {unit.imei ?? unit.serialNumber} · {unit.outletCode} · {UNIT_STATUS_LABELS[unit.status]}
+                  {unit.imei ?? unit.serialNumber} · {unit.outletCode} · {unitStatusText(unit.status, unit.statusNote)}
                 </div>
               </div>
             ) : null}
@@ -306,8 +332,43 @@ export function AdjustmentForm({
                 </Field>
               </div>
             ) : null}
-            {unit && !ACTIONS.some((a) => a.from.includes(unit.status)) ? (
-              <Alert tone="amber">No manual action is possible while the unit is {UNIT_STATUS_LABELS[unit.status].toLowerCase()}.</Alert>
+            {unit && ACTIONS.some((a) => a.from.includes(unit.status)) && action === "SEND_TO_REPAIR" ? (
+              <Field label="Repaired by" hint="In-house, or the outside repair shop / supplier. Shown on the IMEI until it is back in stock.">
+                <input
+                  className={inputClass}
+                  value={statusNote}
+                  onChange={(e) => setStatusNote(e.target.value)}
+                  placeholder="e.g. In-house, or Ah Seng Phone Repair"
+                  maxLength={100}
+                />
+              </Field>
+            ) : null}
+            {unit && ACTIONS.some((a) => a.from.includes(unit.status)) && action === "PUT_ON_HOLD" ? (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Why">
+                  <select className={selectClass} value={holdReason} onChange={(e) => setHoldReason(e.target.value)}>
+                    {HOLD_REASONS.map((r) => (
+                      <option key={r.value} value={r.value}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Details (optional)">
+                  <input
+                    className={inputClass}
+                    value={statusNote}
+                    onChange={(e) => setStatusNote(e.target.value)}
+                    placeholder="e.g. case no. / until 15 Dec"
+                    maxLength={60}
+                  />
+                </Field>
+              </div>
+            ) : null}
+            {unit && unit.status === "RESERVED" ? (
+              <Alert tone="amber">This phone is reserved for a customer order — cancel or complete the order to change it.</Alert>
+            ) : unit && !ACTIONS.some((a) => a.from.includes(unit.status)) ? (
+              <Alert tone="amber">No manual action is possible while the unit is {unitStatusText(unit.status).toLowerCase()}.</Alert>
             ) : null}
           </>
         )}

@@ -21,6 +21,8 @@ const TYPE_LABELS: Record<string, string> = {
   TRADE_IN: "Trade-in",
   ADJUSTMENT_IN: "Adjustment +",
   ADJUSTMENT_OUT: "Adjustment −",
+  HOLD: "Off sale (reserved / repair / hold)",
+  RELEASE: "Back on sale",
 };
 
 export default async function MovementsPage({ searchParams }: { searchParams: SearchParams }) {

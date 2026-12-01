@@ -6,7 +6,7 @@ import { assertCan, type ServiceContext } from "@/lib/service-context";
 import { centsSchema, emptyToNull, idSchema, optionalText, parseInput } from "@/lib/validation";
 import { changeUnitStatus, getUnitOutletId, issueStock, receiveStock, type DocumentRef } from "./stock.service";
 
-export const ADJUSTMENT_REASONS = ["OPENING_STOCK", "STOCK_COUNT", "DAMAGED", "LOST", "FOUND", "REPAIRED", "OTHER"] as const;
+export const ADJUSTMENT_REASONS = ["OPENING_STOCK", "STOCK_COUNT", "DAMAGED", "LOST", "FOUND", "REPAIRED", "REPAIR", "HOLD", "OTHER"] as const;
 export type AdjustmentReasonValue = (typeof ADJUSTMENT_REASONS)[number];
 
 export const ADJUSTMENT_REASON_LABELS: Record<AdjustmentReasonValue, string> = {
@@ -16,6 +16,8 @@ export const ADJUSTMENT_REASON_LABELS: Record<AdjustmentReasonValue, string> = {
   LOST: "Lost / stolen",
   FOUND: "Found",
   REPAIRED: "Repaired",
+  REPAIR: "Sent to / back from repair",
+  HOLD: "On hold / released",
   OTHER: "Other",
 };
 
@@ -40,7 +42,9 @@ const adjustmentSchema = z.object({
   unitCostCents: centsSchema.optional(),
   units: z.array(incomingUnitSchema).max(1000).optional(),
   stockUnitId: idSchema.optional(),
-  action: z.enum(["MARK_DEFECTIVE", "WRITE_OFF", "RESTORE"]).optional(),
+  action: z.enum(["MARK_DEFECTIVE", "WRITE_OFF", "RESTORE", "SEND_TO_REPAIR", "PUT_ON_HOLD", "BACK_TO_STOCK"]).optional(),
+  /** Repairer / hold reason, shown with the status until the unit is back in stock */
+  statusNote: optionalText(120),
 });
 
 /**
@@ -80,9 +84,13 @@ export async function createAdjustment(ctx: ServiceContext, input: unknown): Pro
       const ref: DocumentRef = { refType: "ADJUSTMENT", refId: adjustment.id, refNo: number };
 
       if (data.kind === "UNIT_STATUS") {
+        if ((data.action === "SEND_TO_REPAIR" || data.action === "PUT_ON_HOLD") && !emptyToNull(data.statusNote)) {
+          throw new ValidationError(data.action === "SEND_TO_REPAIR" ? "Enter where the phone is repaired" : "Choose why it is on hold");
+        }
         await changeUnitStatus(tx, {
           stockUnitId: data.stockUnitId!,
           action: data.action!,
+          statusNote: emptyToNull(data.statusNote),
           ref,
           userId: ctx.userId,
           note,

@@ -32,7 +32,10 @@ export async function posLookup(db: TenantTx, outletId: string, rawQuery: string
     const unit = await findUnitByIdentifier(db, identifier);
     if (unit) {
       let message: string | null = null;
-      if (unit.status !== "IN_STOCK") message = `This unit is ${UNIT_STATUS_LABELS[unit.status].toLowerCase()}`;
+      if (unit.status !== "IN_STOCK") {
+        message = `This unit is ${UNIT_STATUS_LABELS[unit.status].toLowerCase()}${unit.statusNote ? ` (${unit.statusNote})` : ""} — it cannot be sold`;
+        if (unit.status === "RESERVED") message += " except through its order";
+      }
       else if (unit.outletId !== outletId) message = `This unit is at ${unit.outlet.code} · ${unit.outlet.name}`;
       else if (!unit.variant.isActive || !unit.variant.product.isActive) message = "This product is inactive";
       return {

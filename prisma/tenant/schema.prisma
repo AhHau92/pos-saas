@@ -43,6 +43,12 @@ enum StockUnitStatus {
   SOLD
   DEFECTIVE
   WRITTEN_OFF
+  /// Held for a customer's deposit / order — only that order can sell it
+  RESERVED
+  /// Our own stock unit at a repairer (in-house or outside) — not for sale
+  IN_REPAIR
+  /// Not for sale for another reason (inspection, data wipe, police hold, display unit …)
+  ON_HOLD
 }
 
 enum MovementType {
@@ -57,6 +63,10 @@ enum MovementType {
   TRADE_IN
   ADJUSTMENT_IN
   ADJUSTMENT_OUT
+  /// Unit taken off sale (reserved / in repair / on hold)
+  HOLD
+  /// Unit back on sale
+  RELEASE
 }
 
 enum DocumentType {
@@ -66,6 +76,8 @@ enum DocumentType {
   TRANSFER
   ADJUSTMENT
   TRADE_IN
+  RESERVATION
+  REPAIR
 }
 
 enum AdjustmentReason {
@@ -75,6 +87,10 @@ enum AdjustmentReason {
   LOST
   FOUND
   REPAIRED
+  /// Sent to repair / back from repair
+  REPAIR
+  /// Put on hold / released
+  HOLD
   OTHER
 }
 
@@ -352,6 +368,8 @@ model StockUnit {
   /// Battery health in percent
   batteryHealth      Int?
   notes              String?
+  /// Why the unit is not for sale (repairer, hold reason, reserved for …); cleared when back in stock
+  statusNote         String?
   goodsReceiptItemId String?
   goodsReceiptItem   GoodsReceiptItem? @relation(fields: [goodsReceiptItemId], references: [id], onDelete: SetNull)
   createdAt          DateTime          @default(now())

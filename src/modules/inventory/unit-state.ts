@@ -3,19 +3,55 @@
  * Pure module (also used by the UI for labels).
  */
 
-export type UnitStatus = "IN_STOCK" | "IN_TRANSIT" | "SOLD" | "DEFECTIVE" | "WRITTEN_OFF";
+export type UnitStatus =
+  | "IN_STOCK"
+  | "IN_TRANSIT"
+  | "SOLD"
+  | "DEFECTIVE"
+  | "WRITTEN_OFF"
+  | "RESERVED"
+  | "IN_REPAIR"
+  | "ON_HOLD";
 
-export const UNIT_STATUSES: readonly UnitStatus[] = ["IN_STOCK", "IN_TRANSIT", "SOLD", "DEFECTIVE", "WRITTEN_OFF"];
+export const UNIT_STATUSES: readonly UnitStatus[] = [
+  "IN_STOCK",
+  "RESERVED",
+  "IN_REPAIR",
+  "ON_HOLD",
+  "IN_TRANSIT",
+  "DEFECTIVE",
+  "SOLD",
+  "WRITTEN_OFF",
+];
 
 /** Allowed transitions: from → to[] */
 export const UNIT_TRANSITIONS: Record<UnitStatus, readonly UnitStatus[]> = {
-  IN_STOCK: ["IN_TRANSIT", "SOLD", "DEFECTIVE", "WRITTEN_OFF"],
+  IN_STOCK: ["IN_TRANSIT", "SOLD", "DEFECTIVE", "WRITTEN_OFF", "RESERVED", "IN_REPAIR", "ON_HOLD"],
   /** received (or returned to the sender) → IN_STOCK; lost on the way → WRITTEN_OFF */
   IN_TRANSIT: ["IN_STOCK", "WRITTEN_OFF"],
   SOLD: ["IN_STOCK", "DEFECTIVE"],
-  DEFECTIVE: ["IN_STOCK", "WRITTEN_OFF"],
+  DEFECTIVE: ["IN_STOCK", "WRITTEN_OFF", "IN_REPAIR"],
   WRITTEN_OFF: ["IN_STOCK"],
+  /** released (order cancelled, or released just before the order's sale) */
+  RESERVED: ["IN_STOCK"],
+  /** repaired → back on sale; cannot be fixed → defective */
+  IN_REPAIR: ["IN_STOCK", "DEFECTIVE"],
+  /** released; found faulty; seized / lost */
+  ON_HOLD: ["IN_STOCK", "DEFECTIVE", "WRITTEN_OFF"],
 };
+
+/** Units physically at the outlet and still ours, but not for sale */
+export const NOT_FOR_SALE: readonly UnitStatus[] = ["RESERVED", "IN_REPAIR", "ON_HOLD", "DEFECTIVE"];
+
+/** Why a unit is on hold (StockUnit.statusNote starts with the label) */
+export const HOLD_REASONS = [
+  { value: "INSPECTION", label: "Waiting for inspection / testing" },
+  { value: "DATA_WIPE", label: "Waiting for data wipe / account removal" },
+  { value: "DISPLAY", label: "Display / demo unit" },
+  { value: "POLICE", label: "Police hold" },
+  { value: "DISPUTE", label: "Customer dispute" },
+  { value: "OTHER", label: "Other" },
+] as const;
 
 export function canTransition(from: UnitStatus, to: UnitStatus): boolean {
   return UNIT_TRANSITIONS[from].includes(to);
@@ -37,4 +73,12 @@ export const UNIT_STATUS_LABELS: Record<UnitStatus, string> = {
   SOLD: "Sold",
   DEFECTIVE: "Defective",
   WRITTEN_OFF: "Written off",
+  RESERVED: "Reserved",
+  IN_REPAIR: "In repair",
+  ON_HOLD: "On hold",
 };
+
+/** "In repair (Ah Seng Repair)" */
+export function unitStatusText(status: UnitStatus, statusNote?: string | null): string {
+  return statusNote && status !== "IN_STOCK" ? `${UNIT_STATUS_LABELS[status]} (${statusNote})` : UNIT_STATUS_LABELS[status];
+}

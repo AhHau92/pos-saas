@@ -124,6 +124,8 @@ export type UnitListItem = {
   imei2: string | null;
   serialNumber: string | null;
   status: UnitStatus;
+  /** Why it is not for sale (repairer, hold reason, reserved for …) */
+  statusNote: string | null;
   sku: string;
   label: string;
   outletCode: string;
@@ -168,6 +170,7 @@ export async function searchUnits(
     imei2: u.imei2,
     serialNumber: u.serialNumber,
     status: u.status,
+    statusNote: u.statusNote,
     sku: u.variant.sku,
     label: variantLabel(u.variant.product.name, u.variant),
     outletCode: u.outlet.code,
@@ -264,6 +267,7 @@ export async function getUnitDetail(db: TenantTx, id: string): Promise<UnitDetai
     imei2: u.imei2,
     serialNumber: u.serialNumber,
     status: u.status,
+    statusNote: u.statusNote,
     sku: u.variant.sku,
     label: variantLabel(u.variant.product.name, u.variant),
     outletCode: u.outlet.code,

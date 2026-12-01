@@ -16,6 +16,7 @@ export const GET = tenantRoute(async ({ req, ctx }) => {
     imei: unit.imei,
     serialNumber: unit.serialNumber,
     status: unit.status,
+    statusNote: unit.statusNote,
     outletId: unit.outletId,
     outletCode: unit.outlet.code,
     variantId: unit.variantId,

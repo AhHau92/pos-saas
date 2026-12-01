@@ -12,7 +12,7 @@ export {
   UNIT_GRADES,
 } from "./imei";
 export type { ParsedIdentifier, UnitGrade } from "./imei";
-export { canTransition, UNIT_STATUSES, UNIT_STATUS_LABELS, UNIT_TRANSITIONS } from "./unit-state";
+export { canTransition, UNIT_STATUSES, UNIT_STATUS_LABELS, UNIT_TRANSITIONS, NOT_FOR_SALE, HOLD_REASONS, unitStatusText } from "./unit-state";
 export type { UnitStatus } from "./unit-state";
 export type { AvailableUnit, UnitListItem } from "./inventory.queries";
 

@@ -69,6 +69,9 @@ const STATUS_TONES: Record<string, BadgeTone> = {
   // stock units
   IN_STOCK: "green",
   IN_TRANSIT: "blue",
+  RESERVED: "purple",
+  IN_REPAIR: "amber",
+  ON_HOLD: "amber",
   SOLD: "gray",
   DEFECTIVE: "amber",
   WRITTEN_OFF: "red",

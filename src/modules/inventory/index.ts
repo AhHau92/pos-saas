@@ -7,6 +7,7 @@ export {
   returnTransferredStock,
   writeOffTransitStock,
   changeUnitStatus,
+  setUnitStatus,
   type DocumentRef,
   type IncomingUnit,
   type IssuedStock,
@@ -58,5 +59,8 @@ export {
   UNIT_STATUSES,
   UNIT_STATUS_LABELS,
   UNIT_TRANSITIONS,
+  NOT_FOR_SALE,
+  HOLD_REASONS,
+  unitStatusText,
   type UnitStatus,
 } from "./unit-state";

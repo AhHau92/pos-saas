@@ -9,10 +9,10 @@ import type { TenantTx } from "@/lib/db/tenant";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { setVariantCost, variantLabel, type ProductTypeValue } from "@/modules/products";
 import { isValidImei, isValidSerial, normalizeGrade, normalizeIdentifier, parseBatteryHealth } from "./imei";
-import { canBeReacquired, canTransition, UNIT_STATUS_LABELS, type UnitStatus } from "./unit-state";
+import { canBeReacquired, canTransition, isSellable, UNIT_STATUS_LABELS, type UnitStatus } from "./unit-state";
 
 export type DocumentRef = {
-  refType: "GOODS_RECEIPT" | "SALE" | "REFUND" | "TRANSFER" | "ADJUSTMENT" | "TRADE_IN";
+  refType: "GOODS_RECEIPT" | "SALE" | "REFUND" | "TRANSFER" | "ADJUSTMENT" | "TRADE_IN" | "RESERVATION" | "REPAIR";
   refId: string;
   refNo: string;
 };
@@ -26,7 +26,9 @@ type MovementTypeValue =
   | "TRANSFER_RETURN"
   | "TRADE_IN"
   | "ADJUSTMENT_IN"
-  | "ADJUSTMENT_OUT";
+  | "ADJUSTMENT_OUT"
+  | "HOLD"
+  | "RELEASE";
 
 export type IncomingUnit = {
   imei?: string | null;
@@ -153,6 +155,7 @@ type UnitChanges = {
   notes?: string | null;
   imei2?: string | null;
   goodsReceiptItemId?: string | null;
+  statusNote?: string | null;
 };
 
 /**
@@ -636,16 +639,113 @@ export async function writeOffTransitStock(
   await transitionUnit(tx, { unit, to: "WRITTEN_OFF", ref: input.ref, userId: input.userId, note: input.note ?? "Lost in transit" });
 }
 
-export type UnitAction = "MARK_DEFECTIVE" | "WRITE_OFF" | "RESTORE";
+/**
+ * Takes a unit off sale or puts it back: IN_STOCK ⇄ RESERVED / IN_REPAIR / ON_HOLD, and moves between
+ * not-for-sale statuses (e.g. DEFECTIVE → IN_REPAIR, IN_REPAIR → DEFECTIVE). Leaving or entering IN_STOCK
+ * changes the sellable quantity and writes a HOLD (−1) / RELEASE (+1) movement; otherwise only the event.
+ * `from` = the statuses the caller expects (compare-and-set protects against concurrent changes).
+ */
+export async function setUnitStatus(
+  tx: TenantTx,
+  input: {
+    stockUnitId: string;
+    to: "IN_STOCK" | "RESERVED" | "IN_REPAIR" | "ON_HOLD" | "DEFECTIVE";
+    from: readonly UnitStatus[];
+    /** Why it is not for sale (repairer, hold reason, order no.) — cleared when back in stock */
+    statusNote?: string | null;
+    /** The unit must be at this outlet (e.g. reserving at the current outlet) */
+    outletId?: string;
+    ref: DocumentRef;
+    userId: string;
+    note?: string | null;
+  },
+): Promise<{ outletId: string; variantId: string; costCents: number }> {
+  const unit = await loadUnit(tx, input.stockUnitId);
+  if (!input.from.includes(unit.status)) {
+    throw new ConflictError(`${unitName(unit)} is ${UNIT_STATUS_LABELS[unit.status].toLowerCase()} — this cannot be done now`);
+  }
+  if (input.outletId && unit.outletId !== input.outletId) {
+    throw new ConflictError(`${unitName(unit)} is at another outlet`);
+  }
+  const variant = await loadVariant(tx, unit.variantId);
+  const wasSellable = isSellable(unit.status);
+  const willBeSellable = isSellable(input.to);
+  if (wasSellable && !willBeSellable) {
+    const balanceAfter = await decreaseLevel(tx, unit.outletId, unit.variantId, 1, variant.label);
+    await recordMovement(tx, {
+      outletId: unit.outletId,
+      variantId: unit.variantId,
+      stockUnitId: unit.id,
+      type: "HOLD",
+      quantity: -1,
+      balanceAfter,
+      unitCostCents: unit.costCents,
+      ref: input.ref,
+      userId: input.userId,
+      note: input.note ?? `${variant.label} → ${UNIT_STATUS_LABELS[input.to]}`,
+    });
+  }
+  await transitionUnit(tx, {
+    unit,
+    to: input.to,
+    changes: { statusNote: willBeSellable ? null : (input.statusNote?.trim() || null) },
+    ref: input.ref,
+    userId: input.userId,
+    note: input.note,
+  });
+  if (!wasSellable && willBeSellable) {
+    const balanceAfter = await increaseLevel(tx, unit.outletId, unit.variantId, 1);
+    await recordMovement(tx, {
+      outletId: unit.outletId,
+      variantId: unit.variantId,
+      stockUnitId: unit.id,
+      type: "RELEASE",
+      quantity: 1,
+      balanceAfter,
+      unitCostCents: unit.costCents,
+      ref: input.ref,
+      userId: input.userId,
+      note: input.note ?? `${variant.label} back in stock`,
+    });
+  }
+  return { outletId: unit.outletId, variantId: unit.variantId, costCents: unit.costCents };
+}
+
+export type UnitAction = "MARK_DEFECTIVE" | "WRITE_OFF" | "RESTORE" | "SEND_TO_REPAIR" | "PUT_ON_HOLD" | "BACK_TO_STOCK";
 
 /** Manual status change of one IMEI unit (adjustments). Returns the outlet the unit belongs to. */
 export async function changeUnitStatus(
   tx: TenantTx,
-  input: { stockUnitId: string; action: UnitAction; ref: DocumentRef; userId: string; note?: string | null },
+  input: { stockUnitId: string; action: UnitAction; statusNote?: string | null; ref: DocumentRef; userId: string; note?: string | null },
 ): Promise<void> {
   const unit = await loadUnit(tx, input.stockUnitId);
   const common = { ref: input.ref, userId: input.userId, note: input.note };
 
+  if (unit.status === "RESERVED") {
+    throw new ConflictError(`${unitName(unit)} is reserved for a customer order — cancel or complete the order first`);
+  }
+  if (input.action === "SEND_TO_REPAIR") {
+    await setUnitStatus(tx, { stockUnitId: unit.id, to: "IN_REPAIR", from: ["IN_STOCK", "DEFECTIVE"], statusNote: input.statusNote, ...common });
+    return;
+  }
+  if (input.action === "PUT_ON_HOLD") {
+    await setUnitStatus(tx, { stockUnitId: unit.id, to: "ON_HOLD", from: ["IN_STOCK"], statusNote: input.statusNote, ...common });
+    return;
+  }
+  if (input.action === "BACK_TO_STOCK") {
+    await setUnitStatus(tx, { stockUnitId: unit.id, to: "IN_STOCK", from: ["IN_REPAIR", "ON_HOLD"], ...common });
+    return;
+  }
+  if (input.action === "MARK_DEFECTIVE" && (unit.status === "IN_REPAIR" || unit.status === "ON_HOLD")) {
+    // already off sale: status only (e.g. the repairer could not fix it)
+    await setUnitStatus(tx, { stockUnitId: unit.id, to: "DEFECTIVE", from: ["IN_REPAIR", "ON_HOLD"], statusNote: input.statusNote, ...common });
+    return;
+  }
+  if (input.action === "WRITE_OFF" && unit.status === "ON_HOLD") {
+    // e.g. seized by the Police — already off sale, so no quantity movement
+    await transitionUnit(tx, { unit, to: "WRITTEN_OFF", changes: { statusNote: input.statusNote?.trim() || null }, ...common });
+    return;
+  }
   if (input.action === "MARK_DEFECTIVE" || (input.action === "WRITE_OFF" && unit.status === "IN_STOCK")) {
     await issueStock(tx, {
       outletId: unit.outletId,
@@ -675,7 +775,7 @@ export async function changeUnitStatus(
   if (unit.status !== "DEFECTIVE" && unit.status !== "WRITTEN_OFF") {
     throw new ConflictError(`${unitName(unit)} is ${UNIT_STATUS_LABELS[unit.status]} and cannot be restored`);
   }
-  await transitionUnit(tx, { unit, to: "IN_STOCK", ...common });
+  await transitionUnit(tx, { unit, to: "IN_STOCK", changes: { statusNote: null }, ...common });
   const variant = await loadVariant(tx, unit.variantId);
   const balanceAfter = await increaseLevel(tx, unit.outletId, unit.variantId, 1);
   await recordMovement(tx, {

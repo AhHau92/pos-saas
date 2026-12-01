@@ -186,6 +186,16 @@ test("unit state machine", () => {
   assert.equal(canTransition("SOLD", "IN_TRANSIT"), false);
   assert.equal(canTransition("WRITTEN_OFF", "SOLD"), false);
   for (const s of UNIT_STATUSES) assert.equal(canTransition(s, s), false);
+  // not for sale: reserved / in repair / on hold
+  assert.equal(canTransition("IN_STOCK", "RESERVED"), true);
+  assert.equal(canTransition("RESERVED", "SOLD"), false, "a reserved phone is released by its order first");
+  assert.equal(canTransition("RESERVED", "IN_TRANSIT"), false);
+  assert.equal(canTransition("IN_STOCK", "IN_REPAIR"), true);
+  assert.equal(canTransition("DEFECTIVE", "IN_REPAIR"), true);
+  assert.equal(canTransition("IN_REPAIR", "IN_STOCK"), true);
+  assert.equal(canTransition("IN_REPAIR", "SOLD"), false);
+  assert.equal(canTransition("ON_HOLD", "WRITTEN_OFF"), true);
+  assert.equal(canTransition("ON_HOLD", "IN_TRANSIT"), false);
 });
 
 test("transfer status: partial receipt, losses and returns", () => {

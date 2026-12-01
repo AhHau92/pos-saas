@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { NoAccess } from "@/components/no-access";
-import { Card, CardHeader, DetailList, PageHeader, StatusBadge } from "@/components/ui/primitives";
+import { buttonClass } from "@/components/ui/button";
+import { Alert, Card, CardHeader, DetailList, PageHeader, StatusBadge } from "@/components/ui/primitives";
 import { requireTenantContext } from "@/lib/auth/context";
 import { can } from "@/lib/auth/permissions";
 import { formatMoney } from "@/lib/money";
@@ -34,6 +35,8 @@ const REF_LABELS: Record<string, string> = {
   TRANSFER: "Transfer",
   ADJUSTMENT: "Adjustment",
   TRADE_IN: "Trade-in",
+  RESERVATION: "Reservation",
+  REPAIR: "Repair",
 };
 
 export default async function UnitDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -58,7 +61,21 @@ export default async function UnitDetailPage({ params }: { params: Promise<{ id:
           </span>
         }
         description={unit.label}
+        actions={
+          can(ctx.role, "inventory.adjust") && unit.status !== "SOLD" && unit.status !== "IN_TRANSIT" && unit.status !== "RESERVED" ? (
+            <Link href={`/inventory/adjustments/new?unit=${encodeURIComponent(unit.imei ?? unit.serialNumber ?? "")}`} className={buttonClass("secondary")}>
+              Change status
+            </Link>
+          ) : null
+        }
       />
+      {unit.status !== "IN_STOCK" && unit.status !== "SOLD" ? (
+        <Alert tone={unit.status === "WRITTEN_OFF" ? "red" : "amber"}>
+          Not for sale: <strong>{UNIT_STATUS_LABELS[unit.status]}</strong>
+          {unit.statusNote ? ` — ${unit.statusNote}` : ""}.
+          {unit.status === "IN_REPAIR" || unit.status === "ON_HOLD" ? " Use “Change status → Back to stock” when it can be sold again." : ""}
+        </Alert>
+      ) : null}
       <Card>
         <DetailList
           items={[

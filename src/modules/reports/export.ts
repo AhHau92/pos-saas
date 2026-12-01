@@ -144,6 +144,11 @@ export function stockReportWorkbook(report: StockReport): Uint8Array<ArrayBuffer
       rows: report.aging.map((a) => [a.label, a.units, $(a.costCents)]),
     },
     {
+      name: "Not for sale",
+      columns: [{ header: "Status", width: 16 }, { header: "Phones", type: "number" }, { header: "Cost", type: "money" }],
+      rows: report.notForSale.map((n) => [n.label, n.units, $(n.costCents)]),
+    },
+    {
       name: "Oldest phones",
       columns: [
         { header: "Product", width: 40 },

@@ -23,6 +23,16 @@ stateDiagram-v2
     IN_STOCK --> WRITTEN_OFF : 报损 / 遗失
     DEFECTIVE --> WRITTEN_OFF : 报废
     WRITTEN_OFF --> IN_STOCK : 找回 / 回收再入库
+    IN_STOCK --> RESERVED : 收订金预留
+    RESERVED --> IN_STOCK : 订单取消 / 结账前释放
+    IN_STOCK --> IN_REPAIR : 送修（店里或外面）
+    DEFECTIVE --> IN_REPAIR : 故障机送修
+    IN_REPAIR --> IN_STOCK : 修好
+    IN_REPAIR --> DEFECTIVE : 修不好
+    IN_STOCK --> ON_HOLD : 暂扣（待检查 / 清资料 / 展示机 / 警方 / 纠纷）
+    ON_HOLD --> IN_STOCK : 解除
+    ON_HOLD --> DEFECTIVE : 检查发现故障
+    ON_HOLD --> WRITTEN_OFF : 被扣押 / 遗失
 ```
 
 | 状态 | 意思 | 算不算"可售库存" | `outletId` 指的是 |
@@ -32,6 +42,14 @@ stateDiagram-v2
 | `SOLD` | 已卖出 | ❌ | 卖出的门店 |
 | `DEFECTIVE` | 故障 / 待维修 | ❌ | 所在门店 |
 | `WRITTEN_OFF` | 已报损 / 遗失 / 报废 | ❌ | 最后所在门店 |
+| `RESERVED` | 顾客付了订金，留给他 | ❌（只能由那张订单卖出） | 所在门店 |
+| `IN_REPAIR` | 我们自己的库存机送修中 | ❌ | 所属门店 |
+| `ON_HOLD` | 暂扣：待检查、待清资料、展示机、警方要求、纠纷… | ❌ | 所在门店 |
+
+- **只有 `IN_STOCK` 卖得出去**：POS 扫到其他状态的 IMEI 会显示「This unit is in repair (Ah Seng Repair) — it cannot be sold」。调货也只能调 `IN_STOCK`。
+- `StockUnit.statusNote`：为什么不能卖（送去哪里修、暂扣原因、留给哪张订单），回到库存时自动清空，IMEI 列表和 IMEI 页面都会显示。
+- 手动改状态：IMEI 页面按 **Change status**（或 Inventory → Adjustments → IMEI status）：送修、暂扣、回到库存、标记故障、报损。会建立一张库存调整单（原因 Repair / Hold），谁改的、什么时候都有记录。经理以上才可以操作。
+- `RESERVED` 不能手动改，只由订金 / 订单功能（订单取消 → 回到库存；顾客取货 → 先释放再卖出）改变。
 
 **允许的状态转换**写在 `src/modules/inventory/unit-state.ts`（有单元测试）。代码里任何状态变化都必须经过 `inventory` 模块，不允许直接 `update` StockUnit。
 
@@ -52,11 +70,14 @@ stateDiagram-v2
 | `ADJUSTMENT_IN` | + | 期初入库、盘盈、找回、维修完成 | `ADJUSTMENT` |
 | `TRADE_IN` | + | 向顾客收购旧机（换购 / 纯回收），成本 = 收购价 | `TRADE_IN` |
 | `ADJUSTMENT_OUT` | − | 盘亏、损坏、遗失、标记故障 | `ADJUSTMENT` |
+| `HOLD` | − | IMEI 暂停销售：预留 / 送修 / 暂扣 | `ADJUSTMENT` / `RESERVATION` / `REPAIR` |
+| `RELEASE` | + | IMEI 回到可售库存 | `ADJUSTMENT` / `RESERVATION` / `REPAIR` |
 
 - IMEI 商品：**每台一条**流水（`stockUnitId` 有值，数量 ±1）。
 - 配件：每张单据每个 SKU 一条流水（数量 ±N）。
 - `balanceAfter` = 这条流水之后，该门店该 SKU 的结存数量。
-- 不影响"可售数量"的变化（例如退款时直接判定故障：`SOLD → DEFECTIVE`；在途遗失：`IN_TRANSIT → WRITTEN_OFF`）不写流水，只写 `StockUnitEvent`。配件在途遗失的数量记在调货单明细 `lostQuantity`。
+- 不影响"可售数量"的变化（例如退款时直接判定故障：`SOLD → DEFECTIVE`；在途遗失：`IN_TRANSIT → WRITTEN_OFF`；`DEFECTIVE → IN_REPAIR`；`IN_REPAIR → DEFECTIVE`；`ON_HOLD → WRITTEN_OFF`）不写流水，只写 `StockUnitEvent`。
+- 离开 / 回到 `IN_STOCK` 的状态变化由 `setUnitStatus` 统一处理：自动写 `HOLD` / `RELEASE` 流水、改 `StockLevel`、清空或设定 `statusNote`。配件在途遗失的数量记在调货单明细 `lostQuantity`。
 
 > **Trade-in 入库**：用 `receiveStock(movementType: "TRADE_IN")`。IMEI 以前没见过 → 建新的 `StockUnit`；
 > 以前卖出过（`SOLD`）→ 同一个 `StockUnit` 重新入库（`SOLD → IN_STOCK`，型号 / 成色 / 成本更新），历史保留，
