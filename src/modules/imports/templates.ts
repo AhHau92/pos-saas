@@ -40,7 +40,7 @@ export const IMPORT_TEMPLATES: Record<ImportTypeKey, ImportTemplate> = {
     type: "PRODUCTS",
     label: "Products",
     sheet: "Products",
-    description: "Models and SKUs with prices. Import these first — stock needs the SKUs.",
+    description: "One product list shared by all outlets (models, SKUs, prices). Import it first — stock and transfers use these SKUs.",
     columns: [
       { key: "name", header: "Product name", required: true, aliases: ["product", "model", "name"], width: 28, help: "e.g. iPhone 16 Pro. Rows with the same name and brand become one product with several SKUs." },
       { key: "type", header: "Type", required: true, width: 12, help: "Phone (tracked by IMEI / serial), Accessory (counted by quantity) or Service (no stock)." },
@@ -60,9 +60,10 @@ export const IMPORT_TEMPLATES: Record<ImportTypeKey, ImportTemplate> = {
   },
   STOCK: {
     type: "STOCK",
-    label: "Opening stock",
+    label: "Opening stock (per outlet)",
     sheet: "Stock",
-    description: "What each outlet has now: one row per phone (IMEI), one row per accessory SKU with the quantity.",
+    description:
+      "One time, when you start: how many of each shared product every outlet has right now. One row per phone (IMEI), one row per accessory SKU with its quantity. After this, stock changes through purchases, transfers and sales.",
     columns: [
       { key: "outlet", header: "Outlet code", required: true, aliases: ["outlet", "store", "shop"], width: 10, help: "e.g. HQ, TPY — see the Outlets sheet." },
       { key: "sku", header: "SKU", required: true, width: 24, help: "Must already exist — see the SKU list sheet (import Products first)." },

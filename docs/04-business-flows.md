@@ -273,6 +273,9 @@ sequenceDiagram
 
 只有店主可以导入（`data.import`）：**Settings → Import from Excel**。按顺序：① 商品（Products）→ ② 期初库存（Opening stock）→ ③ 顾客（Customers）。
 
+- **商品资料是所有门店共用的一份**（`Product` / `ProductVariant` 没有门店栏位），所以调货时两边是同一个 SKU。
+- **库存才是按门店的**（`StockLevel`、`StockUnit.outletId`）。期初库存只在开始用系统时做一次：每一行写「哪间店、哪个 SKU、哪台 IMEI / 几个」；之后库存只通过采购收货、调货、销售、收购、库存调整改变。
+
 ```mermaid
 flowchart LR
     T[下载模板] --> F[在 Excel 填好]
