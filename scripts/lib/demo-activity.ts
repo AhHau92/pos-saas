@@ -334,17 +334,30 @@ export async function addDemoActivity(
     for (const l of lines) if (!l.kind) addQty(outletId, l.variantId, l.quantity);
     summary.deliveries += 1;
   };
-  const deliverPhones = (outletId: string, at: Date, perModel: [number, number], perRefurbished: [number, number]) =>
+  const ownUnitsOf = (outletId: string, variantId: string) => ownUnits.filter((u) => u.outletId === outletId && u.variantId === variantId).length;
+  /** First delivery: a full shelf. Weekly after that: top up the models / items running low. */
+  const deliverPhones = (outletId: string, at: Date, first: boolean) =>
     receive(outletId, phoneSupplier.id, at, [
-      ...newPhones.map((v) => ({ variantId: v.id, quantity: between(...perModel), unitCostCents: costOf(v, 0.86), kind: "NEW" as const })),
-      ...refurbished.map((v) => ({ variantId: v.id, quantity: between(...perRefurbished), unitCostCents: costOf(v, 0.72), kind: "REFURBISHED" as const })),
+      ...newPhones.map((v) => {
+        const have = ownUnitsOf(outletId, v.id);
+        return { variantId: v.id, quantity: first ? between(4, 6) : have < 2 ? between(3, 5) - have : 0, unitCostCents: costOf(v, 0.86), kind: "NEW" as const };
+      }),
+      ...refurbished.map((v) => {
+        const have = ownUnitsOf(outletId, v.id);
+        return { variantId: v.id, quantity: first ? between(2, 3) : have < 1 ? between(1, 2) : 0, unitCostCents: costOf(v, 0.72), kind: "REFURBISHED" as const };
+      }),
     ]);
-  const deliverAccessories = (outletId: string, at: Date, per: [number, number]) =>
+  const deliverAccessories = (outletId: string, at: Date, first: boolean) =>
     receive(
       outletId,
       accessorySupplier.id,
       at,
-      accessories.map((v) => ({ variantId: v.id, quantity: between(...per), unitCostCents: costOf(v, 0.3), kind: null })),
+      accessories.map((v) => ({
+        variantId: v.id,
+        quantity: first ? between(40, 60) : qtyOf(outletId, v.id) < 15 ? between(30, 45) : 0,
+        unitCostCents: costOf(v, 0.3),
+        kind: null,
+      })),
     );
 
   // ───────────── selling ─────────────
@@ -477,8 +490,10 @@ export async function addDemoActivity(
     await changeRepairStatus(ctx, created.id, { to: "QUOTED" });
     await changeRepairStatus(ctx, created.id, { to: "IN_PROGRESS" });
 
-    const quotedAt = new Date(at.getTime() + 5 * 60_000);
-    const approvedAt = new Date(at.getTime() + between(15, 90) * 60_000);
+    // a job taken in just now cannot have been quoted / approved in the future
+    const later = (minutes: number) => new Date(Math.max(at.getTime(), Math.min(at.getTime() + minutes * 60_000, now.getTime() - 60_000)));
+    const quotedAt = later(5);
+    const approvedAt = later(between(15, 90));
     const readyIndex = dayIndex + between(0, 2);
     const readyAt = readyIndex === dayIndex ? new Date(approvedAt.getTime() + between(60, 240) * 60_000) : timeOn(Math.min(readyIndex, lastIndex), 660, 1200);
     const ready = readyIndex <= lastIndex && readyAt.getTime() < now.getTime() && readyAt.getTime() > approvedAt.getTime();
@@ -547,17 +562,14 @@ export async function addDemoActivity(
   };
 
   // ───────────── day by day, in time order ─────────────
-  const midIndex = Math.floor(days / 2);
   for (let index = 0; index < days; index++) {
     const weekend = isWeekend(index);
     const events: PlannedEvent[] = [];
     for (const outlet of outlets) {
-      if (index === 0) {
-        events.push({ at: timeOn(0, 540, 570), run: (at) => deliverPhones(outlet.id, at, [4, 6], [2, 3]) });
-        events.push({ at: timeOn(0, 575, 600), run: (at) => deliverAccessories(outlet.id, at, [40, 60]) });
-      } else if (index === midIndex) {
-        events.push({ at: timeOn(index, 540, 570), run: (at) => deliverPhones(outlet.id, at, [3, 5], [1, 2]) });
-        events.push({ at: timeOn(index, 575, 600), run: (at) => deliverAccessories(outlet.id, at, [20, 35]) });
+      // deliveries come before opening: the first day, then every 7 days for what is running low
+      if (index % 7 === 0) {
+        events.push({ at: timeOn(index, 540, 570), run: (at) => deliverPhones(outlet.id, at, index === 0) });
+        events.push({ at: timeOn(index, 575, 600), run: (at) => deliverAccessories(outlet.id, at, index === 0) });
       }
       const salesToday = weekend ? between(3, 7) : between(1, 5);
       for (let i = 0; i < salesToday; i++) events.push({ at: timeOn(index), run: (at) => sell(outlet.id, at, index) });
