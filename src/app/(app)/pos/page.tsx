@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { OpenDrawerForm } from "@/components/cash/open-drawer-form";
 import { NoAccess } from "@/components/no-access";
 import { PosTerminal } from "@/components/pos/pos-terminal";
@@ -49,13 +48,6 @@ export default async function PosPage() {
   return (
     <div className="space-y-4">
       {methods.length === 0 ? <Alert tone="amber">No payment methods are active. Ask the owner to add one in Settings.</Alert> : null}
-      {drawer.open ? (
-        <div className="-mb-2 flex justify-end text-xs text-slate-500">
-          <Link href="/cash" className="hover:text-indigo-600 hover:underline">
-            Cash drawer {drawer.open.number} · open since {formatDateTime(drawer.open.openedAt)} · cash in / out, close →
-          </Link>
-        </div>
-      ) : null}
       <PosTerminal
         key={ctx.outletId}
         currency={profile.currency}
@@ -67,6 +59,7 @@ export default async function PosPage() {
         mailEnabled={isMailConfigured()}
         canTradeIn={can(ctx.role, "tradeins.create")}
         tradeInRules={{ requireSellerId: profile.tradeInRequireSellerId, requirePoliceCheck: profile.tradeInRequirePoliceCheck }}
+        drawerLabel={drawer.open ? `${drawer.open.number} · since ${formatDateTime(drawer.open.openedAt)}` : null}
       />
     </div>
   );

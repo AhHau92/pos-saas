@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   draftTotal,
@@ -37,6 +38,8 @@ type Props = {
   /** The user may take the customer's old device(s) as part payment */
   canTradeIn: boolean;
   tradeInRules: TradeInRules;
+  /** Open cash drawer at this outlet, e.g. "CS-2026-00001 · since 1 Dec 2026, 12:32 pm" */
+  drawerLabel: string | null;
 };
 
 type CartLine = {
@@ -81,6 +84,7 @@ export function PosTerminal({
   mailEnabled,
   canTradeIn,
   tradeInRules,
+  drawerLabel,
 }: Props) {
   const money = (cents: number) => formatMoney(cents, currency);
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -507,11 +511,18 @@ export function PosTerminal({
         <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
             <h2 className="text-sm font-semibold">Cart · {outletLabel}</h2>
-            {cart.length > 0 ? (
-              <button type="button" className="text-xs text-rose-600 hover:underline" onClick={() => setCart([])}>
-                Clear
-              </button>
-            ) : null}
+            <div className="flex items-center gap-4">
+              {drawerLabel ? (
+                <Link href="/cash" className="flex items-center gap-1 text-xs text-slate-500 hover:text-indigo-600" title="Cash in / out, close drawer">
+                  <Icon name="cash" className="h-4 w-4" /> Drawer {drawerLabel}
+                </Link>
+              ) : null}
+              {cart.length > 0 ? (
+                <button type="button" className="text-xs text-rose-600 hover:underline" onClick={() => setCart([])}>
+                  Clear
+                </button>
+              ) : null}
+            </div>
           </div>
           {cart.length === 0 ? (
             <div className="px-4 py-14 text-center text-sm text-slate-500">Scan an IMEI or search for a product to start.</div>
