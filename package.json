@@ -21,6 +21,7 @@
     "tenant:create": "tsx scripts/tenant-create.ts",
     "setup": "tsx scripts/setup.ts",
     "seed:demo": "tsx scripts/seed-demo.ts",
+    "demo:activity": "tsx scripts/demo-activity.ts",
     "inventory:check": "tsx scripts/check-inventory.ts",
     "mail:test": "tsx scripts/mail-test.ts"
   },

@@ -15,6 +15,8 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
 - `npm run prisma:generate` — after any schema change
 - `npm run tenants:sync` / `npm run db:push:control` — apply schema changes (v1 uses `prisma db push`)
 - `npm run inventory:check -- --tenant demo` — verify inventory invariants after touching stock code
+- `npm run demo:activity` — demo shop only: ~30 days of made-up activity through the services, then backdated
+  (`scripts/lib/demo-activity.ts`). When a service's input or rules change, keep this script working.
 
 ## Architecture rules (modular monolith)
 

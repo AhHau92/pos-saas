@@ -1,0 +1,638 @@
+/**
+ * About a month of shop activity for the DEMO shop, so the dashboard, reports (incl. "By type"), lists and stock
+ * history have something to show: deliveries, sales at every outlet (new / refurbished / used phones, accessories,
+ * services), buy-backs, repairs (collected and still open), a few refunds, and an open reservation and pre-order today.
+ *
+ * Every document is made through the module services, so stock, ledger, IMEI history and documents stay consistent
+ * (`npm run inventory:check` passes). Then — demo tool only, real code never does this — the dates of what was just
+ * made are moved into the past (its own documents, their ledger rows and unit history), and the running "Balance" of
+ * the stock movements is recounted in date order.
+ *
+ * It sells only the stock it delivered itself (your own test stock and documents are not touched), and takes card /
+ * NETS / PayNow only, so no cash drawer count changes.
+ */
+import type { Role } from "@/lib/auth/permissions";
+import type { TenantDb } from "@/lib/db/tenant";
+import type { ServiceContext } from "@/lib/service-context";
+import { REPAIR_SERVICE_SKU } from "@/lib/system-skus";
+import { addDays, startOfDay, toDateInputValue } from "@/lib/time";
+import { getOutletTax } from "@/modules/outlets";
+import { createProduct } from "@/modules/products";
+import { createPurchaseOrder, createSupplier, receivePurchaseOrder } from "@/modules/purchasing";
+import {
+  addRepairLine,
+  changeRepairStatus,
+  checkout,
+  closeCashDrawer,
+  createBuyBack,
+  createOrder,
+  createRepairJob,
+  listPaymentMethods,
+  openCashDrawer,
+  priceLines,
+  refundSale,
+  type PaymentMethodDTO,
+} from "@/modules/sales";
+import { getBusinessProfile } from "@/modules/settings";
+import { demoImei } from "./demo-imei";
+
+/** Written on every demo sale, purchase order and buy-back (and used to see that the activity was added). */
+export const DEMO_ACTIVITY_NOTE = "Demo activity";
+
+/** Made-up customers. The numbers start with 0000 — not real numbers, so nobody gets a WhatsApp by mistake. */
+const CUSTOMERS = [
+  "Tan Wei Ming",
+  "Nur Aisyah",
+  "Lim Jia Hui",
+  "Rajesh Kumar",
+  "Chen Xiao Ling",
+  "Muhammad Faiz",
+  "Wong Kai Xin",
+  "Priya Nair",
+  "Lee Jun Jie",
+  "Siti Rahmah",
+  "Ng Hui Min",
+  "Daniel Teo",
+  "Goh Mei Ling",
+  "Arun Pillai",
+  "Koh Zhi Hao",
+  "Farah Hassan",
+  "Jonathan Ong",
+  "Yeo Shu Fen",
+].map((name, i) => ({ name, phone: `+65 0000 ${1101 + i}` }));
+
+const REPAIR_DEVICES = ["iPhone 11", "iPhone 12", "iPhone 13 Pro", "iPhone 14", "Galaxy S22", "Galaxy A54", "Redmi Note 12", "Pixel 7", "iPad (9th gen)"];
+
+/** Typical jobs: price ranges in dollars (incl. GST where charged) */
+const REPAIR_JOBS: {
+  problem: string;
+  labour: string;
+  labourDollars: [number, number];
+  part: { name: string; dollars: [number, number] } | null;
+  screenCracked: boolean;
+}[] = [
+  { problem: "Screen cracked after a drop, touch still works", labour: "Screen replacement", labourDollars: [30, 50], part: { name: "Display assembly", dollars: [90, 220] }, screenCracked: true },
+  { problem: "Battery drains fast, shuts down at 20%", labour: "Battery replacement", labourDollars: [20, 30], part: { name: "Battery", dollars: [40, 70] }, screenCracked: false },
+  { problem: "Not charging unless the cable is held at an angle", labour: "Charging port repair", labourDollars: [25, 40], part: { name: "Charging port flex", dollars: [25, 45] }, screenCracked: false },
+  { problem: "Back glass cracked", labour: "Back glass replacement", labourDollars: [40, 60], part: { name: "Back glass", dollars: [30, 60] }, screenCracked: false },
+  { problem: "Caller cannot be heard during calls", labour: "Earpiece replacement", labourDollars: [25, 35], part: { name: "Earpiece speaker", dollars: [20, 35] }, screenCracked: false },
+  { problem: "Phone is slow — wants a data backup and reset", labour: "Software check and data backup", labourDollars: [30, 60], part: null, screenCracked: false },
+];
+
+/** Small seeded random generator (mulberry32). */
+function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+type PhoneKind = "NEW" | "REFURBISHED" | "USED";
+/** A phone this run put into stock and has not sold yet */
+type OwnUnit = { id: string; imei: string; variantId: string; outletId: string; kind: PhoneKind; priceCents: number };
+type SaleLine = { variantId: string; stockUnitId?: string; quantity: number; unitPriceCents: number; discountCents?: number };
+type PlannedEvent = { at: Date; run: (at: Date) => Promise<void> };
+type LedgerRef = "GOODS_RECEIPT" | "SALE" | "REFUND" | "TRADE_IN";
+
+export type DemoActivitySummary = {
+  from: string;
+  to: string;
+  outlets: string[];
+  addedProducts: string[];
+  deliveries: number;
+  sales: number;
+  salesCents: number;
+  buyBacks: number;
+  repairs: number;
+  repairsCollected: number;
+  refunds: number;
+  orders: string[];
+};
+
+export async function addDemoActivity(
+  db: TenantDb,
+  options: { days: number; log: (line: string) => void },
+): Promise<DemoActivitySummary> {
+  const { days, log } = options;
+  const random = seeded(20261201 + (await db.sale.count()));
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)];
+  const between = (min: number, max: number) => min + Math.floor(random() * (max - min + 1));
+  const chance = (p: number) => random() < p;
+  const roundTo = (cents: number, step: number) => Math.max(step, Math.round(cents / step) * step);
+
+  // ───────────── who, where, how they pay ─────────────
+  const users = await db.user.findMany({ where: { isActive: true }, orderBy: { createdAt: "asc" } });
+  const owner = users.find((u) => u.role === "OWNER");
+  if (!owner) throw new Error("This shop has no active owner user");
+  const managers = users.filter((u) => u.role !== "CASHIER");
+  const outlets = await db.outlet.findMany({ where: { isActive: true }, orderBy: { createdAt: "asc" } });
+  if (outlets.length === 0) throw new Error("This shop has no active outlet");
+  const ctxFor = (outletId: string, user: { id: string; role: Role } = owner): ServiceContext => ({
+    db,
+    userId: user.id,
+    role: user.role,
+    outletId,
+  });
+  /** Staff working at the outlet (its cashiers, or a manager / the owner) */
+  const staffAt = (outletId: string) => {
+    const here = users.filter((u) => u.defaultOutletId === outletId || u.role !== "CASHIER");
+    return pick(here.length > 0 ? here : users);
+  };
+  const manager = () => pick(managers.length > 0 ? managers : [owner]);
+
+  const methods = (await listPaymentMethods(db)).filter((m) => !m.isCash);
+  if (methods.length === 0) throw new Error("Add a non-cash payment method first (Settings → Payment methods), e.g. NETS or PayNow");
+  const methodNamed = (pattern: RegExp) => methods.find((m) => pattern.test(m.name));
+  const payNow = methodNamed(/paynow/i) ?? methods[0];
+  const tenderFor = (phone: boolean): PaymentMethodDTO => {
+    const weights: [RegExp, number][] = phone
+      ? [[/card/i, 5], [/paynow/i, 3], [/nets/i, 2], [/atome|bnpl/i, 1]]
+      : [[/nets/i, 4], [/card/i, 3], [/paynow/i, 3], [/wallet/i, 1]];
+    const pool = weights.flatMap(([pattern, weight]) => {
+      const method = methodNamed(pattern);
+      return method ? Array.from({ length: weight }, () => method) : [];
+    });
+    return pick(pool.length > 0 ? pool : methods);
+  };
+
+  const profile = await getBusinessProfile(db);
+  const taxOf = new Map<string, { taxRateBps: number; taxInclusive: boolean }>();
+  for (const outlet of outlets) taxOf.set(outlet.id, await getOutletTax(db, outlet.id, profile));
+  const totalOf = (outletId: string, lines: SaleLine[]) => {
+    const tax = taxOf.get(outletId)!;
+    const priced = lines.map((l) => ({ quantity: l.quantity, unitPriceCents: l.unitPriceCents, discountCents: l.discountCents ?? 0 }));
+    return priceLines(priced, tax.taxRateBps, tax.taxInclusive).totalCents;
+  };
+
+  const summary: DemoActivitySummary = {
+    from: "",
+    to: "",
+    outlets: outlets.map((o) => o.code),
+    addedProducts: [],
+    deliveries: 0,
+    sales: 0,
+    salesCents: 0,
+    buyBacks: 0,
+    repairs: 0,
+    repairsCollected: 0,
+    refunds: 0,
+    orders: [],
+  };
+
+  // ───────────── what is sold ─────────────
+  // a refurbished model, so every row of "Sales by type" has something (only when the shop has none)
+  const refurbishedCount = await db.productVariant.count({
+    where: { condition: "REFURBISHED", isActive: true, product: { type: "SERIALIZED", isActive: true } },
+  });
+  const refurbSku = "APL-IP14-128-MID-R";
+  if (refurbishedCount === 0 && !(await db.productVariant.findUnique({ where: { sku: refurbSku } }))) {
+    // same brand / category as an iPhone already in the shop (they may have been renamed), else by name
+    const iphone = await db.product.findFirst({ where: { type: "SERIALIZED", name: { startsWith: "iPhone" } }, orderBy: { createdAt: "asc" } });
+    await createProduct(ctxFor(outlets[0].id), {
+      name: "iPhone 14",
+      type: "SERIALIZED",
+      ...(iphone ? { brandId: iphone.brandId, categoryId: iphone.categoryId } : { brandName: "Apple", categoryName: "Smartphone" }),
+      variants: [{ sku: refurbSku, color: "Midnight", storage: "128GB", condition: "REFURBISHED", priceCents: 79900, costCents: 0 }],
+    });
+    summary.addedProducts.push(`iPhone 14 128GB Midnight, refurbished (${refurbSku})`);
+  }
+
+  const variants = await db.productVariant.findMany({
+    where: { isActive: true, priceCents: { gt: 0 }, product: { isActive: true, isSystem: false } },
+    include: { product: true },
+    orderBy: { sku: "asc" },
+  });
+  const phones = variants.filter((v) => v.product.type === "SERIALIZED");
+  const newPhones = phones.filter((v) => v.condition === "NEW").slice(0, 8);
+  const refurbished = phones.filter((v) => v.condition === "REFURBISHED").slice(0, 3);
+  const usedModels = phones.filter((v) => v.condition === "USED").slice(0, 4);
+  const accessories = variants.filter((v) => v.product.type === "NON_SERIALIZED").slice(0, 10);
+  const accessoryIds = accessories.map((v) => v.id);
+  const services = variants.filter((v) => v.product.type === "SERVICE").slice(0, 3);
+  if (newPhones.length === 0 || accessories.length === 0) {
+    throw new Error("The shop needs at least one new phone (tracked by IMEI) and one accessory — run npm run setup, or add products first");
+  }
+  const costOf = (v: { costCents: number; priceCents: number }, share: number) => (v.costCents > 0 ? v.costCents : roundTo(v.priceCents * share, 100));
+
+  // IMEIs nobody has used yet
+  const takenImeis = new Set((await db.stockUnit.findMany({ where: { imei: { not: null } }, select: { imei: true } })).map((u) => u.imei ?? ""));
+  let imeiSeq = 100000 + between(0, 8000) * 100;
+  const nextImei = () => {
+    let imei = demoImei(imeiSeq++);
+    while (takenImeis.has(imei)) imei = demoImei(imeiSeq++);
+    takenImeis.add(imei);
+    return imei;
+  };
+
+  // ───────────── dates ─────────────
+  const now = new Date();
+  const firstDay = addDays(startOfDay(now), -(days - 1));
+  const lastIndex = days - 1;
+  const dayAt = (index: number) => addDays(firstDay, index);
+  summary.from = toDateInputValue(firstDay);
+  summary.to = toDateInputValue(now);
+  /** A moment on that day between `from` and `to` (minutes after midnight) — never in the future */
+  const timeOn = (index: number, from = 630, to = 1260) => {
+    const at = new Date(dayAt(index).getTime() + between(from, to) * 60_000 + between(0, 59) * 1000);
+    return at.getTime() < now.getTime() ? at : new Date(now.getTime() - between(2, 40) * 60_000);
+  };
+  const isWeekend = (index: number) => {
+    const [y, m, d] = toDateInputValue(dayAt(index)).split("-").map(Number);
+    const weekday = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+    return weekday === 0 || weekday === 6;
+  };
+
+  // ───────────── moving what was just made into the past ─────────────
+  const moveLedger = async (refType: LedgerRef, refId: string, at: Date) => {
+    await db.inventoryMovement.updateMany({ where: { refType, refId }, data: { createdAt: at } });
+    await db.stockUnitEvent.updateMany({ where: { refType, refId }, data: { createdAt: at } });
+  };
+  const moveCustomer = async (customerId: string | null | undefined, at: Date) => {
+    if (customerId) await db.customer.updateMany({ where: { id: customerId, createdAt: { gt: at } }, data: { createdAt: at } });
+  };
+  const moveSale = async (saleId: string, at: Date) => {
+    const sale = await db.sale.update({ where: { id: saleId }, data: { createdAt: at }, select: { customerId: true } });
+    await db.payment.updateMany({ where: { saleId }, data: { createdAt: at } });
+    await moveLedger("SALE", saleId, at);
+    await moveCustomer(sale.customerId, at);
+  };
+
+  // ───────────── the stock this run owns ─────────────
+  const ownUnits: OwnUnit[] = [];
+  const ownQty = new Map<string, number>();
+  const qtyKey = (outletId: string, variantId: string) => `${outletId}:${variantId}`;
+  const qtyOf = (outletId: string, variantId: string) => ownQty.get(qtyKey(outletId, variantId)) ?? 0;
+  const addQty = (outletId: string, variantId: string, n: number) => ownQty.set(qtyKey(outletId, variantId), qtyOf(outletId, variantId) + n);
+  const takeUnit = (outletId: string, kinds: PhoneKind[]): OwnUnit | null => {
+    const here = ownUnits.filter((u) => u.outletId === outletId && kinds.includes(u.kind));
+    if (here.length === 0) return null;
+    const unit = pick(here);
+    ownUnits.splice(ownUnits.indexOf(unit), 1);
+    return unit;
+  };
+
+  // ───────────── cash drawers: the POS sells only with the drawer open ─────────────
+  const openedHere: { outletId: string; sessionId: string; openingCents: number }[] = [];
+  if (profile.cashRequireOpenDrawer) {
+    for (const outlet of outlets) {
+      if (await db.cashSession.findUnique({ where: { openOutletId: outlet.id } })) continue;
+      const last = await db.cashSession.findFirst({ where: { outletId: outlet.id, status: "CLOSED" }, orderBy: { closedAt: "desc" } });
+      const openingCents = last?.leftInDrawerCents ?? 20000;
+      const session = await openCashDrawer(ctxFor(outlet.id), { openingCents, note: "Opened for npm run demo:activity" });
+      openedHere.push({ outletId: outlet.id, sessionId: session.id, openingCents });
+    }
+  }
+
+  // ───────────── deliveries ─────────────
+  const suppliers = await db.supplier.findMany({ where: { isActive: true }, orderBy: { createdAt: "asc" } });
+  const phoneSupplier =
+    suppliers.find((s) => /distribut/i.test(s.name)) ??
+    suppliers[0] ??
+    (await createSupplier(ctxFor(outlets[0].id), { name: "Demo Distributor Pte Ltd", phone: "6000 1000" }));
+  const accessorySupplier = suppliers.find((s) => /accessor/i.test(s.name)) ?? phoneSupplier;
+  const priceById = new Map(variants.map((v) => [v.id, v.priceCents]));
+
+  const receive = async (
+    outletId: string,
+    supplierId: string,
+    at: Date,
+    items: { variantId: string; quantity: number; unitCostCents: number; kind: PhoneKind | null }[],
+  ) => {
+    const lines = items.filter((i) => i.quantity > 0);
+    if (lines.length === 0) return;
+    const ctx = ctxFor(outletId, manager());
+    const po = await createPurchaseOrder(ctx, {
+      supplierId,
+      outletId,
+      submit: true,
+      notes: DEMO_ACTIVITY_NOTE,
+      items: lines.map(({ variantId, quantity, unitCostCents }) => ({ variantId, quantity, unitCostCents })),
+    });
+    const kindOf = new Map(lines.map((l) => [l.variantId, l.kind]));
+    const poItems = await db.purchaseOrderItem.findMany({ where: { purchaseOrderId: po.id } });
+    const imeis = new Map(poItems.map((i) => [i.id, kindOf.get(i.variantId) ? Array.from({ length: i.quantity }, () => nextImei()) : null]));
+    const receipt = await receivePurchaseOrder(ctx, po.id, {
+      notes: `Delivery order DO-${between(10000, 99999)}`,
+      lines: poItems.map((i) => ({ purchaseOrderItemId: i.id, quantity: i.quantity, units: imeis.get(i.id)?.map((imei) => ({ imei })) })),
+    });
+    const orderedAt = addDays(at, -between(1, 3));
+    await db.purchaseOrder.update({ where: { id: po.id }, data: { createdAt: orderedAt, orderedAt } });
+    await db.goodsReceipt.update({ where: { id: receipt.goodsReceiptId }, data: { receivedAt: at } });
+    await moveLedger("GOODS_RECEIPT", receipt.goodsReceiptId, at);
+    const allImeis = [...imeis.values()].flatMap((list) => list ?? []);
+    if (allImeis.length > 0) {
+      const units = await db.stockUnit.findMany({ where: { imei: { in: allImeis } }, select: { id: true, imei: true, variantId: true } });
+      await db.stockUnit.updateMany({ where: { id: { in: units.map((u) => u.id) } }, data: { createdAt: at } });
+      for (const u of units) {
+        ownUnits.push({ id: u.id, imei: u.imei ?? "", variantId: u.variantId, outletId, kind: kindOf.get(u.variantId) ?? "NEW", priceCents: priceById.get(u.variantId) ?? 0 });
+      }
+    }
+    for (const l of lines) if (!l.kind) addQty(outletId, l.variantId, l.quantity);
+    summary.deliveries += 1;
+  };
+  const deliverPhones = (outletId: string, at: Date, perModel: [number, number], perRefurbished: [number, number]) =>
+    receive(outletId, phoneSupplier.id, at, [
+      ...newPhones.map((v) => ({ variantId: v.id, quantity: between(...perModel), unitCostCents: costOf(v, 0.86), kind: "NEW" as const })),
+      ...refurbished.map((v) => ({ variantId: v.id, quantity: between(...perRefurbished), unitCostCents: costOf(v, 0.72), kind: "REFURBISHED" as const })),
+    ]);
+  const deliverAccessories = (outletId: string, at: Date, per: [number, number]) =>
+    receive(
+      outletId,
+      accessorySupplier.id,
+      at,
+      accessories.map((v) => ({ variantId: v.id, quantity: between(...per), unitCostCents: costOf(v, 0.3), kind: null })),
+    );
+
+  // ───────────── selling ─────────────
+  const accessorySales: { saleId: string; saleItemId: string; outletId: string; dayIndex: number; methodId: string }[] = [];
+
+  const sell = async (outletId: string, at: Date, dayIndex: number) => {
+    const lines: SaleLine[] = [];
+    const addAccessories = (count: number) => {
+      for (let i = 0; i < count; i++) {
+        const v = pick(accessories);
+        const quantity = chance(0.15) ? 2 : 1;
+        if (lines.some((l) => l.variantId === v.id) || qtyOf(outletId, v.id) < quantity) continue;
+        addQty(outletId, v.id, -quantity);
+        lines.push({ variantId: v.id, quantity, unitPriceCents: v.priceCents });
+      }
+    };
+    const addService = () => {
+      if (services.length === 0) return;
+      const s = pick(services);
+      if (!lines.some((l) => l.variantId === s.id)) lines.push({ variantId: s.id, quantity: 1, unitPriceCents: s.priceCents });
+    };
+
+    let phone = false;
+    const r = random();
+    if (r < 0.3) {
+      const unit = takeUnit(outletId, ["NEW"]);
+      if (unit) {
+        phone = true;
+        const discountCents = chance(0.3) ? between(2, 8) * 1000 : 0;
+        lines.push({ variantId: unit.variantId, stockUnitId: unit.id, quantity: 1, unitPriceCents: unit.priceCents, discountCents: Math.min(discountCents, unit.priceCents) });
+        if (chance(0.65)) addAccessories(between(1, 2));
+        if (chance(0.25)) addService();
+      }
+    } else if (r < 0.4) {
+      const unit = takeUnit(outletId, ["USED", "REFURBISHED"]);
+      if (unit) {
+        phone = true;
+        lines.push({ variantId: unit.variantId, stockUnitId: unit.id, quantity: 1, unitPriceCents: unit.priceCents });
+        if (chance(0.5)) addAccessories(1);
+      }
+    } else if (r < 0.92) {
+      addAccessories(between(1, 3));
+    } else {
+      addAccessories(1);
+      addService();
+    }
+    if (lines.length === 0) addAccessories(2);
+    if (lines.length === 0) return;
+
+    const method = tenderFor(phone);
+    const customer = chance(phone ? 0.85 : 0.3) ? pick(CUSTOMERS) : null;
+    const totalCents = totalOf(outletId, lines);
+    const sale = await checkout(ctxFor(outletId, staffAt(outletId)), {
+      lines,
+      payments: [{ paymentMethodId: method.id, amountCents: totalCents }],
+      customer,
+      notes: DEMO_ACTIVITY_NOTE,
+    });
+    await moveSale(sale.id, at);
+    summary.sales += 1;
+    summary.salesCents += totalCents;
+    if (lines.some((l) => accessoryIds.includes(l.variantId))) {
+      const item = await db.saleItem.findFirst({ where: { saleId: sale.id, variantId: { in: accessoryIds } }, select: { id: true } });
+      if (item) accessorySales.push({ saleId: sale.id, saleItemId: item.id, outletId, dayIndex, methodId: method.id });
+    }
+  };
+
+  // ───────────── buy-backs: used phones into stock (sold later) ─────────────
+  const buyBack = async (outletId: string, at: Date) => {
+    if (usedModels.length === 0) return;
+    const v = pick(usedModels);
+    const seller = pick(CUSTOMERS);
+    const grade = pick(["A", "A", "B", "B", "B", "C"] as const);
+    const share = grade === "A" ? 0.62 : grade === "B" ? 0.55 : 0.45;
+    const identifier = nextImei();
+    const tradeIn = await createBuyBack(ctxFor(outletId, staffAt(outletId)), {
+      seller: {
+        name: seller.name,
+        phone: seller.phone,
+        idType: "NRIC",
+        idNumber: `${pick(["S", "T"])}${between(1000000, 9999999)}${pick([..."ABCDEFGHIZJ"])}`,
+        address: `Blk ${between(100, 899)} Demo Street ${between(11, 99)}, #${String(between(2, 15)).padStart(2, "0")}-${between(10, 99)}, Singapore`,
+      },
+      devices: [
+        {
+          variantId: v.id,
+          identifier,
+          grade,
+          batteryHealth: between(78, 95),
+          checklist: { accountRemoved: true, powersOn: true, screenOk: grade !== "C", bodyOk: grade === "A", camerasOk: true, biometricsOk: true, audioOk: true, networkOk: true },
+          priceCents: roundTo(v.priceCents * share, 1000),
+        },
+      ],
+      policeScreened: true,
+      paymentMethodId: (methodNamed(/paynow/i) ?? methodNamed(/bank/i) ?? methods[0]).id,
+      notes: DEMO_ACTIVITY_NOTE,
+    });
+    const moved = await db.tradeIn.update({ where: { id: tradeIn.id }, data: { createdAt: at }, select: { customerId: true } });
+    await moveLedger("TRADE_IN", tradeIn.id, at);
+    await moveCustomer(moved.customerId, at);
+    const unit = await db.stockUnit.findUnique({ where: { imei: identifier }, select: { id: true } });
+    if (unit) {
+      await db.stockUnit.update({ where: { id: unit.id }, data: { createdAt: at } });
+      const sellShare = grade === "A" ? 1 : grade === "B" ? 0.92 : 0.82;
+      ownUnits.push({ id: unit.id, imei: identifier, variantId: v.id, outletId, kind: "USED", priceCents: roundTo(v.priceCents * sellShare, 1000) });
+    }
+    summary.buyBacks += 1;
+  };
+
+  // ───────────── repairs: taken in → quoted → repaired → collected and paid 1–3 days later ─────────────
+  const collections: { jobId: string; outletId: string; at: Date; dayIndex: number }[] = [];
+  const takeInRepair = async (outletId: string, at: Date, dayIndex: number) => {
+    const customer = pick(CUSTOMERS);
+    const job = pick(REPAIR_JOBS);
+    const ctx = ctxFor(outletId, staffAt(outletId));
+    const labourCents = roundTo(between(...job.labourDollars) * 100, 500);
+    const partCents = job.part ? roundTo(between(...job.part.dollars) * 100, 500) : 0;
+    const created = await createRepairJob(ctx, {
+      customer,
+      device: pick(REPAIR_DEVICES),
+      problem: job.problem,
+      condition: { powersOn: "YES", screenCracked: job.screenCracked ? "YES" : "NO", waterDamage: "NO" },
+      accessories: chance(0.3) ? "Phone case" : null,
+      estimateCents: labourCents + partCents,
+    });
+    await addRepairLine(ctx, created.id, { kind: "LABOUR", description: job.labour, quantity: 1, priceCents: labourCents });
+    if (job.part) {
+      await addRepairLine(ctx, created.id, { kind: "PART_OTHER", description: job.part.name, quantity: 1, priceCents: partCents, costCents: roundTo(partCents * 0.45, 100) });
+    }
+    await changeRepairStatus(ctx, created.id, { to: "QUOTED" });
+    await changeRepairStatus(ctx, created.id, { to: "IN_PROGRESS" });
+
+    const quotedAt = new Date(at.getTime() + 5 * 60_000);
+    const approvedAt = new Date(at.getTime() + between(15, 90) * 60_000);
+    const readyIndex = dayIndex + between(0, 2);
+    const readyAt = readyIndex === dayIndex ? new Date(approvedAt.getTime() + between(60, 240) * 60_000) : timeOn(Math.min(readyIndex, lastIndex), 660, 1200);
+    const ready = readyIndex <= lastIndex && readyAt.getTime() < now.getTime() && readyAt.getTime() > approvedAt.getTime();
+    if (ready) await changeRepairStatus(ctx, created.id, { to: "READY", outcome: "REPAIRED" });
+
+    const moved = await db.repairJob.update({
+      where: { id: created.id },
+      data: { createdAt: at, quotedAt, approvedAt, ...(ready ? { readyAt } : {}) },
+      select: { customerId: true },
+    });
+    await moveCustomer(moved.customerId, at);
+    await db.repairLine.updateMany({ where: { jobId: created.id }, data: { createdAt: at } });
+    const timeline: Partial<Record<string, Date>> = { RECEIVED: at, QUOTED: quotedAt, IN_PROGRESS: approvedAt, READY: readyAt };
+    for (const update of await db.repairUpdate.findMany({ where: { jobId: created.id }, select: { id: true, status: true } })) {
+      const when = timeline[update.status];
+      if (when) await db.repairUpdate.update({ where: { id: update.id }, data: { createdAt: when } });
+    }
+    summary.repairs += 1;
+
+    // most customers collect 1–3 days after "ready"; the latest ones are still waiting (or still being repaired)
+    const collectIndex = readyIndex + between(1, 3);
+    if (ready && collectIndex <= lastIndex) {
+      const collectAt = timeOn(collectIndex, 780, 1260);
+      if (collectAt.getTime() > readyAt.getTime()) collections.push({ jobId: created.id, outletId, at: collectAt, dayIndex: collectIndex });
+    }
+  };
+  const collectRepair = async (jobId: string, outletId: string, at: Date) => {
+    const job = await db.repairJob.findUnique({ where: { id: jobId }, include: { lines: true } });
+    const variant = await db.productVariant.findUnique({ where: { sku: REPAIR_SERVICE_SKU }, select: { id: true } });
+    if (!job || job.status !== "READY" || !variant) return;
+    const chargeCents = job.lines.reduce((sum, l) => sum + l.priceCents * l.quantity, 0);
+    if (chargeCents === 0) return;
+    const lines: SaleLine[] = [{ variantId: variant.id, quantity: 1, unitPriceCents: chargeCents }];
+    const totalCents = totalOf(outletId, lines);
+    const sale = await checkout(ctxFor(outletId, staffAt(outletId)), {
+      repairId: jobId,
+      lines,
+      payments: [{ paymentMethodId: tenderFor(false).id, amountCents: totalCents }],
+      notes: DEMO_ACTIVITY_NOTE,
+    });
+    await moveSale(sale.id, at);
+    await db.repairJob.update({ where: { id: jobId }, data: { collectedAt: at } });
+    await db.repairUpdate.updateMany({ where: { jobId, status: "COLLECTED" }, data: { createdAt: at } });
+    summary.sales += 1;
+    summary.salesCents += totalCents;
+    summary.repairsCollected += 1;
+  };
+
+  // ───────────── now and then an accessory comes back (refund, back into stock) ─────────────
+  const refundOne = async (outletId: string, at: Date, dayIndex: number) => {
+    const candidates = accessorySales.filter((s) => s.outletId === outletId && s.dayIndex < dayIndex && s.dayIndex >= dayIndex - 7);
+    if (candidates.length === 0) return;
+    const chosen = pick(candidates);
+    accessorySales.splice(accessorySales.indexOf(chosen), 1);
+    const item = await db.saleItem.findUnique({ where: { id: chosen.saleItemId } });
+    if (!item || item.refundedQuantity >= item.quantity) return;
+    const refund = await refundSale(ctxFor(outletId, manager()), chosen.saleId, {
+      items: [{ saleItemId: item.id, quantity: 1, disposition: "RESTOCK" }],
+      paymentMethodId: chosen.methodId,
+      reason: pick(["Customer changed mind", "Bought the wrong model", "Bought it twice"]),
+    });
+    await db.refund.update({ where: { id: refund.id }, data: { createdAt: at } });
+    await moveLedger("REFUND", refund.id, at);
+    addQty(outletId, item.variantId, 1);
+    summary.refunds += 1;
+  };
+
+  // ───────────── day by day, in time order ─────────────
+  const midIndex = Math.floor(days / 2);
+  for (let index = 0; index < days; index++) {
+    const weekend = isWeekend(index);
+    const events: PlannedEvent[] = [];
+    for (const outlet of outlets) {
+      if (index === 0) {
+        events.push({ at: timeOn(0, 540, 570), run: (at) => deliverPhones(outlet.id, at, [4, 6], [2, 3]) });
+        events.push({ at: timeOn(0, 575, 600), run: (at) => deliverAccessories(outlet.id, at, [40, 60]) });
+      } else if (index === midIndex) {
+        events.push({ at: timeOn(index, 540, 570), run: (at) => deliverPhones(outlet.id, at, [3, 5], [1, 2]) });
+        events.push({ at: timeOn(index, 575, 600), run: (at) => deliverAccessories(outlet.id, at, [20, 35]) });
+      }
+      const salesToday = weekend ? between(3, 7) : between(1, 5);
+      for (let i = 0; i < salesToday; i++) events.push({ at: timeOn(index), run: (at) => sell(outlet.id, at, index) });
+      if (chance(0.28)) events.push({ at: timeOn(index), run: (at) => buyBack(outlet.id, at) });
+      if (chance(0.35)) events.push({ at: timeOn(index, 660, 1140), run: (at) => takeInRepair(outlet.id, at, index) });
+      if (chance(0.07)) events.push({ at: timeOn(index), run: (at) => refundOne(outlet.id, at, index) });
+    }
+    for (const c of collections.filter((c) => c.dayIndex === index)) events.push({ at: c.at, run: (at) => collectRepair(c.jobId, c.outletId, at) });
+    events.sort((a, b) => a.at.getTime() - b.at.getTime());
+    const salesBefore = summary.sales;
+    for (const event of events) await event.run(event.at);
+    log(`  ${toDateInputValue(dayAt(index))}${weekend ? " (weekend)" : ""}: ${summary.sales - salesBefore} sale(s)`);
+  }
+
+  // ───────────── today: an open reservation and an open pre-order ─────────────
+  const first = outlets[0];
+  const reserved = takeUnit(first.id, ["NEW"]);
+  if (reserved) {
+    const accessory = accessories.find((v) => qtyOf(first.id, v.id) > 0);
+    if (accessory) addQty(first.id, accessory.id, -1);
+    const order = await createOrder(ctxFor(first.id, staffAt(first.id)), {
+      kind: "RESERVE",
+      customer: CUSTOMERS[3],
+      items: [
+        { kind: "unit", identifier: reserved.imei, unitPriceCents: reserved.priceCents },
+        ...(accessory ? [{ kind: "variant", variantId: accessory.id, quantity: 1, unitPriceCents: accessory.priceCents }] : []),
+      ],
+      holdUntil: toDateInputValue(addDays(now, 3)),
+      notes: "Collecting after payday",
+      deposit: { paymentMethodId: payNow.id, amountCents: 10000 },
+    });
+    summary.orders.push(order.number);
+  }
+  const scarce = [...newPhones].sort(
+    (a, b) => ownUnits.filter((u) => u.outletId === first.id && u.variantId === a.id).length - ownUnits.filter((u) => u.outletId === first.id && u.variantId === b.id).length,
+  )[0];
+  const preorder = await createOrder(ctxFor(first.id, staffAt(first.id)), {
+    kind: "PREORDER",
+    customer: CUSTOMERS[8],
+    items: [{ kind: "variant", variantId: scarce.id, quantity: 1, unitPriceCents: scarce.priceCents }],
+    notes: "Call when it arrives",
+    deposit: { paymentMethodId: payNow.id, amountCents: 30000 },
+  });
+  summary.orders.push(preorder.number);
+
+  // ───────────── drawers opened for this run: close them again (no cash was taken) ─────────────
+  for (const opened of openedHere) {
+    await closeCashDrawer(ctxFor(opened.outletId), {
+      sessionId: opened.sessionId,
+      countedCents: opened.openingCents,
+      leftInDrawerCents: opened.openingCents,
+      note: "Closed after npm run demo:activity (card / NETS / PayNow only)",
+    });
+  }
+
+  // ───────────── a sale dated before its drawer was opened does not belong to that drawer (none of it was cash) ─────────────
+  await db.$executeRaw`
+    UPDATE "Sale" AS s SET "cashSessionId" = NULL FROM "CashSession" AS c
+    WHERE s."cashSessionId" = c.id AND s."createdAt" < c."openedAt"`;
+  await db.$executeRaw`
+    UPDATE "Refund" AS r SET "cashSessionId" = NULL FROM "CashSession" AS c
+    WHERE r."cashSessionId" = c.id AND r."createdAt" < c."openedAt"`;
+  await db.$executeRaw`
+    UPDATE "TradeIn" AS t SET "cashSessionId" = NULL FROM "CashSession" AS c
+    WHERE t."cashSessionId" = c.id AND t."createdAt" < c."openedAt"`;
+
+  // ───────────── stock movements: running balance in date order ─────────────
+  await db.$executeRaw`
+    UPDATE "InventoryMovement" AS m
+    SET "balanceAfter" = s.running
+    FROM (
+      SELECT id, (SUM(quantity) OVER (PARTITION BY "outletId", "variantId" ORDER BY "createdAt", id))::int AS running
+      FROM "InventoryMovement"
+    ) AS s
+    WHERE m.id = s.id AND m."balanceAfter" <> s.running`;
+
+  return summary;
+}
