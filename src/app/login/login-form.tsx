@@ -10,7 +10,7 @@ const SHOP_KEY = "pos.shopCode";
 
 export function LoginForm() {
   const [shopCode, setShopCode] = useState("");
-  const [email, setEmail] = useState("");
+  const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,7 +29,7 @@ export function LoginForm() {
     setBusy(true);
     setError(null);
     try {
-      await apiRequest("/api/auth/login", { body: { shopCode, email, password }, noAuthRedirect: true });
+      await apiRequest("/api/auth/login", { body: { shopCode, login, password }, noAuthRedirect: true });
       try {
         window.localStorage.setItem(SHOP_KEY, shopCode.trim().toLowerCase());
       } catch {
@@ -55,8 +55,16 @@ export function LoginForm() {
           required
         />
       </Field>
-      <Field label="Email">
-        <input className={inputClass} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required />
+      <Field label="Login ID" hint="Or your email">
+        <input
+          className={inputClass}
+          value={login}
+          onChange={(e) => setLogin(e.target.value)}
+          autoComplete="username"
+          autoCapitalize="none"
+          autoCorrect="off"
+          required
+        />
       </Field>
       <Field label="Password">
         <input

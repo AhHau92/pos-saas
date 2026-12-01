@@ -8,13 +8,14 @@ import { requireTenantContext } from "@/lib/auth/context";
 import { can } from "@/lib/auth/permissions";
 import { formatDateTime } from "@/lib/time";
 import { ADJUSTMENT_REASON_LABELS, listAdjustments, type AdjustmentReasonValue } from "@/modules/inventory";
+import { outletScope } from "@/lib/outlet-filter";
 
 export const metadata: Metadata = { title: "Stock adjustments" };
 
 export default async function AdjustmentsPage() {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "inventory.adjust")) return <NoAccess />;
-  const adjustments = await listAdjustments(ctx.db, 100);
+  if (!can(ctx.access, "inventory.adjust")) return <NoAccess />;
+  const adjustments = await listAdjustments(ctx.db, 100, outletScope(ctx, "all").filter);
   return (
     <div>
       <PageHeader

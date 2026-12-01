@@ -4,6 +4,7 @@ import { NotFoundError } from "@/lib/errors";
 import { normalizePhone } from "./customers.service";
 import { netDeposit } from "./orders";
 import { repairTotals, type RepairStatusValue } from "./repairs";
+import { outletWhere, type OutletFilter } from "@/lib/outlet-filter";
 
 export type CustomerListItem = {
   id: string;
@@ -100,18 +101,21 @@ export type CustomerDetail = {
   repairs: { id: string; number: string; createdAt: string; status: RepairStatusValue; device: string; problem: string; chargeCents: number }[];
 };
 
-export async function getCustomerDetail(db: TenantTx, id: string): Promise<CustomerDetail> {
+/** `outlets`: only history at these outlets (the outlets the user works at; default every outlet) */
+export async function getCustomerDetail(db: TenantTx, id: string, outlets: OutletFilter = {}): Promise<CustomerDetail> {
+  const at = outletWhere(outlets);
   const c = await db.customer.findUnique({
     where: { id },
     include: {
       sales: {
+        where: at,
         orderBy: { createdAt: "desc" },
         take: 200,
         include: { outlet: true, items: true },
       },
-      tradeIns: { orderBy: { createdAt: "desc" }, take: 100, include: { _count: { select: { items: true } } } },
-      orders: { orderBy: { createdAt: "desc" }, take: 100, include: { payments: { select: { kind: true, amountCents: true } } } },
-      repairJobs: { orderBy: { createdAt: "desc" }, take: 100, include: { lines: { select: { quantity: true, priceCents: true, costCents: true } } } },
+      tradeIns: { where: at, orderBy: { createdAt: "desc" }, take: 100, include: { _count: { select: { items: true } } } },
+      orders: { where: at, orderBy: { createdAt: "desc" }, take: 100, include: { payments: { select: { kind: true, amountCents: true } } } },
+      repairJobs: { where: at, orderBy: { createdAt: "desc" }, take: 100, include: { lines: { select: { quantity: true, priceCents: true, costCents: true } } } },
     },
   });
   if (!c) throw new NotFoundError("Customer not found");

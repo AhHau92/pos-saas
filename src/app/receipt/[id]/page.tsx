@@ -3,8 +3,9 @@ import { ReceiptView } from "@/components/receipt/receipt-view";
 import { requireTenantContext } from "@/lib/auth/context";
 import { can } from "@/lib/auth/permissions";
 import { firstParam, type SearchParams } from "@/lib/page";
-import { getReceiptData } from "@/modules/sales";
+import { getReceiptData, getSaleOutletId } from "@/modules/sales";
 import { PrintControls } from "./print-controls";
+import { worksAt } from "@/lib/service-context";
 
 export const metadata: Metadata = { title: "Receipt" };
 
@@ -20,9 +21,11 @@ export default async function ReceiptPage({
   searchParams: SearchParams;
 }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "sales.view")) return <p className="p-6 text-sm text-slate-600">You do not have access to receipts.</p>;
+  if (!can(ctx.access, "sales.view")) return <p className="p-6 text-sm text-slate-600">You do not have access to receipts.</p>;
   const { id } = await params;
   const sp = await searchParams;
+  const outletId = await getSaleOutletId(ctx.db, id);
+  if (outletId && !worksAt(ctx, outletId)) return <p className="p-6 text-sm text-slate-600">This belongs to an outlet you do not work at.</p>;
   const receipt = await getReceiptData(ctx.db, id);
 
   return (

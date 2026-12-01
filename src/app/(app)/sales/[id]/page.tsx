@@ -12,22 +12,22 @@ import { formatDateTime } from "@/lib/time";
 import { getReceiptShare, getSaleDetail, listPaymentMethods } from "@/modules/sales";
 import { ReceiptPanel } from "./receipt-panel";
 import { RefundPanel } from "./refund-panel";
+import { worksAt } from "@/lib/service-context";
 
 export const metadata: Metadata = { title: "Sale" };
 
 export default async function SaleDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "sales.view")) return <NoAccess />;
+  if (!can(ctx.access, "sales.view")) return <NoAccess />;
   const { id } = await params;
-  const [sale, methods, share] = await Promise.all([
-    getSaleDetail(ctx.db, id),
-    listPaymentMethods(ctx.db),
-    getReceiptShare(ctx, id, await receiptLinkBase(ctx.tenant.slug)),
-  ]);
+  const sale = await getSaleDetail(ctx.db, id);
+  // staff see the sales of the outlets they work at
+  if (!worksAt(ctx, sale.outlet.id)) return <NoAccess />;
+  const [methods, share] = await Promise.all([listPaymentMethods(ctx.db), getReceiptShare(ctx, id, await receiptLinkBase(ctx.tenant.slug))]);
   // currency and tax name come from the sale's snapshot, not from today's settings
   const money = (c: number) => formatMoney(c, sale.currency);
-  const canRefund = can(ctx.role, "sales.refund") && sale.status !== "REFUNDED";
-  const showCost = can(ctx.role, "reports.view");
+  const canRefund = can(ctx.access, "sales.refund") && sale.status !== "REFUNDED";
+  const showCost = can(ctx.access, "reports.view");
 
   return (
     <div className="space-y-6">

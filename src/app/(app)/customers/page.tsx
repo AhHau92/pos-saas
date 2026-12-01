@@ -19,7 +19,7 @@ const LIMIT = 200;
 
 export default async function CustomersPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "customers.manage")) return <NoAccess />;
+  if (!can(ctx.access, "customers.manage")) return <NoAccess />;
   const sp = await searchParams;
   const q = firstParam(sp.q);
   const [profile, rows] = await Promise.all([getBusinessProfile(ctx.db), listCustomers(ctx.db, { q, take: LIMIT })]);

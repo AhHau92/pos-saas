@@ -4,6 +4,7 @@ import { NotFoundError } from "@/lib/errors";
 import { variantLabel, type ProductTypeValue } from "@/modules/products";
 import { normalizeIdentifier } from "./imei";
 import type { UnitStatus } from "./unit-state";
+import { outletCondition, outletWhere, type OutletFilter } from "@/lib/outlet-filter";
 
 // ───────────── stock per outlet ─────────────
 
@@ -326,12 +327,12 @@ export type MovementListItem = {
 
 export async function listMovements(
   db: TenantTx,
-  options: { outletId?: string; variantId?: string; from?: Date; to?: Date; q?: string; take?: number } = {},
+  options: OutletFilter & { variantId?: string; from?: Date; to?: Date; q?: string; take?: number } = {},
 ): Promise<MovementListItem[]> {
   const q = options.q?.trim();
   const rows = await db.inventoryMovement.findMany({
     where: {
-      outletId: options.outletId,
+      outletId: outletCondition(options),
       variantId: options.variantId,
       createdAt: options.from || options.to ? { gte: options.from, lt: options.to } : undefined,
       ...(q
@@ -378,8 +379,9 @@ export type AdjustmentListItem = {
   user: string;
 };
 
-export async function listAdjustments(db: TenantTx, take = 50): Promise<AdjustmentListItem[]> {
+export async function listAdjustments(db: TenantTx, take = 50, outlets: OutletFilter = {}): Promise<AdjustmentListItem[]> {
   const rows = await db.stockAdjustment.findMany({
+    where: outletWhere(outlets),
     include: { outlet: true, createdBy: true },
     orderBy: { createdAt: "desc" },
     take,

@@ -9,7 +9,7 @@ import type { Prisma } from "@/generated/tenant/client";
 import type { TenantTx } from "@/lib/db/tenant";
 import { nextDocumentNumber } from "@/lib/doc-number";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
-import { assertCan, type ServiceContext } from "@/lib/service-context";
+import { assertCan, assertWorksAt, type ServiceContext } from "@/lib/service-context";
 import { REPAIR_SERVICE_SKU } from "@/lib/system-skus";
 import { parseDateInput } from "@/lib/time";
 import { centsSchema, emptyToNull, idSchema, optionalText, parseInput, quantitySchema, requiredText } from "@/lib/validation";
@@ -62,10 +62,12 @@ function cleanIdentifier(value: string | null | undefined): string | null {
 
 const ref = (job: { id: string; number: string }): DocumentRef => ({ refType: "REPAIR", refId: job.id, refNo: job.number });
 
-async function lockJob(tx: TenantTx, id: string) {
+/** Locks the job for the change; only staff of the job's outlet may change it. */
+async function lockJob(tx: TenantTx, ctx: ServiceContext, id: string) {
   await tx.$queryRaw`SELECT id FROM "RepairJob" WHERE id = ${id} FOR UPDATE`;
   const job = await tx.repairJob.findUnique({ where: { id }, include: { lines: true, customer: true } });
   if (!job) throw new NotFoundError("Repair job not found");
+  assertWorksAt(ctx, job.outletId, "this repair's outlet");
   return job;
 }
 
@@ -147,7 +149,7 @@ export async function updateRepairDetails(ctx: ServiceContext, jobId: string, in
   const data = parseInput(detailsSchema, input);
   const expectedAt = readDate(data.expectedAt, "Expected ready");
   return ctx.db.$transaction(async (tx) => {
-    const job = await lockJob(tx, jobId);
+    const job = await lockJob(tx, ctx, jobId);
     assertActive(job);
     await tx.repairJob.update({
       where: { id: job.id },
@@ -185,7 +187,7 @@ export async function changeRepairStatus(ctx: ServiceContext, jobId: string, inp
   const data = parseInput(statusSchema, input);
   const expectedAt = readDate(data.expectedAt, "Expected ready");
   return ctx.db.$transaction(async (tx) => {
-    const job = await lockJob(tx, jobId);
+    const job = await lockJob(tx, ctx, jobId);
     assertActive(job);
     const from = job.status;
     const to = data.to;
@@ -256,7 +258,7 @@ export async function addRepairNote(ctx: ServiceContext, jobId: string, input: u
   assertCan(ctx, "repairs.manage");
   const data = parseInput(noteSchema, input);
   return ctx.db.$transaction(async (tx) => {
-    const job = await lockJob(tx, jobId);
+    const job = await lockJob(tx, ctx, jobId);
     await logUpdate(tx, ctx, job.id, job.status, data.note);
     return { ok: true as const };
   });
@@ -279,7 +281,7 @@ export async function addRepairLine(ctx: ServiceContext, jobId: string, input: u
   assertCan(ctx, "repairs.manage");
   const data = parseInput(lineSchema, input);
   return ctx.db.$transaction(async (tx) => {
-    const job = await lockJob(tx, jobId);
+    const job = await lockJob(tx, ctx, jobId);
     assertActive(job);
     if (job.status === "READY") throw new ConflictError(`${job.number} is ready for pickup — reopen it to change the charges`);
 
@@ -336,7 +338,7 @@ export async function addRepairLine(ctx: ServiceContext, jobId: string, input: u
 export async function removeRepairLine(ctx: ServiceContext, jobId: string, lineId: string): Promise<{ ok: true }> {
   assertCan(ctx, "repairs.manage");
   return ctx.db.$transaction(async (tx) => {
-    const job = await lockJob(tx, jobId);
+    const job = await lockJob(tx, ctx, jobId);
     assertActive(job);
     if (job.status === "READY") throw new ConflictError(`${job.number} is ready for pickup — reopen it to change the charges`);
     const line = job.lines.find((l) => l.id === lineId);
@@ -366,7 +368,7 @@ export async function handBackRepair(ctx: ServiceContext, jobId: string, input: 
   assertCan(ctx, "repairs.manage");
   const data = parseInput(z.object({ note: optionalText(500) }), input ?? {});
   return ctx.db.$transaction(async (tx) => {
-    const job = await lockJob(tx, jobId);
+    const job = await lockJob(tx, ctx, jobId);
     if (job.status !== "READY") throw new ConflictError(`${job.number} is not ready for pickup`);
     if (job.outletId !== ctx.outletId) throw new ValidationError(`${job.number} is collected at its own outlet — switch outlet first`);
     if (repairTotals(job.lines, 0).chargeCents > 0) throw new ValidationError("There is a charge — collect it at the POS");
@@ -381,7 +383,7 @@ export async function cancelRepair(ctx: ServiceContext, jobId: string, input: un
   assertCan(ctx, "repairs.cancel");
   const data = parseInput(z.object({ reason: requiredText(300) }), input);
   return ctx.db.$transaction(async (tx) => {
-    const job = await lockJob(tx, jobId);
+    const job = await lockJob(tx, ctx, jobId);
     assertActive(job);
     await tx.repairJob.update({ where: { id: job.id }, data: { status: "CANCELLED", cancelReason: data.reason, collectedAt: new Date() } });
     await logUpdate(tx, ctx, job.id, "CANCELLED", data.reason);
@@ -404,7 +406,7 @@ export async function prepareRepairCollection(
   lines: { variantId: string; quantity: number; unitPriceCents: number }[],
 ): Promise<RepairCollection> {
   assertCan(ctx, "repairs.manage");
-  const job = await lockJob(tx, jobId);
+  const job = await lockJob(tx, ctx, jobId);
   if (job.status !== "READY") throw new ConflictError(`Repair ${job.number} is ${REPAIR_STATUS_LABELS[job.status].toLowerCase()}, not ready for pickup`);
   if (job.outletId !== ctx.outletId) throw new ValidationError(`Repair ${job.number} is collected at its own outlet — switch outlet first`);
   const variant = await ensureRepairServiceVariant(tx);

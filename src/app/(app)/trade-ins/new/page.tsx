@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "New buy-back" };
 
 export default async function NewTradeInPage() {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "tradeins.create")) return <NoAccess />;
+  if (!can(ctx.access, "tradeins.create")) return <NoAccess />;
   const [profile, methods] = await Promise.all([getBusinessProfile(ctx.db), listPaymentMethods(ctx.db)]);
   return (
     <div>

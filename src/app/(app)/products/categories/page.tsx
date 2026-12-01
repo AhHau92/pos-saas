@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Categories" };
 
 export default async function CategoriesPage() {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "products.view")) return <NoAccess />;
+  if (!can(ctx.access, "products.view")) return <NoAccess />;
   const entries = await listCategories(ctx.db);
   return (
     <div>
@@ -18,7 +18,7 @@ export default async function CategoriesPage() {
         title="Categories"
         description="One list for every product (used by reports and filters). Rename here and every product shows the new name; merge duplicates."
       />
-      <CatalogManager kind="category" entries={entries} canManage={can(ctx.role, "products.manage")} />
+      <CatalogManager kind="category" entries={entries} canManage={can(ctx.access, "products.manage")} />
     </div>
   );
 }

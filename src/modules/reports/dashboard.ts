@@ -32,10 +32,12 @@ export type DashboardData = {
 
 export async function getDashboard(
   db: TenantTx,
-  options: { outletId: string; allOutlets: boolean; now?: Date },
+  /** allOutlets: every outlet in `outletIds` (the user's outlets; null = every outlet) instead of the current one */
+  options: { outletId: string; allOutlets: boolean; outletIds?: readonly string[] | null; now?: Date },
 ): Promise<DashboardData> {
   const start = startOfDay(options.now ?? new Date());
-  const outletFilter = options.allOutlets ? {} : { outletId: options.outletId };
+  const mine = options.outletIds ?? null;
+  const outletFilter = !options.allOutlets ? { outletId: options.outletId } : mine ? { outletId: { in: [...mine] } } : {};
   const salesWhere = { ...outletFilter, createdAt: { gte: start } };
 
   const [sales, refunds, payments, tradeIns, outlets, units, levels, lowStock, incoming, recent] = await Promise.all([
@@ -43,7 +45,7 @@ export async function getDashboard(
     db.refund.findMany({ where: { ...outletFilter, createdAt: { gte: start } } }),
     db.payment.findMany({ where: { sale: salesWhere } }),
     db.tradeIn.findMany({ where: { ...outletFilter, createdAt: { gte: start } } }),
-    db.outlet.findMany({ where: { isActive: true }, orderBy: { code: "asc" } }),
+    db.outlet.findMany({ where: { isActive: true, ...(mine ? { id: { in: [...mine] } } : {}) }, orderBy: { code: "asc" } }),
     db.stockUnit.aggregate({
       where: { status: "IN_STOCK", ...outletFilter },
       _sum: { costCents: true },

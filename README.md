@@ -25,7 +25,7 @@
 - **钱箱 / 现金管理**：每间店开钱箱（opening balance）才可以卖、Cash in / out 记录开销和存银行、关钱箱按面额盲点、
   自动算应有现金和差额（Over / Short）、历史报告、Dashboard 看各店钱箱
 - **SaaS**：平台管理后台（开通租户、暂停 / 启用）、套餐限制（门店数 / 员工数）
-- **权限**：店主 OWNER / 经理 MANAGER / 收银员 CASHIER（收银员只能在自己的门店）
+- **员工与权限**：登录 ID（或 email）登录；角色可以自己改和新增（Settings → Roles）；每个员工只在自己的门店操作、只看到自己门店的单据和报表（库存数量所有门店都看得到）
 
 ## 快速开始（本地测试）
 
@@ -79,11 +79,13 @@ npm run dev
 
 ### Demo 账号
 
-| 用途 | 网址 | 店铺代码 | Email | 密码 |
+| 用途 | 网址 | 店铺代码 | 登录 ID（或 Email） | 密码 |
 | --- | --- | --- | --- | --- |
-| 店主 | /login | `demo` | owner@example.com | demo1234 |
-| 经理 | /login | `demo` | manager@example.com | demo1234 |
-| 收银员（Toa Payoh） | /login | `demo` | cashier@example.com | demo1234 |
+| 店主（所有门店） | /login | `demo` | `owner`（owner@example.com） | demo1234 |
+| 经理（只管 HQ） | /login | `demo` | `mandy`（manager@example.com） | demo1234 |
+| 收银员（只在 Toa Payoh） | /login | `demo` | `cathy`（cashier@example.com） | demo1234 |
+
+> 从旧版本升级的 demo 店铺：登录 ID 是 email @ 前面那段，即 `owner`、`manager`、`cashier`（Settings → Users 可以改）。
 | 平台管理员 | /platform | – | `.env` 的 PLATFORM_ADMIN_EMAIL | `.env` 的 PLATFORM_ADMIN_PASSWORD |
 
 ### 建议测试流程
@@ -134,7 +136,11 @@ npm run dev
 21. **报表按类型**：Reports → Sales & profit 最上面的 **By type**：新机、二手机、配件、维修各卖了多少、占多少销售和毛利（Excel 也有 By type 工作表）。
     报表没数据的话，先执行 `npm run demo:activity`：给 demo 店铺加上最近 30 天的示范营业数据（进货、各分店销售、回收、维修、退款，
     今天还有一张预留和一张预购），再选 **Last 30 days**
-22. 终端执行 `npm run inventory:check`，确认库存数据全部一致
+22. **员工与门店**：owner 登录 → **Settings → Users** → 新增一个人（登录 ID `tina`，角色 Cashier，只勾 ORC）→ 登出，用 `tina` 登录：
+    左上角只有 ORC、Sales / 报表只看到 ORC 的单；Inventory → Stock by outlet 还是看得到每间店的库存。
+    再用 `mandy`（只管 HQ）登录 → Purchasing → New purchase order：收货门店只能选 HQ；Sales、Reports 只有 HQ 的资料。
+    **Settings → Roles** → New role「Technician」，Start from 不选，只勾 Repairs 那组 → 把 tina 改成 Technician → 她下一个页面就没有 POS 了
+23. 终端执行 `npm run inventory:check`，确认库存数据全部一致
 
 ## 电子收据（Email）设定
 

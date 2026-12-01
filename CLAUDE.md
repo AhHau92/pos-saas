@@ -30,13 +30,17 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
    `$transaction`**, passing `tx`, so the document and the stock change commit together.
 4. Never `update` a `StockUnit.status` directly — all transitions go through `transitionUnit` (state machine in
    `src/modules/inventory/unit-state.ts`, with compare-and-set). Keep the invariants in `docs/03-inventory-states.md` §3.
-5. Services receive a `ServiceContext` (`db`, `userId`, `role`, `outletId`, `limits`), validate input with Zod
-   (`parseInput`) and check permissions with `assertCan(ctx, "<permission>")`. Permissions live in
-   `src/lib/auth/permissions.ts`.
+5. Services receive a `ServiceContext` (`db`, `userId`, `access`, `outletId`, `outletIds`, `limits`), validate input with
+   Zod (`parseInput`) and check permissions with `assertCan(ctx, "<permission>")`. Permission keys live in
+   `src/lib/auth/permissions.ts` (`PERMISSION_DEFS`); roles are rows (`Role`, editable in Settings → Roles).
+   Anything that changes a document of an outlet checks `assertWorksAt(ctx, outletId)` (staff work only at their
+   outlets); scripts use `systemContext()`.
 6. API routes (`src/app/api/**/route.ts`) are thin: `tenantRoute(async ({ req, ctx, params }) => service(ctx, await readJson(req)))`.
    Throw `AppError` subclasses from `src/lib/errors.ts`; the wrapper maps them to HTTP status codes.
 7. Every page calls `requireTenantContext()` (or `requirePlatformAdmin()`) itself — layouts are not enough because
-   they do not re-run on client navigation. Hide UI with `can(role, permission)`, but enforcement is in services.
+   they do not re-run on client navigation. Hide UI with `can(ctx.access, permission)`, but enforcement is in services.
+   Detail pages of an outlet's document return `<NoAccess />` unless `worksAt(ctx, doc.outletId)`; lists / reports
+   filter with `outletScope(ctx, param)` + `OutletFilter` (`src/lib/outlet-filter.ts`). Stock levels stay visible for all outlets.
 8. `reports` is read-only and may query across tables.
 
 ## Multi-tenancy
@@ -101,6 +105,9 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
   to them by id — never copy the name onto a product. Names are unique ignoring case / extra spaces; rename, merge
   (moves products, deletes the duplicate) and delete-if-unused go through `catalog.service`; imports use
   `findOrCreateCatalogEntry`.
+- Users (`src/modules/users`, owner only): login ID `username` (or email), a `Role` (Owner = everything, cannot change;
+  owner-only permissions are never given to other roles), outlets via `UserOutlet` or `allOutlets`. Role and outlets are
+  read on every request (`loadUserAccess`), so changes apply on the next page.
 - This is a SaaS for many phone shops: shop-specific rules are settings with sensible Singapore defaults, not code.
 - Prisma 7: import the client and types from `@/generated/tenant/client`, enums from `@/generated/tenant/enums`.
   Clients use the `@prisma/adapter-pg` driver adapter. Generated code is in `src/generated/` (git-ignored).

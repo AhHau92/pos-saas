@@ -9,6 +9,8 @@ import { can } from "@/lib/auth/permissions";
 import { firstParam, type SearchParams } from "@/lib/page";
 import { addDays, formatDateTime, parseDateInput, toDateInputValue } from "@/lib/time";
 import { listMovements } from "@/modules/inventory";
+import { OutletFilterField } from "@/components/outlet-filter-field";
+import { outletScope } from "@/lib/outlet-filter";
 
 export const metadata: Metadata = { title: "Stock ledger" };
 
@@ -30,17 +32,17 @@ const TYPE_LABELS: Record<string, string> = {
 
 export default async function MovementsPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "inventory.view")) return <NoAccess />;
+  if (!can(ctx.access, "inventory.view")) return <NoAccess />;
   const sp = await searchParams;
   const defaultFrom = toDateInputValue(addDays(new Date(), -7));
   const fromValue = firstParam(sp.from) ?? defaultFrom;
   const toValue = firstParam(sp.to) ?? toDateInputValue(new Date());
   const toStart = parseDateInput(toValue);
-  const outletParam = firstParam(sp.outlet);
-  const outletId = outletParam === "all" ? undefined : (outletParam ?? ctx.outletId);
+  // the ledger of the outlets the user works at (stock levels of every outlet are on "Stock by outlet")
+  const scope = outletScope(ctx, firstParam(sp.outlet));
   const q = firstParam(sp.q);
   const movements = await listMovements(ctx.db, {
-    outletId,
+    ...scope.filter,
     q,
     from: parseDateInput(fromValue) ?? undefined,
     to: toStart ? addDays(toStart, 1) : undefined,
@@ -57,16 +59,7 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
         <FilterField label="To">
           <input type="date" name="to" defaultValue={toValue} className={inputClass} />
         </FilterField>
-        <FilterField label="Outlet">
-          <select name="outlet" defaultValue={outletParam ?? ctx.outletId} className={selectClass}>
-            <option value="all">All outlets</option>
-            {ctx.outlets.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.code} · {o.name}
-              </option>
-            ))}
-          </select>
-        </FilterField>
+        <OutletFilterField scope={scope} ctx={ctx} />
         <FilterField label="Search">
           <input name="q" defaultValue={q} placeholder="Doc no., SKU, product, IMEI" className={`${inputClass} w-64`} />
         </FilterField>

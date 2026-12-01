@@ -13,6 +13,8 @@ import { firstParam, type SearchParams } from "@/lib/page";
 import { formatDate } from "@/lib/time";
 import { listPurchaseOrders, type PurchaseOrderStatusValue } from "@/modules/purchasing";
 import { getBusinessProfile } from "@/modules/settings";
+import { OutletFilterField } from "@/components/outlet-filter-field";
+import { outletScope } from "@/lib/outlet-filter";
 
 export const metadata: Metadata = { title: "Purchase orders" };
 
@@ -20,12 +22,14 @@ const STATUSES: PurchaseOrderStatusValue[] = ["DRAFT", "ORDERED", "PARTIALLY_REC
 
 export default async function PurchaseOrdersPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "purchasing.view")) return <NoAccess />;
+  if (!can(ctx.access, "purchasing.view")) return <NoAccess />;
   const sp = await searchParams;
   const q = firstParam(sp.q);
   const statusParam = firstParam(sp.status);
   const status = STATUSES.find((s) => s === statusParam);
-  const [profile, orders] = await Promise.all([getBusinessProfile(ctx.db), listPurchaseOrders(ctx.db, { q, status })]);
+  // each outlet orders its own stock: the POs of the outlets the user works at
+  const scope = outletScope(ctx, firstParam(sp.outlet), "all");
+  const [profile, orders] = await Promise.all([getBusinessProfile(ctx.db), listPurchaseOrders(ctx.db, { ...scope.filter, q, status })]);
   const money = (c: number) => formatMoney(c, profile.currency);
 
   return (
@@ -34,7 +38,7 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
         title="Purchase orders"
         description="Order from suppliers, then receive the goods (scan IMEIs) into stock"
         actions={
-          can(ctx.role, "purchasing.manage") ? (
+          can(ctx.access, "purchasing.manage") ? (
             <Link href="/purchasing/orders/new" className={buttonClass("primary")}>
               <Icon name="plus" className="h-4 w-4" /> New purchase order
             </Link>
@@ -55,6 +59,7 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
             ))}
           </select>
         </FilterField>
+        <OutletFilterField scope={scope} ctx={ctx} />
       </FilterBar>
       <Card>
         {orders.length === 0 ? (

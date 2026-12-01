@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Companies" };
 
 export default async function CompaniesPage() {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "outlets.manage")) return <NoAccess />;
+  if (!can(ctx.access, "outlets.manage")) return <NoAccess />;
   const [companies, profile] = await Promise.all([listCompanies(ctx.db, { includeInactive: true }), getBusinessProfile(ctx.db)]);
   return (
     <div>

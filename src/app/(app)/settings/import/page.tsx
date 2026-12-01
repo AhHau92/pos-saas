@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Import from Excel" };
 
 export default async function ImportPage() {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "data.import")) return <NoAccess />;
+  if (!can(ctx.access, "data.import")) return <NoAccess />;
   const history = await listImportBatches(ctx.db);
 
   return (

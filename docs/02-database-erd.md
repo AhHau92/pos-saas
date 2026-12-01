@@ -529,6 +529,8 @@ erDiagram
 | `BusinessProfile` | 只有一行（id=1）：品牌名、UEN、GST 注册号（门店没有公司时用）、email（顾客回复电子收据）、货币、税率、是否含税、收据页脚、电话国家码（WhatsApp 用，默认 65）、Trade-in 规则（必须填卖方证件 / 必须警方查询，预设开启）、钱箱规则（必须先开钱箱 / 盲点，预设开启） |
 | `Company` | 法律实体：公司名、UEN、是否 GST 登记、GST 号、地址（见 04 §8） |
 | `Outlet` | 门店，`code` 唯一（例：HQ、TPY、JUR），用于销售单号前缀；`companyId` 可选（没有 = 用 BusinessProfile 的资料） |
-| `User` | 员工：email 唯一、角色、默认门店、是否启用 |
+| `User` | 员工：登录 ID `username`（唯一，小写）、email（可选，唯一）、角色 `roleId`、`allOutlets`（所有门店，含以后新开的）、登录后所在门店 `defaultOutletId`、是否启用。`role` 字段（旧的固定角色 OWNER / MANAGER / CASHIER，代码里叫 `legacyRole`）只给升级用，之后不用 |
+| `Role` | 角色：名称（唯一，不分大小写）、说明、`isOwner`（全部权限，不能改 / 删）、`permissions`（权限代码列表，见 `src/lib/auth/permissions.ts`） |
+| `UserOutlet` | 员工 ↔ 所属门店（`allOutlets` 时不用）。只能在这些门店卖、收货、调整…，也只看到这些门店的单据和报表 |
 | `ImportBatch` | Excel 导入记录：`IMP-` 单号、类型（PRODUCTS / STOCK / CUSTOMERS）、档名、行数、新增 / 跳过笔数、摘要（含库存调整单号）、导入的人和时间 |
 | `DocumentSequence` | 单号流水：`key` → 当前值 |

@@ -4,6 +4,7 @@
  */
 import type { TenantDb } from "@/lib/db/tenant";
 import { backfillOrderItems, classifyOrderKinds } from "@/modules/sales";
+import { migrateUsersToRoles } from "@/modules/users";
 
 export async function runTenantDataMigrations(db: TenantDb): Promise<string[]> {
   const done: string[] = [];
@@ -13,5 +14,9 @@ export async function runTenantDataMigrations(db: TenantDb): Promise<string[]> {
   // Dec 2026: reservations and pre-orders are separate — older orders still waiting for an item are pre-orders
   const preorders = await classifyOrderKinds(db);
   if (preorders > 0) done.push(`${preorders} order(s) marked as pre-orders`);
+  // Dec 2026: editable roles + outlets per user + login IDs — every user gets a role, outlets and a login ID
+  const users = await migrateUsersToRoles(db);
+  if (users.roles > 0) done.push(`${users.roles} user(s) given a role and outlets`);
+  if (users.usernames > 0) done.push(`${users.usernames} login ID(s) created`);
   return done;
 }

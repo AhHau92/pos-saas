@@ -10,6 +10,7 @@ import { formatDateTime } from "@/lib/time";
 import { getTransferDetail, isOpenTransfer, TRANSFER_STATUS_LABELS, type TransferDetail } from "@/modules/transfers";
 import { ResolvePanel } from "./resolve-panel";
 import { TransferActions } from "./transfer-actions";
+import { worksAt } from "@/lib/service-context";
 
 export const metadata: Metadata = { title: "Transfer" };
 
@@ -26,16 +27,18 @@ function itemState(i: TransferDetail["items"][number], fromOutlet: string) {
 
 export default async function TransferPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "transfers.view")) return <NoAccess />;
+  if (!can(ctx.access, "transfers.view")) return <NoAccess />;
   const { id } = await params;
   const t = await getTransferDetail(ctx.db, id);
+  // staff see transfers in and out of the outlets they work at
+  if (!worksAt(ctx, t.fromOutletId) && !worksAt(ctx, t.toOutletId)) return <NoAccess />;
 
   const open = isOpenTransfer(t.status);
-  const canManage = can(ctx.role, "transfers.manage");
-  const atDestination = can(ctx.role, "outlets.switch") || t.toOutletId === ctx.outletId;
-  const canReceive = open && can(ctx.role, "transfers.receive") && atDestination;
+  const canManage = can(ctx.access, "transfers.manage");
+  const atDestination = worksAt(ctx, t.toOutletId);
+  const canReceive = open && can(ctx.access, "transfers.receive") && atDestination;
   const canResolve = open && canManage && t.outstandingQuantity > 0;
-  const canSendBack = canManage && t.receivedQuantity > 0;
+  const canSendBack = canManage && atDestination && t.receivedQuantity > 0;
   const missing = t.items.filter((i) => i.outstandingQuantity > 0);
 
   return (

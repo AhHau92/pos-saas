@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildXlsx } from "../src/lib/xlsx";
 import { checkImport, runImport } from "../src/modules/imports/import.service";
+import { OWNER_ACCESS } from "../src/lib/auth/permissions";
 
 // A tiny in-memory shop: iPhone 16 Pro 256GB Black Titanium (APL-IP16P-256-BLK) and a Galaxy S25 Ultra.
 const brands = [{ id: "b-apple", name: "Apple" }, { id: "b-sam", name: "Samsung" }];
@@ -36,7 +37,7 @@ const db = {
   },
   $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(db),
 };
-const ctx = { db, userId: "u1", role: "OWNER", outletId: "o1" } as never;
+const ctx = { db, userId: "u1", access: OWNER_ACCESS, outletId: "o1", outletIds: null } as never;
 
 const HEADER = ["Product name", "Type", "Brand", "Storage", "RAM", "Colour", "Condition", "SKU", "Selling price"];
 const file = (rows: (string | number)[][]) =>

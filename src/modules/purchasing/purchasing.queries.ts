@@ -1,6 +1,7 @@
 import type { TenantTx } from "@/lib/db/tenant";
 import { NotFoundError } from "@/lib/errors";
 import { variantLabel, type ConditionValue, type ProductTypeValue } from "@/modules/products";
+import { outletCondition, type OutletFilter } from "@/lib/outlet-filter";
 
 export type PurchaseOrderStatusValue = "DRAFT" | "ORDERED" | "PARTIALLY_RECEIVED" | "RECEIVED" | "CANCELLED";
 
@@ -20,11 +21,12 @@ export type PurchaseOrderListItem = {
 
 export async function listPurchaseOrders(
   db: TenantTx,
-  options: { status?: PurchaseOrderStatusValue; q?: string; take?: number } = {},
+  options: OutletFilter & { status?: PurchaseOrderStatusValue; q?: string; take?: number } = {},
 ): Promise<PurchaseOrderListItem[]> {
   const q = options.q?.trim();
   const rows = await db.purchaseOrder.findMany({
     where: {
+      outletId: outletCondition(options),
       status: options.status,
       ...(q
         ? {

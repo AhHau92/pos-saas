@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { TenantTx } from "@/lib/db/tenant";
 import { nextDocumentNumber } from "@/lib/doc-number";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
-import { assertCan, type ServiceContext } from "@/lib/service-context";
+import { assertCan, assertWorksAt, type ServiceContext } from "@/lib/service-context";
 import { parseDateInput } from "@/lib/time";
 import { centsSchema, emptyToNull, idSchema, optionalText, parseInput, quantitySchema } from "@/lib/validation";
 import { incomingUnitSchema, receiveStock, type DocumentRef } from "@/modules/inventory";
@@ -72,6 +72,8 @@ function totalOf(items: ItemInput[]): number {
 export async function createPurchaseOrder(ctx: ServiceContext, input: unknown): Promise<{ id: string; number: string }> {
   assertCan(ctx, "purchasing.manage");
   const data = parseInput(purchaseOrderSchema, input);
+  // each outlet orders its own stock
+  assertWorksAt(ctx, data.outletId, "the receiving outlet");
   return ctx.db.$transaction(async (tx) => {
     await validateHeader(tx, data.supplierId, data.outletId);
     await validateItems(tx, data.items);
@@ -103,6 +105,8 @@ export async function updatePurchaseOrder(ctx: ServiceContext, id: string, input
   return ctx.db.$transaction(async (tx) => {
     const po = await tx.purchaseOrder.findUnique({ where: { id } });
     if (!po) throw new NotFoundError("Purchase order not found");
+    assertWorksAt(ctx, po.outletId, "this purchase order's outlet");
+    assertWorksAt(ctx, data.outletId, "the receiving outlet");
     if (po.status !== "DRAFT") throw new ConflictError("Only draft purchase orders can be edited");
     await validateHeader(tx, data.supplierId, data.outletId);
     await validateItems(tx, data.items);
@@ -128,6 +132,9 @@ export async function updatePurchaseOrder(ctx: ServiceContext, id: string, input
 
 export async function submitPurchaseOrder(ctx: ServiceContext, id: string): Promise<void> {
   assertCan(ctx, "purchasing.manage");
+  const po = await ctx.db.purchaseOrder.findUnique({ where: { id }, select: { outletId: true } });
+  if (!po) throw new NotFoundError("Purchase order not found");
+  assertWorksAt(ctx, po.outletId, "this purchase order's outlet");
   const result = await ctx.db.purchaseOrder.updateMany({
     where: { id, status: "DRAFT" },
     data: { status: "ORDERED", orderedAt: new Date() },
@@ -140,6 +147,7 @@ export async function cancelPurchaseOrder(ctx: ServiceContext, id: string): Prom
   await ctx.db.$transaction(async (tx) => {
     const po = await tx.purchaseOrder.findUnique({ where: { id }, include: { receipts: true } });
     if (!po) throw new NotFoundError("Purchase order not found");
+    assertWorksAt(ctx, po.outletId, "this purchase order's outlet");
     if (po.receipts.length > 0) throw new ConflictError("Goods were already received; this order cannot be cancelled");
     const result = await tx.purchaseOrder.updateMany({
       where: { id, status: { in: ["DRAFT", "ORDERED"] } },
@@ -169,6 +177,8 @@ export async function receivePurchaseOrder(
       await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${id} FOR UPDATE`;
       const po = await tx.purchaseOrder.findUnique({ where: { id }, include: { items: true } });
       if (!po) throw new NotFoundError("Purchase order not found");
+      // goods are received by the staff of the outlet they were ordered for
+      assertWorksAt(ctx, po.outletId, "this purchase order's outlet");
       if (po.status === "CANCELLED" || po.status === "RECEIVED") {
         throw new ConflictError(`This purchase order is ${po.status.toLowerCase()}`);
       }

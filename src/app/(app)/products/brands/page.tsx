@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Brands" };
 
 export default async function BrandsPage() {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "products.view")) return <NoAccess />;
+  if (!can(ctx.access, "products.view")) return <NoAccess />;
   const entries = await listBrands(ctx.db);
   return (
     <div>
@@ -18,7 +18,7 @@ export default async function BrandsPage() {
         title="Brands"
         description="One list for every product. Rename here and every product shows the new name; merge duplicates (e.g. Apple / apple)."
       />
-      <CatalogManager kind="brand" entries={entries} canManage={can(ctx.role, "products.manage")} />
+      <CatalogManager kind="brand" entries={entries} canManage={can(ctx.access, "products.manage")} />
     </div>
   );
 }

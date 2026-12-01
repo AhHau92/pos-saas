@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Product" };
 
 export default async function ProductPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "products.view")) return <NoAccess />;
+  if (!can(ctx.access, "products.view")) return <NoAccess />;
   const { id } = await params;
   const product = await getProductDetail(ctx.db, id);
   const back = (
@@ -23,7 +23,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
     </Link>
   );
 
-  if (can(ctx.role, "products.manage")) {
+  if (can(ctx.access, "products.manage")) {
     const [brands, categories] = await Promise.all([listBrands(ctx.db), listCategories(ctx.db)]);
     return (
       <div>

@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "New transfer" };
 /** ?returnOf=<transferId> pre-fills a transfer back to the sender (wrong / damaged items). */
 export default async function NewTransferPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "transfers.manage")) return <NoAccess />;
+  if (!can(ctx.access, "transfers.manage")) return <NoAccess />;
   const sp = await searchParams;
   const returnOf = firstParam(sp.returnOf);
   const [profile, outlets, returnable] = await Promise.all([

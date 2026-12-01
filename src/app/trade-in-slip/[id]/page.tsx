@@ -8,16 +8,18 @@ import { getOutletTax } from "@/modules/outlets";
 import { getTradeInDetail, SELLER_ID_LABELS, sellerDeclaration } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
 import { SlipPrintControls } from "@/components/slip-print-controls";
+import { worksAt } from "@/lib/service-context";
 
 export const metadata: Metadata = { title: "Trade-in slip" };
 
 /** 80 mm slip the seller signs (two copies: customer + shop). ?print=1 opens the print dialog. */
 export default async function TradeInSlipPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "tradeins.view")) return <p className="p-6 text-sm text-slate-600">You do not have access to trade-ins.</p>;
+  if (!can(ctx.access, "tradeins.view")) return <p className="p-6 text-sm text-slate-600">You do not have access to trade-ins.</p>;
   const { id } = await params;
   const sp = await searchParams;
   const [profile, t] = await Promise.all([getBusinessProfile(ctx.db), getTradeInDetail(ctx.db, id)]);
+  if (!worksAt(ctx, t.outlet.id)) return <p className="p-6 text-sm text-slate-600">This belongs to an outlet you do not work at.</p>;
   const legal = await getOutletTax(ctx.db, t.outlet.id, profile);
   const money = (c: number) => formatMoney(c, profile.currency);
   const buyer = legal.legalName ?? profile.name;

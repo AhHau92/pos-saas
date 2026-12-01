@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { nextDocumentNumber } from "@/lib/doc-number";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
-import { assertCan, type ServiceContext } from "@/lib/service-context";
+import { assertCan, assertWorksAt, type ServiceContext } from "@/lib/service-context";
 import { emptyToNull, idSchema, optionalText, parseInput, quantitySchema } from "@/lib/validation";
 import { returnStock, type DocumentRef } from "@/modules/inventory";
 import { refundAmountForLine } from "./pricing";
@@ -39,6 +39,8 @@ export async function refundSale(
       await tx.$queryRaw`SELECT id FROM "Sale" WHERE id = ${saleId} FOR UPDATE`;
       const sale = await tx.sale.findUnique({ where: { id: saleId }, include: { items: true } });
       if (!sale) throw new NotFoundError("Sale not found");
+      // refunds are done by the outlets the sale belongs to (returned goods go into the current outlet)
+      assertWorksAt(ctx, sale.outletId, "the outlet of this sale");
       if (sale.status === "REFUNDED") throw new ConflictError("This sale is already fully refunded");
 
       const method = await tx.paymentMethod.findUnique({ where: { id: data.paymentMethodId } });

@@ -11,7 +11,7 @@ import type { TenantTx } from "@/lib/db/tenant";
 import { isValidEmail, normalizeEmail } from "@/lib/contact";
 import { nextDocumentNumber } from "@/lib/doc-number";
 import { ValidationError } from "@/lib/errors";
-import { assertCan, type ServiceContext } from "@/lib/service-context";
+import { assertCan, type ServiceContext, worksAt } from "@/lib/service-context";
 import { readSpreadsheet, SpreadsheetError } from "@/lib/xlsx";
 import {
   createAdjustmentDocument,
@@ -319,7 +319,7 @@ async function importProducts(tx: TenantTx, plan: ProductPlan): Promise<Record<s
 type StockGroup = { variantId: string; costCents: number; serialized: boolean; quantity: number; units: IncomingUnit[] };
 type StockPlan = { outlets: { outletId: string; code: string; groups: StockGroup[] }[] };
 
-async function checkStock(db: TenantTx, records: ImportRecord[]): Promise<Check<StockPlan>> {
+async function checkStock(db: TenantTx, records: ImportRecord[], ctx: Pick<ServiceContext, "outletIds">): Promise<Check<StockPlan>> {
   const skus = [...new Set(records.map((r) => (r.values.sku ?? "").trim().toUpperCase()).filter(Boolean))];
   const [outlets, variants] = await Promise.all([
     db.outlet.findMany({ select: { id: true, code: true, isActive: true } }),
@@ -364,6 +364,7 @@ async function checkStock(db: TenantTx, records: ImportRecord[]): Promise<Check<
     if (!code) errors.add("Outlet code is required");
     else if (!outlet) errors.add(`Outlet "${code}" not found (use ${outlets.filter((o) => o.isActive).map((o) => o.code).join(", ")})`);
     else if (!outlet.isActive) errors.add(`Outlet ${code} is not active`);
+    else if (!worksAt(ctx, outlet.id)) errors.add(`You do not work at outlet ${code}`);
 
     const sku = (v.sku ?? "").trim().toUpperCase();
     const variant = sku ? (variantBySku.get(sku) ?? null) : null;
@@ -592,9 +593,9 @@ function loadFile(type: ImportTypeKey, bytes: Uint8Array): Loaded {
   return { records: mapped.records, fileProblems, ignoredColumns: mapped.ignored };
 }
 
-async function checkRecords(db: TenantTx, type: ImportTypeKey, records: ImportRecord[]) {
+async function checkRecords(db: TenantTx, type: ImportTypeKey, records: ImportRecord[], ctx: Pick<ServiceContext, "outletIds">) {
   if (type === "PRODUCTS") return { kind: "PRODUCTS" as const, check: await checkProducts(db, records) };
-  if (type === "STOCK") return { kind: "STOCK" as const, check: await checkStock(db, records) };
+  if (type === "STOCK") return { kind: "STOCK" as const, check: await checkStock(db, records, ctx) };
   return { kind: "CUSTOMERS" as const, check: await checkCustomers(db, records) };
 }
 
@@ -610,7 +611,7 @@ export async function checkImport(ctx: ServiceContext, type: ImportTypeKey, byte
   if (loaded.fileProblems.length) {
     return { ...base, rowCount: loaded.records.length, ok: 0, skipped: 0, errors: 0, fileProblems: loaded.fileProblems, summary: [], rows: [] };
   }
-  const { check } = await checkRecords(ctx.db, type, loaded.records);
+  const { check } = await checkRecords(ctx.db, type, loaded.records, ctx);
   const count = (s: ImportRowResult["status"]) => check.rows.filter((r) => r.status === s).length;
   return {
     ...base,
@@ -633,7 +634,7 @@ export async function runImport(ctx: ServiceContext, type: ImportTypeKey, bytes:
 
   return ctx.db.$transaction(
     async (tx) => {
-      const { kind, check } = await checkRecords(tx, type, loaded.records);
+      const { kind, check } = await checkRecords(tx, type, loaded.records, ctx);
       const errors = check.rows.filter((r) => r.status === "error");
       if (errors.length) {
         throw new ValidationError(`${plural(errors.length, "row")} need fixing — nothing was imported. Check the file again.`, {

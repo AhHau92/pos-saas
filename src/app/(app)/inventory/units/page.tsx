@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: "IMEI / Serial" };
 
 export default async function UnitsPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "inventory.view")) return <NoAccess />;
+  if (!can(ctx.access, "inventory.view")) return <NoAccess />;
   const sp = await searchParams;
   const q = firstParam(sp.q);
   const statusParam = firstParam(sp.status);
@@ -28,7 +28,7 @@ export default async function UnitsPage({ searchParams }: { searchParams: Search
     searchUnits(ctx.db, { q, status, outletId, variantId, take: 300 }),
   ]);
   const money = (c: number) => formatMoney(c, profile.currency);
-  const showCost = can(ctx.role, "reports.view");
+  const showCost = can(ctx.access, "reports.view");
 
   return (
     <div>

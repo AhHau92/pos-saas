@@ -3,14 +3,14 @@
  * so stock levels, ledger and IMEI history are consistent — exactly like real usage.
  */
 import type { TenantDb } from "@/lib/db/tenant";
-import type { ServiceContext } from "@/lib/service-context";
+import { systemContext, type ServiceContext } from "@/lib/service-context";
 import { createAdjustment } from "@/modules/inventory";
 import { createOutlet } from "@/modules/outlets";
 import { createProduct } from "@/modules/products";
 import { createPurchaseOrder, createSupplier, receivePurchaseOrder } from "@/modules/purchasing";
 import { checkout, listPaymentMethods, openCashDrawer, recordCashMovement, refundSale } from "@/modules/sales";
 import { createTransfer, receiveTransfer } from "@/modules/transfers";
-import { createUser } from "@/modules/users";
+import { createUser, ensureDefaultRoles } from "@/modules/users";
 import { demoImei } from "./demo-imei";
 
 async function variantIdBySku(db: TenantDb, sku: string): Promise<string> {
@@ -24,17 +24,33 @@ export async function seedDemoData(db: TenantDb): Promise<void> {
     console.log("   demo data already present — skipped");
     return;
   }
-  const owner = await db.user.findFirst({ where: { role: "OWNER" }, orderBy: { createdAt: "asc" } });
+  const owner = await db.user.findFirst({ where: { role: { isOwner: true } }, orderBy: { createdAt: "asc" } });
   const hq = await db.outlet.findUnique({ where: { code: "HQ" } });
   if (!owner || !hq) throw new Error("Tenant is not provisioned (owner / HQ outlet missing)");
-  const ctxAt = (outletId: string): ServiceContext => ({ db, userId: owner.id, role: "OWNER", outletId });
+  const ctxAt = (outletId: string): ServiceContext => systemContext(db, owner.id, outletId);
   const ctx = ctxAt(hq.id);
+  const roles = await ensureDefaultRoles(db);
 
   // ── outlets & staff ──
   const orchard = await createOutlet(ctx, { code: "ORC", name: "Orchard", address: "Orchard Road, Singapore", phone: "6000 0001" });
   const toaPayoh = await createOutlet(ctx, { code: "TPY", name: "Toa Payoh", address: "Toa Payoh Central, Singapore", phone: "6000 0002" });
-  await createUser(ctx, { name: "Mandy Manager", email: "manager@example.com", password: "demo1234", role: "MANAGER", defaultOutletId: hq.id });
-  await createUser(ctx, { name: "Cathy Cashier", email: "cashier@example.com", password: "demo1234", role: "CASHIER", defaultOutletId: toaPayoh.id });
+  // staff belong to their outlets: Mandy runs HQ, Cathy works at Toa Payoh
+  await createUser(ctx, {
+    name: "Mandy Manager",
+    username: "mandy",
+    email: "manager@example.com",
+    password: "demo1234",
+    roleId: roles.MANAGER,
+    outletIds: [hq.id],
+  });
+  await createUser(ctx, {
+    name: "Cathy Cashier",
+    username: "cathy",
+    email: "cashier@example.com",
+    password: "demo1234",
+    roleId: roles.CASHIER,
+    outletIds: [toaPayoh.id],
+  });
 
   // ── products ──
   await createProduct(ctx, {

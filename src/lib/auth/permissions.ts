@@ -1,66 +1,108 @@
 /**
- * Role-based permissions. Enforced in the service layer (assertCan) and used by the UI to hide actions.
+ * Permissions. A role (Settings → Roles) is a list of these keys; the Owner role has all of them.
+ * Enforced in the service layer (assertCan) and used by the UI to hide actions.
  * Pure module — safe in client components.
  */
 
-export type Role = "OWNER" | "MANAGER" | "CASHIER";
+type Who = "everyone" | "managers" | "owner";
+type PermissionDef = {
+  group: string;
+  label: string;
+  /** Which of the starting roles (Manager / Cashier) have it */
+  starts: Who;
+  /** Never given to other roles: only owners (users / roles, outlets, settings) */
+  ownerOnly?: boolean;
+};
 
-const ALL: readonly Role[] = ["OWNER", "MANAGER", "CASHIER"];
-const MANAGEMENT: readonly Role[] = ["OWNER", "MANAGER"];
-const OWNER_ONLY: readonly Role[] = ["OWNER"];
-
-export const PERMISSIONS = {
-  "pos.sell": ALL,
-  "sales.view": ALL,
-  "sales.refund": MANAGEMENT,
-  /** Buy used devices from customers (buy-back or trade-in towards a sale) */
-  "tradeins.create": ALL,
-  "tradeins.view": ALL,
-  /** See a seller's full ID number (others see only the last 4 characters) */
-  "tradeins.viewIdentity": MANAGEMENT,
-  /** Open / close the outlet's cash drawer and record cash in / out */
-  "cash.operate": ALL,
-  "cash.view": ALL,
-  /** See the expected cash before counting (others count blind when the setting is on) */
-  "cash.viewExpected": MANAGEMENT,
+export const PERMISSION_DEFS = {
+  "pos.sell": { group: "Selling", label: "Sell at the POS", starts: "everyone" },
+  "sales.view": { group: "Selling", label: "See sales and receipts (reprint, email, WhatsApp)", starts: "everyone" },
+  "sales.refund": { group: "Selling", label: "Refund sales", starts: "managers" },
+  "customers.manage": { group: "Selling", label: "Add and edit customers", starts: "everyone" },
   /** Take deposits / reserve phones; collect them at the POS */
-  "orders.create": ALL,
+  "orders.create": { group: "Reservations & pre-orders", label: "Take reservations / pre-orders and deposits, collect them at the POS", starts: "everyone" },
   /** Cancel an order: refund or keep the deposit (manager decides) */
-  "orders.cancel": MANAGEMENT,
+  "orders.cancel": { group: "Reservations & pre-orders", label: "Cancel them (refund or keep the deposit)", starts: "managers" },
+  /** Buy used devices from customers (buy-back or trade-in towards a sale) */
+  "tradeins.create": { group: "Trade-ins", label: "Buy used devices (buy-back or trade-in)", starts: "everyone" },
+  "tradeins.view": { group: "Trade-ins", label: "See trade-ins", starts: "everyone" },
+  /** See a seller's full ID number (others see only the last 4 characters) */
+  "tradeins.viewIdentity": { group: "Trade-ins", label: "See the seller's full ID number", starts: "managers" },
   /** Take in repairs, update them, collect them at the POS */
-  "repairs.manage": ALL,
-  /** See repair costs and profit */
-  "repairs.viewCost": MANAGEMENT,
+  "repairs.manage": { group: "Repairs", label: "Take in and update repairs, collect them at the POS", starts: "everyone" },
+  "repairs.viewCost": { group: "Repairs", label: "See repair costs and profit", starts: "managers" },
   /** Cancel a repair job (device handed back unpaid) */
-  "repairs.cancel": MANAGEMENT,
-  "customers.manage": ALL,
-  "products.view": ALL,
-  "products.manage": MANAGEMENT,
-  "inventory.view": ALL,
-  "inventory.adjust": MANAGEMENT,
-  "purchasing.view": MANAGEMENT,
-  "purchasing.manage": MANAGEMENT,
-  "transfers.view": ALL,
-  "transfers.manage": MANAGEMENT,
-  "transfers.receive": ALL,
-  "reports.view": MANAGEMENT,
-  /** Work at any outlet (cashiers are bound to their default outlet) */
-  "outlets.switch": MANAGEMENT,
-  "outlets.manage": OWNER_ONLY,
-  "users.manage": OWNER_ONLY,
-  "settings.manage": OWNER_ONLY,
+  "repairs.cancel": { group: "Repairs", label: "Cancel a repair job", starts: "managers" },
+  /** Open / close the outlet's cash drawer and record cash in / out */
+  "cash.operate": { group: "Cash drawer", label: "Open and close the drawer, cash in / out", starts: "everyone" },
+  "cash.view": { group: "Cash drawer", label: "See the drawer and its history", starts: "everyone" },
+  /** See the expected cash before counting (others count blind when the setting is on) */
+  "cash.viewExpected": { group: "Cash drawer", label: "See the expected cash before counting", starts: "managers" },
+  "products.view": { group: "Products & stock", label: "See products", starts: "everyone" },
+  "products.manage": { group: "Products & stock", label: "Add and edit products, brands and categories", starts: "managers" },
+  "inventory.view": { group: "Products & stock", label: "See stock (every outlet) and IMEI history", starts: "everyone" },
+  "inventory.adjust": { group: "Products & stock", label: "Stock adjustments and IMEI status changes", starts: "managers" },
+  "purchasing.view": { group: "Purchasing & transfers", label: "See purchase orders and suppliers", starts: "managers" },
+  "purchasing.manage": { group: "Purchasing & transfers", label: "Order and receive stock", starts: "managers" },
+  "transfers.view": { group: "Purchasing & transfers", label: "See transfers", starts: "everyone" },
+  "transfers.manage": { group: "Purchasing & transfers", label: "Send stock to other outlets", starts: "managers" },
+  "transfers.receive": { group: "Purchasing & transfers", label: "Receive transfers", starts: "everyone" },
+  "reports.view": { group: "Reports", label: "Reports, profit and dashboard totals", starts: "managers" },
   /** Import products, opening stock and customers from Excel */
-  "data.import": OWNER_ONLY,
-} as const satisfies Record<string, readonly Role[]>;
+  "data.import": { group: "Settings", label: "Import from Excel", starts: "owner" },
+  "outlets.manage": { group: "Settings", label: "Outlets", starts: "owner", ownerOnly: true },
+  "users.manage": { group: "Settings", label: "Users and roles", starts: "owner", ownerOnly: true },
+  "settings.manage": { group: "Settings", label: "Shop settings, companies, payment methods", starts: "owner", ownerOnly: true },
+} as const satisfies Record<string, PermissionDef>;
 
-export type Permission = keyof typeof PERMISSIONS;
+export type Permission = keyof typeof PERMISSION_DEFS;
+export const PERMISSIONS = Object.keys(PERMISSION_DEFS) as Permission[];
 
-export function can(role: Role, permission: Permission): boolean {
-  return (PERMISSIONS[permission] as readonly Role[]).includes(role);
+export function isPermission(key: string): key is Permission {
+  return Object.prototype.hasOwnProperty.call(PERMISSION_DEFS, key);
 }
 
-export const ROLE_LABELS: Record<Role, string> = {
-  OWNER: "Owner",
-  MANAGER: "Manager",
-  CASHIER: "Cashier",
-};
+/** Permissions the owner can give to a role (the owner-only ones never leave the Owner role) */
+export const ASSIGNABLE_PERMISSIONS = PERMISSIONS.filter((p) => !(PERMISSION_DEFS[p] as PermissionDef).ownerOnly);
+
+/** For the role editor: permissions in groups, in the order above */
+export const PERMISSION_GROUPS: { name: string; permissions: Permission[] }[] = PERMISSIONS.reduce<{ name: string; permissions: Permission[] }[]>(
+  (groups, p) => {
+    const name = PERMISSION_DEFS[p].group;
+    const group = groups.find((g) => g.name === name);
+    if (group) group.permissions.push(p);
+    else groups.push({ name, permissions: [p] });
+    return groups;
+  },
+  [],
+);
+
+/** What the signed-in user may do. Plain data, so pages can pass it to client components. */
+export type Access = { owner: boolean; permissions: readonly Permission[] };
+
+export const OWNER_ACCESS: Access = { owner: true, permissions: [] };
+export const NO_ACCESS: Access = { owner: false, permissions: [] };
+
+export function accessOf(role: { isOwner: boolean; permissions: readonly string[] } | null | undefined): Access {
+  if (!role) return NO_ACCESS;
+  if (role.isOwner) return OWNER_ACCESS;
+  return { owner: false, permissions: role.permissions.filter(isPermission).filter((p) => ASSIGNABLE_PERMISSIONS.includes(p)) };
+}
+
+export function can(access: Access | null | undefined, permission: Permission): boolean {
+  if (!access) return false;
+  return access.owner || access.permissions.includes(permission);
+}
+
+const startsWith = (who: Who): Permission[] =>
+  ASSIGNABLE_PERMISSIONS.filter((p) => {
+    const starts = PERMISSION_DEFS[p].starts as Who;
+    return who === "managers" ? starts !== "owner" : starts === "everyone";
+  });
+
+/** Roles every shop starts with (the owner can change Manager / Cashier and add more) */
+export const DEFAULT_ROLES: { name: string; description: string; isOwner: boolean; permissions: Permission[]; legacy: "OWNER" | "MANAGER" | "CASHIER" }[] = [
+  { name: "Owner", description: "Everything, at every outlet", isOwner: true, permissions: [], legacy: "OWNER" },
+  { name: "Manager", description: "Runs an outlet: refunds, stock, purchasing, reports", isOwner: false, permissions: startsWith("managers"), legacy: "MANAGER" },
+  { name: "Cashier", description: "Sells, takes repairs, deposits and trade-ins", isOwner: false, permissions: startsWith("everyone"), legacy: "CASHIER" },
+];

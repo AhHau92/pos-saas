@@ -14,6 +14,7 @@ export { posLookup, type PosLookupResult, type PosUnit } from "./pos-lookup";
 export {
   listSales,
   getSaleDetail,
+  getSaleOutletId,
   type SaleListItem,
   type SaleDetail,
   type SaleStatusValue,

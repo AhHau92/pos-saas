@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Business profile" };
 
 export default async function SettingsPage() {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "settings.manage")) return <NoAccess />;
+  if (!can(ctx.access, "settings.manage")) return <NoAccess />;
   const profile = await getBusinessProfile(ctx.db);
   return (
     <div>

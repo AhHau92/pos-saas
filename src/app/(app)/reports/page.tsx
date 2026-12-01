@@ -24,6 +24,8 @@ import {
   type TradeInReport,
 } from "@/modules/reports";
 import { getBusinessProfile } from "@/modules/settings";
+import { OutletFilterField } from "@/components/outlet-filter-field";
+import { outletScope } from "@/lib/outlet-filter";
 
 export const metadata: Metadata = { title: "Reports" };
 
@@ -38,7 +40,7 @@ const pct = (part: number, whole: number) => (whole > 0 ? `${((part * 100) / who
 
 export default async function ReportsPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "reports.view")) return <NoAccess />;
+  if (!can(ctx.access, "reports.view")) return <NoAccess />;
   const sp = await searchParams;
   const tabParam = firstParam(sp.tab);
   const tab: Tab = TABS.some((t) => t.key === tabParam) ? (tabParam as Tab) : "sales";
@@ -51,9 +53,10 @@ export default async function ReportsPage({ searchParams }: { searchParams: Sear
   const from = fromValue ? (parseDateInput(fromValue) ?? new Date(0)) : new Date(0);
   const to = range.to ?? new Date(Date.now() + 86400000);
 
+  // reports cover the outlets the user works at (default: all of them)
   const outletParam = firstParam(sp.outlet);
-  const outletId = can(ctx.role, "outlets.switch") ? (outletParam && outletParam !== "all" ? outletParam : undefined) : ctx.outletId;
-  const outletLabel = outletId ? (ctx.outlets.find((o) => o.id === outletId)?.code ?? "") : "All outlets";
+  const scope = outletScope(ctx, outletParam, "all");
+  const outletLabel = scope.label;
 
   const profile = await getBusinessProfile(ctx.db);
   const money = (c: number) => formatMoney(c, profile.currency);
@@ -63,12 +66,12 @@ export default async function ReportsPage({ searchParams }: { searchParams: Sear
 
   const keep = { tab, outlet: outletParam };
   const exportParams = new URLSearchParams({ tab, from: fromValue, to: toValue });
-  if (outletId) exportParams.set("outlet", outletId);
+  exportParams.set("outlet", scope.value);
 
   let body: ReactNode;
-  if (tab === "sales") body = <SalesTab report={await getSalesReport(ctx.db, { from, to, outletId })} money={money} />;
-  else if (tab === "stock") body = <StockTab report={await getStockReport(ctx.db, { outletId })} money={money} />;
-  else body = <TradeInTab report={await getTradeInReport(ctx.db, { from, to, outletId })} money={money} />;
+  if (tab === "sales") body = <SalesTab report={await getSalesReport(ctx.db, { from, to, ...scope.filter })} money={money} />;
+  else if (tab === "stock") body = <StockTab report={await getStockReport(ctx.db, scope.filter)} money={money} />;
+  else body = <TradeInTab report={await getTradeInReport(ctx.db, { from, to, ...scope.filter })} money={money} />;
 
   return (
     <div className="space-y-6">
@@ -115,18 +118,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Sear
               </FilterField>
             </>
           ) : null}
-          {can(ctx.role, "outlets.switch") ? (
-            <FilterField label="Outlet">
-              <select name="outlet" defaultValue={outletParam ?? "all"} className={selectClass}>
-                <option value="all">All outlets</option>
-                {ctx.outlets.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.code} · {o.name}
-                  </option>
-                ))}
-              </select>
-            </FilterField>
-          ) : null}
+          <OutletFilterField scope={scope} ctx={ctx} />
         </FilterBar>
         {tab !== "stock" ? (
           <PeriodLinks periods={quickPeriods(range.today, { lastMonth: true })} fromValue={fromValue} toValue={toValue} path="/reports" params={keep} />

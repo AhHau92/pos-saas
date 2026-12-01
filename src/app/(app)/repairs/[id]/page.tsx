@@ -20,20 +20,21 @@ import {
   repairMessage,
 } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
+import { worksAt } from "@/lib/service-context";
 
 export const metadata: Metadata = { title: "Repair" };
 
 export default async function RepairPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "repairs.manage")) return <NoAccess />;
+  if (!can(ctx.access, "repairs.manage")) return <NoAccess />;
   const { id } = await params;
   const sp = await searchParams;
   const [profile, r] = await Promise.all([getBusinessProfile(ctx.db), getRepairDetail(ctx.db, id)]);
-  if (!can(ctx.role, "outlets.switch") && r.outletId !== ctx.outletId) return <NoAccess />;
+  if (!worksAt(ctx, r.outletId)) return <NoAccess />;
   const money = (c: number) => formatMoney(c, profile.currency);
   const active = r.status !== "COLLECTED" && r.status !== "CANCELLED";
   const here = r.outletId === ctx.outletId;
-  const showCost = can(ctx.role, "repairs.viewCost");
+  const showCost = can(ctx.access, "repairs.viewCost");
 
   const number = whatsappNumber(r.customer.phone, profile.phoneCountryCode);
   const shop = { name: profile.name, outlet: r.outlet.name };
@@ -88,7 +89,7 @@ export default async function RepairPage({ params, searchParams }: { params: Pro
         hasLines={r.lines.length > 0}
         vendorName={r.vendorName}
         here={here}
-        canCancel={can(ctx.role, "repairs.cancel")}
+        canCancel={can(ctx.access, "repairs.cancel")}
         whatsapp={whatsapp}
         editable={{
           device: r.device,

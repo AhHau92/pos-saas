@@ -19,7 +19,7 @@ const TYPES: ProductTypeValue[] = ["SERIALIZED", "NON_SERIALIZED", "SERVICE"];
 
 export default async function ProductsPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "products.view")) return <NoAccess />;
+  if (!can(ctx.access, "products.view")) return <NoAccess />;
   const sp = await searchParams;
   const q = firstParam(sp.q);
   const typeParam = firstParam(sp.type);
@@ -41,7 +41,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
         title="Products"
         description="Models and their variants (colour / storage / condition)"
         actions={
-          can(ctx.role, "products.manage") ? (
+          can(ctx.access, "products.manage") ? (
             <Link href="/products/new" className={buttonClass("primary")}>
               <Icon name="plus" className="h-4 w-4" /> New product
             </Link>

@@ -15,6 +15,8 @@ import { quickPeriods, rangeFromSearchParams } from "@/lib/date-range";
 import { formatDate, formatDateTime, parseDateInput } from "@/lib/time";
 import { listTradeIns } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
+import { OutletFilterField } from "@/components/outlet-filter-field";
+import { outletScope } from "@/lib/outlet-filter";
 
 export const metadata: Metadata = { title: "Trade-ins" };
 
@@ -22,22 +24,21 @@ const LIMIT = 500;
 
 export default async function TradeInsPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "tradeins.view")) return <NoAccess />;
+  if (!can(ctx.access, "tradeins.view")) return <NoAccess />;
   const sp = await searchParams;
   const q = firstParam(sp.q);
   const typeParam = firstParam(sp.type);
   const settlement = typeParam === "PAYOUT" || typeParam === "SALE_CREDIT" ? typeParam : undefined;
-  // Cashiers only see their own outlet
-  const canSwitch = can(ctx.role, "outlets.switch");
+  // Staff see the outlets they work at
   const outletParam = firstParam(sp.outlet);
-  const outletId = canSwitch ? (outletParam === "all" ? undefined : (outletParam ?? ctx.outletId)) : ctx.outletId;
+  const scope = outletScope(ctx, outletParam);
 
   // Dates: not in the URL → last 30 days; submitted empty → no limit
   const { fromValue, toValue, from, to, today } = rangeFromSearchParams(sp, 30);
 
   const [profile, rows] = await Promise.all([
     getBusinessProfile(ctx.db),
-    listTradeIns(ctx.db, { outletId, from, to, q, settlement, take: LIMIT }),
+    listTradeIns(ctx.db, { ...scope.filter, from, to, q, settlement, take: LIMIT }),
   ]);
   const money = (c: number) => formatMoney(c, profile.currency);
   const total = rows.reduce((s, r) => s + r.totalCents, 0);
@@ -61,7 +62,7 @@ export default async function TradeInsPage({ searchParams }: { searchParams: Sea
         title="Trade-ins"
         description={`Used devices bought from customers · ${rangeLabel}`}
         actions={
-          can(ctx.role, "tradeins.create") ? (
+          can(ctx.access, "tradeins.create") ? (
             <Link href="/trade-ins/new" className={buttonClass("primary")}>
               <Icon name="plus" className="h-4 w-4" /> Buy a device
             </Link>
@@ -75,18 +76,7 @@ export default async function TradeInsPage({ searchParams }: { searchParams: Sea
         <FilterField label="To">
           <input type="date" name="to" defaultValue={toValue} className={inputClass} />
         </FilterField>
-        {canSwitch ? (
-          <FilterField label="Outlet">
-            <select name="outlet" defaultValue={outletParam ?? ctx.outletId} className={selectClass}>
-              <option value="all">All outlets</option>
-              {ctx.outlets.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.code} · {o.name}
-                </option>
-              ))}
-            </select>
-          </FilterField>
-        ) : null}
+        <OutletFilterField scope={scope} ctx={ctx} />
         <FilterField label="Type">
           <select name="type" defaultValue={settlement ?? ""} className={selectClass}>
             <option value="">All types</option>

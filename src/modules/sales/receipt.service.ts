@@ -4,7 +4,7 @@ import { normalizeEmail, whatsappLink, whatsappNumber } from "@/lib/contact";
 import type { TenantTx } from "@/lib/db/tenant";
 import { AppError, NotFoundError, ValidationError } from "@/lib/errors";
 import { describeMailError, isMailConfigured, sendMail } from "@/lib/mail";
-import { assertCan, type ServiceContext } from "@/lib/service-context";
+import { assertCan, assertWorksAt, type ServiceContext } from "@/lib/service-context";
 import { optionalEmail, parseInput } from "@/lib/validation";
 import { getBusinessProfile } from "@/modules/settings";
 import { receiptText } from "./receipt";
@@ -27,12 +27,20 @@ export async function ensureReceiptToken(db: TenantTx, saleId: string): Promise<
   return after?.receiptToken ?? token;
 }
 
+/** A sale's receipt is handled by the staff of the outlet that made the sale. */
+async function assertSaleOutlet(ctx: ServiceContext, saleId: string): Promise<void> {
+  const sale = await ctx.db.sale.findUnique({ where: { id: saleId }, select: { outletId: true } });
+  if (!sale) throw new NotFoundError("Sale not found");
+  assertWorksAt(ctx, sale.outletId, "the outlet of this sale");
+}
+
 /**
  * Counts a printed receipt. The first print is the original; every later print is marked
  * "REPRINT" so a duplicate cannot be passed off as a second original (refund / claim fraud).
  */
 export async function recordReceiptPrint(ctx: ServiceContext, saleId: string): Promise<{ printCount: number }> {
   assertCan(ctx, "sales.view");
+  await assertSaleOutlet(ctx, saleId);
   const result = await ctx.db.sale.updateMany({ where: { id: saleId }, data: { printCount: { increment: 1 } } });
   if (result.count !== 1) throw new NotFoundError("Sale not found");
   const sale = await ctx.db.sale.findUnique({ where: { id: saleId }, select: { printCount: true } });
@@ -54,6 +62,7 @@ export type ReceiptShare = {
 
 export async function getReceiptShare(ctx: ServiceContext, saleId: string, linkBase: ReceiptLinkBase): Promise<ReceiptShare> {
   assertCan(ctx, "sales.view");
+  await assertSaleOutlet(ctx, saleId);
   const token = await ensureReceiptToken(ctx.db, saleId);
   const [receipt, profile] = await Promise.all([getReceiptData(ctx.db, saleId), getBusinessProfile(ctx.db)]);
   const link = linkBase ? `${linkBase}/${token}` : null;
@@ -85,6 +94,7 @@ export async function emailReceipt(
   const data = parseInput(emailSchema, input ?? {});
   const sale = await ctx.db.sale.findUnique({ where: { id: saleId }, include: { customer: true } });
   if (!sale) throw new NotFoundError("Sale not found");
+  assertWorksAt(ctx, sale.outletId, "the outlet of this sale");
   const to = data.email ? normalizeEmail(data.email) : (sale.receiptEmail ?? sale.customer?.email ?? null);
   if (!to) throw new ValidationError("Enter the customer's email address");
   if (!isMailConfigured()) {

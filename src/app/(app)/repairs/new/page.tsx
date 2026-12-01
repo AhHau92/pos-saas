@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "New repair" };
 
 export default async function NewRepairPage() {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "repairs.manage")) return <NoAccess />;
+  if (!can(ctx.access, "repairs.manage")) return <NoAccess />;
   return (
     <div className="max-w-4xl">
       <PageHeader

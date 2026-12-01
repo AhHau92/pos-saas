@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { apiRequest, errorMessage } from "@/lib/client-api";
-import { ROLE_LABELS, type Role } from "@/lib/auth/permissions";
 import { Icon, type IconName } from "@/components/ui/icons";
 
 /** Sidebar numbers (open reservations / pre-orders at the current outlet), from /api/nav/counts */
@@ -23,7 +22,7 @@ export type NavItem = {
 type Props = {
   appName: string;
   tenantName: string;
-  user: { name: string; role: Role };
+  user: { name: string; roleName: string };
   outlet: { id: string; code: string; name: string };
   outlets: { id: string; code: string; name: string }[];
   nav: NavItem[];
@@ -137,7 +136,7 @@ export function AppShell({ appName, tenantName, user, outlet, outlets, nav, coun
       </div>
       <div className="border-t border-white/10 p-3">
         <div className="px-1 text-sm text-white">{user.name}</div>
-        <div className="px-1 text-xs text-slate-400">{ROLE_LABELS[user.role]}</div>
+        <div className="px-1 text-xs text-slate-400">{user.roleName}</div>
         <button
           type="button"
           onClick={logout}

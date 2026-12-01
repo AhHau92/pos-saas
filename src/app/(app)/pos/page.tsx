@@ -19,16 +19,16 @@ export default async function PosPage({ searchParams }: { searchParams: SearchPa
   const sp = await searchParams;
   const orderId = firstParam(sp.order);
   const repairId = firstParam(sp.repair);
-  if (!can(ctx.role, "pos.sell")) return <NoAccess />;
+  if (!can(ctx.access, "pos.sell")) return <NoAccess />;
   const [profile, methods, drawer] = await Promise.all([
     getBusinessProfile(ctx.db),
     listPaymentMethods(ctx.db),
     getCashDrawer(ctx.db, ctx.outletId),
   ]);
   // ?order=… : collect a customer order (its deposit is applied)
-  const collecting = orderId && can(ctx.role, "orders.create") ? await getOrderForPos(ctx.db, orderId, ctx.outletId) : null;
+  const collecting = orderId && can(ctx.access, "orders.create") ? await getOrderForPos(ctx.db, orderId, ctx.outletId) : null;
   // ?repair=… : collect a repair job (its charge is one line)
-  const collectingRepair = repairId && can(ctx.role, "repairs.manage") ? await getRepairForPos(ctx.db, repairId, ctx.outletId) : null;
+  const collectingRepair = repairId && can(ctx.access, "repairs.manage") ? await getRepairForPos(ctx.db, repairId, ctx.outletId) : null;
 
   // Cash drawer must be opened (opening balance counted) before selling — Settings → Cash drawer
   if (profile.cashRequireOpenDrawer && !drawer.open) {
@@ -67,7 +67,7 @@ export default async function PosPage({ searchParams }: { searchParams: SearchPa
         outletLabel={`${ctx.outlet.code} · ${ctx.outlet.name}`}
         paymentMethods={methods.map((m) => ({ id: m.id, name: m.name, isCash: m.isCash }))}
         mailEnabled={isMailConfigured()}
-        canTradeIn={can(ctx.role, "tradeins.create")}
+        canTradeIn={can(ctx.access, "tradeins.create")}
         tradeInRules={{ requireSellerId: profile.tradeInRequireSellerId, requirePoliceCheck: profile.tradeInRequirePoliceCheck }}
         drawerLabel={drawer.open ? `${drawer.open.number} · since ${formatDateTime(drawer.open.openedAt)}` : null}
         order={collecting?.order ?? null}

@@ -1,9 +1,8 @@
 import { z } from "zod";
 import type { TenantTx } from "@/lib/db/tenant";
-import { can } from "@/lib/auth/permissions";
 import { nextDocumentNumber } from "@/lib/doc-number";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
-import { assertCan, type ServiceContext } from "@/lib/service-context";
+import { assertCan, assertWorksAt, type ServiceContext, worksAt } from "@/lib/service-context";
 import { emptyToNull, idSchema, optionalText, parseInput, quantitySchema } from "@/lib/validation";
 import {
   issueStock,
@@ -30,6 +29,8 @@ export async function createTransfer(ctx: ServiceContext, input: unknown): Promi
   assertCan(ctx, "transfers.manage");
   const data = parseInput(createSchema, input);
   const fromOutletId = data.fromOutletId ?? ctx.outletId;
+  // staff send only from an outlet they work at (to any outlet)
+  assertWorksAt(ctx, fromOutletId, "the sending outlet");
   if (fromOutletId === data.toOutletId) throw new ValidationError("Choose a different destination outlet");
   const unitIds = data.stockUnitIds ?? [];
   const items = data.items ?? [];
@@ -97,7 +98,11 @@ export async function createTransfer(ctx: ServiceContext, input: unknown): Promi
   );
 }
 
-async function dispatchInTransaction(tx: TenantTx, transferId: string, userId: string): Promise<void> {
+async function dispatchInTransaction(tx: TenantTx, transferId: string, userId: string, ctx?: ServiceContext): Promise<void> {
+  if (ctx) {
+    const draft = await tx.stockTransfer.findUnique({ where: { id: transferId }, select: { fromOutletId: true } });
+    if (draft) assertWorksAt(ctx, draft.fromOutletId, "the sending outlet");
+  }
   const claimed = await tx.stockTransfer.updateMany({
     where: { id: transferId, status: "DRAFT" },
     data: { status: "IN_TRANSIT", dispatchedById: userId, dispatchedAt: new Date() },
@@ -123,7 +128,7 @@ async function dispatchInTransaction(tx: TenantTx, transferId: string, userId: s
 
 export async function dispatchTransfer(ctx: ServiceContext, id: string): Promise<void> {
   assertCan(ctx, "transfers.manage");
-  await ctx.db.$transaction((tx) => dispatchInTransaction(tx, id, ctx.userId), { timeout: 30000, maxWait: 10000 });
+  await ctx.db.$transaction((tx) => dispatchInTransaction(tx, id, ctx.userId, ctx), { timeout: 30000, maxWait: 10000 });
 }
 
 const receiveSchema = z.object({
@@ -193,7 +198,7 @@ async function updateStatus(tx: TenantTx, transferId: string): Promise<TransferS
 /**
  * Destination confirms what arrived — all of it, or part of it. Whatever is not received stays
  * in transit (it can be received later, or a manager settles it with resolveTransfer).
- * Cashiers can only receive into their own outlet.
+ * Only staff of the receiving outlet can receive.
  */
 export async function receiveTransfer(
   ctx: ServiceContext,
@@ -205,7 +210,7 @@ export async function receiveTransfer(
   return ctx.db.$transaction(
     async (tx) => {
       const transfer = await lockOpenTransfer(tx, id);
-      if (!can(ctx.role, "outlets.switch") && transfer.toOutletId !== ctx.outletId) {
+      if (!worksAt(ctx, transfer.toOutletId)) {
         throw new ForbiddenError("Only the receiving outlet can confirm this transfer");
       }
       const lines = data.all
@@ -252,6 +257,10 @@ export async function resolveTransfer(ctx: ServiceContext, id: string, input: un
   return ctx.db.$transaction(
     async (tx) => {
       const transfer = await lockOpenTransfer(tx, id);
+      // settled by a manager of the sending or the receiving outlet
+      if (!worksAt(ctx, transfer.fromOutletId) && !worksAt(ctx, transfer.toOutletId)) {
+        throw new ForbiddenError("Only the sending or receiving outlet can settle this transfer");
+      }
       const byId = checkAgainstOutstanding(transfer.items, data.lines);
       const note = emptyToNull(data.note);
       const ref: DocumentRef = { refType: "TRANSFER", refId: transfer.id, refNo: transfer.number };
@@ -294,6 +303,9 @@ export async function resolveTransfer(ctx: ServiceContext, id: string, input: un
 
 export async function cancelTransfer(ctx: ServiceContext, id: string): Promise<void> {
   assertCan(ctx, "transfers.manage");
+  const transfer = await ctx.db.stockTransfer.findUnique({ where: { id }, select: { fromOutletId: true } });
+  if (!transfer) throw new NotFoundError("Transfer not found");
+  assertWorksAt(ctx, transfer.fromOutletId, "the sending outlet");
   const result = await ctx.db.stockTransfer.updateMany({ where: { id, status: "DRAFT" }, data: { status: "CANCELLED" } });
   if (result.count !== 1) throw new ConflictError("Only draft transfers can be cancelled");
 }

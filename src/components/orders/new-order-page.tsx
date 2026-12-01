@@ -11,7 +11,7 @@ import { getBusinessProfile } from "@/modules/settings";
 /** New reservation (/reservations/new) or new pre-order (/pre-orders/new). */
 export async function NewOrderPage({ kind }: { kind: OrderKindValue }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "orders.create")) return <NoAccess />;
+  if (!can(ctx.access, "orders.create")) return <NoAccess />;
   const [profile, methods] = await Promise.all([getBusinessProfile(ctx.db), listPaymentMethods(ctx.db)]);
   // a reservation is kept 7 days by default; a pre-order waits for stock (no date unless the staff sets one)
   const defaultHoldUntil = kind === "RESERVE" ? toDateInputValue(addDays(new Date(), 7)) : "";

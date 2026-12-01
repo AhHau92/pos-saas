@@ -13,6 +13,7 @@ import {
   type RepairStatusValue,
 } from "./repairs";
 import { REPAIR_SERVICE_SKU } from "@/lib/system-skus";
+import { outletCondition, type OutletFilter } from "@/lib/outlet-filter";
 
 /** List filter: in the shop (default), ready for pickup, finished, or everything */
 export type RepairListFilter = "active" | "ready" | "closed" | "all";
@@ -36,7 +37,7 @@ export type RepairListItem = {
 
 export async function listRepairs(
   db: TenantTx,
-  options: { outletId?: string; filter?: RepairListFilter; q?: string; take?: number } = {},
+  options: OutletFilter & { filter?: RepairListFilter; q?: string; take?: number } = {},
 ): Promise<RepairListItem[]> {
   const q = options.q?.trim();
   const digits = q?.replace(/\D/g, "") ?? "";
@@ -50,7 +51,7 @@ export async function listRepairs(
           ? { in: ["COLLECTED", "CANCELLED"] }
           : undefined;
   const where: Prisma.RepairJobWhereInput = {
-    outletId: options.outletId,
+    outletId: outletCondition(options),
     status,
     ...(q
       ? {

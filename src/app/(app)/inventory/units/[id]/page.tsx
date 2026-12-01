@@ -45,11 +45,11 @@ const REF_LABELS: Record<string, string> = {
 
 export default async function UnitDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "inventory.view")) return <NoAccess />;
+  if (!can(ctx.access, "inventory.view")) return <NoAccess />;
   const { id } = await params;
   const [profile, unit] = await Promise.all([getBusinessProfile(ctx.db), getUnitDetail(ctx.db, id)]);
   const money = (c: number) => formatMoney(c, profile.currency);
-  const showCost = can(ctx.role, "reports.view");
+  const showCost = can(ctx.access, "reports.view");
 
   return (
     <div className="space-y-6">
@@ -66,7 +66,7 @@ export default async function UnitDetailPage({ params }: { params: Promise<{ id:
         }
         description={unit.label}
         actions={
-          can(ctx.role, "inventory.adjust") && unit.status !== "SOLD" && unit.status !== "IN_TRANSIT" && unit.status !== "RESERVED" ? (
+          can(ctx.access, "inventory.adjust") && unit.status !== "SOLD" && unit.status !== "IN_TRANSIT" && unit.status !== "RESERVED" ? (
             <Link href={`/inventory/adjustments/new?unit=${encodeURIComponent(unit.imei ?? unit.serialNumber ?? "")}`} className={buttonClass("secondary")}>
               Change status
             </Link>

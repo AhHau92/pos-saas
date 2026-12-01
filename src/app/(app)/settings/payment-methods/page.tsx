@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Payment methods" };
 
 export default async function PaymentMethodsPage() {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "settings.manage")) return <NoAccess />;
+  if (!can(ctx.access, "settings.manage")) return <NoAccess />;
   const methods = await listPaymentMethods(ctx.db, { includeInactive: true });
   return (
     <div>

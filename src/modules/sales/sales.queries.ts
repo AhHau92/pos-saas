@@ -2,6 +2,7 @@ import type { Prisma } from "@/generated/tenant/client";
 import type { TenantTx } from "@/lib/db/tenant";
 import { NotFoundError } from "@/lib/errors";
 import { normalizeIdentifier } from "@/modules/inventory";
+import { outletCondition, type OutletFilter } from "@/lib/outlet-filter";
 
 export type SaleStatusValue = "COMPLETED" | "PARTIALLY_REFUNDED" | "REFUNDED";
 
@@ -24,11 +25,11 @@ export type SaleListItem = {
  */
 export async function listSales(
   db: TenantTx,
-  options: { outletId?: string; from?: Date; to?: Date; q?: string; take?: number } = {},
+  options: OutletFilter & { from?: Date; to?: Date; q?: string; take?: number } = {},
 ): Promise<SaleListItem[]> {
   const q = options.q?.trim();
   const where: Prisma.SaleWhereInput = {
-    outletId: options.outletId,
+    outletId: outletCondition(options),
     createdAt: !q && (options.from || options.to) ? { gte: options.from, lt: options.to } : undefined,
     ...(q
       ? {
@@ -205,4 +206,10 @@ export async function getSaleDetail(db: TenantTx, id: string): Promise<SaleDetai
       createdAt: e.createdAt.toISOString(),
     })),
   };
+}
+
+/** The outlet a sale belongs to (null = no such sale) — for access checks on receipt pages. */
+export async function getSaleOutletId(db: TenantTx, id: string): Promise<string | null> {
+  const sale = await db.sale.findUnique({ where: { id }, select: { outletId: true } });
+  return sale?.outletId ?? null;
 }

@@ -8,16 +8,18 @@ import { formatDate, formatDateTime } from "@/lib/time";
 import { getOutletTax } from "@/modules/outlets";
 import { getOrderDetail, maskPhone } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
+import { worksAt } from "@/lib/service-context";
 
 export const metadata: Metadata = { title: "Deposit receipt" };
 
 /** 80 mm deposit receipt. ?print=1 opens the print dialog. */
 export default async function OrderReceiptPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "orders.create")) return <p className="p-6 text-sm text-slate-600">You do not have access to orders.</p>;
+  if (!can(ctx.access, "orders.create")) return <p className="p-6 text-sm text-slate-600">You do not have access to orders.</p>;
   const { id } = await params;
   const sp = await searchParams;
   const [profile, o] = await Promise.all([getBusinessProfile(ctx.db), getOrderDetail(ctx.db, id)]);
+  if (!worksAt(ctx, o.outletId)) return <p className="p-6 text-sm text-slate-600">This belongs to an outlet you do not work at.</p>;
   const legal = await getOutletTax(ctx.db, o.outletId, profile);
   const money = (c: number) => formatMoney(c, profile.currency);
   const balance = Math.max(0, o.priceCents - o.depositCents);

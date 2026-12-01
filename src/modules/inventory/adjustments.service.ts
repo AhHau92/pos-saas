@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { TenantTx } from "@/lib/db/tenant";
 import { nextDocumentNumber } from "@/lib/doc-number";
 import { NotFoundError, ValidationError } from "@/lib/errors";
-import { assertCan, type ServiceContext } from "@/lib/service-context";
+import { assertCan, assertWorksAt, type ServiceContext } from "@/lib/service-context";
 import { centsSchema, emptyToNull, idSchema, optionalText, parseInput } from "@/lib/validation";
 import { changeUnitStatus, getUnitOutletId, issueStock, receiveStock, type DocumentRef } from "./stock.service";
 
@@ -76,6 +76,8 @@ export async function createAdjustment(ctx: ServiceContext, input: unknown): Pro
       }
       const outlet = await tx.outlet.findUnique({ where: { id: outletId } });
       if (!outlet) throw new NotFoundError("Outlet not found");
+      // staff adjust only the stock of the outlets they work at (a unit: where it is now)
+      assertWorksAt(ctx, outlet.id, outlet.code);
 
       const number = await nextDocumentNumber(tx, "ADJ");
       const adjustment = await tx.stockAdjustment.create({

@@ -6,6 +6,7 @@ import type { TenantTx } from "@/lib/db/tenant";
 import { daysBetween } from "@/lib/time";
 import { UNIT_STATUS_LABELS } from "@/modules/inventory";
 import type { ReportFilter } from "./sales-report";
+import { outletWhere } from "@/lib/outlet-filter";
 
 export type TradeInReportDevice = {
   tradeInId: string;
@@ -43,7 +44,7 @@ export type TradeInReport = {
 
 export async function getTradeInReport(db: TenantTx, filter: ReportFilter): Promise<TradeInReport> {
   const items = await db.tradeInItem.findMany({
-    where: { tradeIn: { createdAt: { gte: filter.from, lt: filter.to }, ...(filter.outletId ? { outletId: filter.outletId } : {}) } },
+    where: { tradeIn: { createdAt: { gte: filter.from, lt: filter.to }, ...outletWhere(filter) } },
     select: {
       description: true,
       identifier: true,

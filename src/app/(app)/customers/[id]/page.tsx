@@ -10,14 +10,15 @@ import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/time";
 import { getCustomerDetail, ORDER_KIND_LABELS, orderHref } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
+import { outletScope } from "@/lib/outlet-filter";
 
 export const metadata: Metadata = { title: "Customer" };
 
 export default async function CustomerPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "customers.manage")) return <NoAccess />;
+  if (!can(ctx.access, "customers.manage")) return <NoAccess />;
   const { id } = await params;
-  const [profile, c] = await Promise.all([getBusinessProfile(ctx.db), getCustomerDetail(ctx.db, id)]);
+  const [profile, c] = await Promise.all([getBusinessProfile(ctx.db), getCustomerDetail(ctx.db, id, outletScope(ctx, "all").filter)]);
   const money = (cents: number) => formatMoney(cents, profile.currency);
 
   return (

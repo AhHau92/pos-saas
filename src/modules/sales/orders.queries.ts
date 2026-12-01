@@ -2,6 +2,7 @@ import type { Prisma } from "@/generated/tenant/client";
 import type { TenantTx } from "@/lib/db/tenant";
 import { NotFoundError } from "@/lib/errors";
 import { netDeposit, orderItemReady, type OrderKindValue, type OrderStatusValue } from "./orders";
+import { outletCondition, type OutletFilter } from "@/lib/outlet-filter";
 
 /** One item of an order, as the pages show it. */
 export type OrderItemView = {
@@ -69,13 +70,13 @@ function toItemView(i: ItemRow): OrderItemView {
 
 export async function listOrders(
   db: TenantTx,
-  options: { kind?: OrderKindValue; outletId?: string; status?: OrderStatusValue; q?: string; take?: number } = {},
+  options: OutletFilter & { kind?: OrderKindValue; status?: OrderStatusValue; q?: string; take?: number } = {},
 ): Promise<OrderListItem[]> {
   const q = options.q?.trim();
   const digits = q?.replace(/\D/g, "") ?? "";
   const where: Prisma.CustomerOrderWhereInput = {
     kind: options.kind,
-    outletId: options.outletId,
+    outletId: outletCondition(options),
     status: options.status,
     ...(q
       ? {

@@ -11,17 +11,19 @@ import { firstParam, type SearchParams } from "@/lib/page";
 import { formatDateTime } from "@/lib/time";
 import { getTradeInDetail, SELLER_ID_LABELS } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
+import { worksAt } from "@/lib/service-context";
 
 export const metadata: Metadata = { title: "Trade-in" };
 
 export default async function TradeInPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "tradeins.view")) return <NoAccess />;
+  if (!can(ctx.access, "tradeins.view")) return <NoAccess />;
   const { id } = await params;
   const sp = await searchParams;
-  const showIdentity = can(ctx.role, "tradeins.viewIdentity");
+  const showIdentity = can(ctx.access, "tradeins.viewIdentity");
   const [profile, t] = await Promise.all([getBusinessProfile(ctx.db), getTradeInDetail(ctx.db, id, { showIdentity })]);
   const money = (c: number) => formatMoney(c, profile.currency);
+  if (!worksAt(ctx, t.outlet.id)) return <NoAccess />;
 
   return (
     <div className="space-y-6">

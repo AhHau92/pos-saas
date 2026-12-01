@@ -11,27 +11,30 @@ import { can } from "@/lib/auth/permissions";
 import { firstParam, type SearchParams } from "@/lib/page";
 import { formatDateTime } from "@/lib/time";
 import { isOpenTransfer, listTransfers, TRANSFER_STATUS_LABELS, TRANSFER_STATUSES } from "@/modules/transfers";
+import { OutletFilterField } from "@/components/outlet-filter-field";
+import { outletScope } from "@/lib/outlet-filter";
 
 export const metadata: Metadata = { title: "Stock transfers" };
 
 export default async function TransfersPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "transfers.view")) return <NoAccess />;
+  if (!can(ctx.access, "transfers.view")) return <NoAccess />;
   const sp = await searchParams;
   const directionParam = firstParam(sp.direction);
   const direction = directionParam === "in" || directionParam === "out" ? directionParam : "all";
   const statusParam = firstParam(sp.status);
   const status = TRANSFER_STATUSES.find((s) => s === statusParam);
-  const scopeAll = can(ctx.role, "outlets.switch") && firstParam(sp.scope) === "all";
-  const transfers = await listTransfers(ctx.db, { outletId: scopeAll ? undefined : ctx.outletId, direction, status });
+  // transfers in and out of the outlets the user works at (older links used ?scope=all)
+  const scope = outletScope(ctx, firstParam(sp.outlet) ?? (firstParam(sp.scope) === "all" ? "all" : undefined));
+  const transfers = await listTransfers(ctx.db, { ...scope.filter, direction, status });
 
   return (
     <div>
       <PageHeader
         title="Stock transfers"
-        description={scopeAll ? "All outlets" : `Transfers in and out of ${ctx.outlet.code}`}
+        description={scope.value === "all" ? `Transfers · ${scope.label.toLowerCase()}` : `Transfers in and out of ${scope.label}`}
         actions={
-          can(ctx.role, "transfers.manage") ? (
+          can(ctx.access, "transfers.manage") ? (
             <Link href="/transfers/new" className={buttonClass("primary")}>
               <Icon name="plus" className="h-4 w-4" /> New transfer
             </Link>
@@ -56,14 +59,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Se
             ))}
           </select>
         </FilterField>
-        {can(ctx.role, "outlets.switch") ? (
-          <FilterField label="Scope">
-            <select name="scope" defaultValue={scopeAll ? "all" : ""} className={selectClass}>
-              <option value="">Current outlet</option>
-              <option value="all">All outlets</option>
-            </select>
-          </FilterField>
-        ) : null}
+        <OutletFilterField scope={scope} ctx={ctx} />
       </FilterBar>
       <Card>
         {transfers.length === 0 ? (

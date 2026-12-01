@@ -10,26 +10,27 @@ import { formatDateTime } from "@/lib/time";
 import { getDashboard } from "@/modules/reports";
 import { differenceLabel, getOpenOrderSummary, getRepairSummary, listDrawerStatus } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
+import { allOutletsLabel } from "@/lib/outlet-filter";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function DashboardPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
   const sp = await searchParams;
-  const canSeeAll = can(ctx.role, "reports.view") && ctx.outlets.length > 1;
+  const canSeeAll = can(ctx.access, "reports.view") && ctx.outlets.length > 1;
   const allOutlets = canSeeAll && firstParam(sp.scope) === "all";
   const outletScope = allOutlets ? ctx.outlets.map((o) => o.id) : [ctx.outletId];
   const [profile, data, drawers, orders, repairs] = await Promise.all([
     getBusinessProfile(ctx.db),
-    getDashboard(ctx.db, { outletId: ctx.outletId, allOutlets }),
-    can(ctx.role, "cash.view") ? listDrawerStatus(ctx.db, outletScope) : Promise.resolve([]),
-    can(ctx.role, "orders.create") ? getOpenOrderSummary(ctx.db, outletScope) : Promise.resolve(null),
-    can(ctx.role, "repairs.manage") ? getRepairSummary(ctx.db, outletScope) : Promise.resolve(null),
+    getDashboard(ctx.db, { outletId: ctx.outletId, allOutlets, outletIds: ctx.outletIds }),
+    can(ctx.access, "cash.view") ? listDrawerStatus(ctx.db, outletScope) : Promise.resolve([]),
+    can(ctx.access, "orders.create") ? getOpenOrderSummary(ctx.db, outletScope) : Promise.resolve(null),
+    can(ctx.access, "repairs.manage") ? getRepairSummary(ctx.db, outletScope) : Promise.resolve(null),
   ]);
   // Blind count: cashiers do not see the expected cash of an open drawer
-  const showExpected = can(ctx.role, "cash.viewExpected") || !profile.cashBlindClose;
+  const showExpected = can(ctx.access, "cash.viewExpected") || !profile.cashBlindClose;
   const money = (cents: number) => formatMoney(cents, profile.currency);
-  const showProfit = can(ctx.role, "reports.view");
+  const showProfit = can(ctx.access, "reports.view");
 
   return (
     <div className="space-y-6">
@@ -37,7 +38,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
         title={`Good day, ${ctx.user.name.split(" ")[0]}`}
         description={
           allOutlets
-            ? "Today · all outlets"
+            ? `Today · ${allOutletsLabel(ctx).toLowerCase()}`
             : `Today · ${ctx.outlet.name.toUpperCase() === ctx.outlet.code.toUpperCase() ? ctx.outlet.code : `${ctx.outlet.code} ${ctx.outlet.name}`}`
         }
         actions={
@@ -53,7 +54,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
                 href="/dashboard?scope=all"
                 className={`rounded px-3 py-1 text-sm ${allOutlets ? "bg-indigo-600 text-white" : "text-slate-600"}`}
               >
-                All outlets
+                {allOutletsLabel(ctx)}
               </Link>
             </div>
           ) : null

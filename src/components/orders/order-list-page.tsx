@@ -12,22 +12,23 @@ import { firstParam, type SearchParams } from "@/lib/page";
 import { formatDate } from "@/lib/time";
 import { listOrders, ORDER_KIND_PATHS, ORDER_KIND_PLURAL, ORDER_STATUS_LABELS, orderHref, overdueDays, type OrderKindValue, type OrderStatusValue } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
+import { OutletFilterField } from "@/components/outlet-filter-field";
+import { outletScope } from "@/lib/outlet-filter";
 
 const STATUSES: OrderStatusValue[] = ["OPEN", "COMPLETED", "CANCELLED"];
 
 /** List of reservations (/reservations) or pre-orders (/pre-orders) — the two are kept apart. */
 export async function OrderListPage({ kind, searchParams }: { kind: OrderKindValue; searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "orders.create")) return <NoAccess />;
+  if (!can(ctx.access, "orders.create")) return <NoAccess />;
   const sp = await searchParams;
   const reserve = kind === "RESERVE";
   const q = firstParam(sp.q);
   const statusParam = firstParam(sp.status) ?? "OPEN";
   const status = STATUSES.find((s) => s === statusParam);
-  const canSwitch = can(ctx.role, "outlets.switch");
   const outletParam = firstParam(sp.outlet);
-  const outletId = canSwitch ? (outletParam === "all" ? undefined : (outletParam ?? ctx.outletId)) : ctx.outletId;
-  const [profile, rows] = await Promise.all([getBusinessProfile(ctx.db), listOrders(ctx.db, { kind, outletId, status, q })]);
+  const scope = outletScope(ctx, outletParam);
+  const [profile, rows] = await Promise.all([getBusinessProfile(ctx.db), listOrders(ctx.db, { kind, ...scope.filter, status, q })]);
   const money = (c: number) => formatMoney(c, profile.currency);
   const open = rows.filter((r) => r.status === "OPEN");
   const deposits = open.reduce((s, r) => s + r.depositCents, 0);
@@ -60,18 +61,7 @@ export async function OrderListPage({ kind, searchParams }: { kind: OrderKindVal
             <option value="all">All</option>
           </select>
         </FilterField>
-        {canSwitch ? (
-          <FilterField label="Outlet">
-            <select name="outlet" defaultValue={outletParam ?? ctx.outletId} className={selectClass}>
-              <option value="all">All outlets</option>
-              {ctx.outlets.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.code} · {o.name}
-                </option>
-              ))}
-            </select>
-          </FilterField>
-        ) : null}
+        <OutletFilterField scope={scope} ctx={ctx} />
         <FilterField label="Search">
           <input name="q" defaultValue={q} placeholder="Number, customer, phone, product, IMEI" className={`${inputClass} w-72`} />
         </FilterField>

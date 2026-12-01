@@ -19,7 +19,15 @@ import { parseMoneyToCents } from "../src/lib/money";
 import { parseDateInput, startOfDay, timeZoneOffsetMinutes, yearInTimeZone } from "../src/lib/time";
 import { hashPassword, verifyPassword } from "../src/lib/auth/password";
 import { signToken, verifyToken, type TenantSessionPayload } from "../src/lib/auth/session";
-import { can } from "../src/lib/auth/permissions";
+import { accessOf, ASSIGNABLE_PERMISSIONS, can, DEFAULT_ROLES, OWNER_ACCESS } from "../src/lib/auth/permissions";
+import { allOutletsLabel, outletCondition, outletScope } from "../src/lib/outlet-filter";
+import { worksAt } from "../src/lib/service-context";
+
+// the roles every shop starts with
+const roleAccess = (legacy: "OWNER" | "MANAGER" | "CASHIER") => accessOf(DEFAULT_ROLES.find((r) => r.legacy === legacy));
+const OWNER = roleAccess("OWNER");
+const MANAGER = roleAccess("MANAGER");
+const CASHIER = roleAccess("CASHIER");
 import { demoImei } from "../scripts/lib/demo-imei";
 import { isValidEmail, normalizeEmail, whatsappLink, whatsappNumber } from "../src/lib/contact";
 import {
@@ -274,15 +282,56 @@ test("session tokens are signed and expire", () => {
   assert.equal(verifyToken(expired), null);
 });
 
+test("roles: owner has everything; owner-only permissions never go to other roles", () => {
+  assert.deepEqual(OWNER, OWNER_ACCESS);
+  assert.equal(can(OWNER, "users.manage"), true);
+  // a role saved with an owner-only key does not get it
+  const sneaky = accessOf({ isOwner: false, permissions: ["pos.sell", "users.manage", "settings.manage", "not.a.permission"] });
+  assert.deepEqual(sneaky.permissions, ["pos.sell"]);
+  assert.equal(can(sneaky, "users.manage"), false);
+  assert.equal(ASSIGNABLE_PERMISSIONS.includes("users.manage"), false);
+  assert.equal(ASSIGNABLE_PERMISSIONS.includes("data.import"), true);
+  // no role = nothing
+  assert.equal(can(accessOf(null), "pos.sell"), false);
+  // the starting roles keep the old fixed permissions
+  assert.equal(can(MANAGER, "reports.view"), true);
+  assert.equal(can(CASHIER, "reports.view"), false);
+  assert.equal(can(MANAGER, "data.import"), false);
+});
+
+test("outlets: staff work only at their outlets; lists show only those", () => {
+  const owner = { outletId: "hq", outletIds: null, outlets: [{ id: "hq", code: "HQ" }, { id: "orc", code: "ORC" }, { id: "tpy", code: "TPY" }] };
+  const area = { outletId: "orc", outletIds: ["orc", "tpy"], outlets: [{ id: "orc", code: "ORC" }, { id: "tpy", code: "TPY" }] };
+  const cashier = { outletId: "tpy", outletIds: ["tpy"], outlets: [{ id: "tpy", code: "TPY" }] };
+  assert.equal(worksAt(owner, "tpy"), true);
+  assert.equal(worksAt(area, "hq"), false);
+  assert.equal(worksAt(area, "tpy"), true);
+  assert.equal(worksAt(cashier, "orc"), false);
+  // default: the current outlet
+  assert.deepEqual(outletScope(area, undefined).filter, { outletId: "orc" });
+  // "all" = every outlet the user works at; owners: no filter at all
+  assert.deepEqual(outletScope(area, "all").filter, { outletIds: ["orc", "tpy"] });
+  assert.deepEqual(outletScope(owner, "all").filter, {});
+  assert.equal(allOutletsLabel(area), "All my outlets");
+  // asking for an outlet you do not work at falls back to your current outlet
+  assert.deepEqual(outletScope(area, "hq").filter, { outletId: "orc" });
+  // one outlet: no choice, always that outlet
+  const single = outletScope(cashier, "all", "all");
+  assert.equal(single.choosable, false);
+  assert.deepEqual(single.filter, { outletId: "tpy" });
+  assert.deepEqual(outletCondition({ outletIds: ["orc", "tpy"] }), { in: ["orc", "tpy"] });
+  assert.equal(outletCondition({}), undefined);
+});
+
 test("permissions", () => {
-  assert.equal(can("CASHIER", "pos.sell"), true);
-  assert.equal(can("CASHIER", "sales.refund"), false);
-  assert.equal(can("MANAGER", "inventory.adjust"), true);
-  assert.equal(can("MANAGER", "users.manage"), false);
-  assert.equal(can("OWNER", "settings.manage"), true);
-  assert.equal(can("CASHIER", "tradeins.create"), true);
-  assert.equal(can("CASHIER", "tradeins.viewIdentity"), false);
-  assert.equal(can("MANAGER", "tradeins.viewIdentity"), true);
+  assert.equal(can(CASHIER, "pos.sell"), true);
+  assert.equal(can(CASHIER, "sales.refund"), false);
+  assert.equal(can(MANAGER, "inventory.adjust"), true);
+  assert.equal(can(MANAGER, "users.manage"), false);
+  assert.equal(can(OWNER, "settings.manage"), true);
+  assert.equal(can(CASHIER, "tradeins.create"), true);
+  assert.equal(can(CASHIER, "tradeins.viewIdentity"), false);
+  assert.equal(can(MANAGER, "tradeins.viewIdentity"), true);
 });
 
 // ───────────── per-company GST ─────────────
@@ -536,9 +585,9 @@ test("cash drawer: over / short labels and categories", () => {
 });
 
 test("cash drawer permissions: everyone operates, only management sees the expected cash", () => {
-  assert.equal(can("CASHIER", "cash.operate"), true);
-  assert.equal(can("CASHIER", "cash.viewExpected"), false);
-  assert.equal(can("MANAGER", "cash.viewExpected"), true);
+  assert.equal(can(CASHIER, "cash.operate"), true);
+  assert.equal(can(CASHIER, "cash.viewExpected"), false);
+  assert.equal(can(MANAGER, "cash.viewExpected"), true);
 });
 
 // ───────────── customer orders (deposits) ─────────────
@@ -625,10 +674,10 @@ test("repairs: sale line text, condition JSON, WhatsApp messages", () => {
 });
 
 test("repair permissions: all staff take in repairs; cost and cancel are for managers", () => {
-  assert.equal(can("CASHIER", "repairs.manage"), true);
-  assert.equal(can("CASHIER", "repairs.viewCost"), false);
-  assert.equal(can("CASHIER", "repairs.cancel"), false);
-  assert.equal(can("MANAGER", "repairs.cancel"), true);
+  assert.equal(can(CASHIER, "repairs.manage"), true);
+  assert.equal(can(CASHIER, "repairs.viewCost"), false);
+  assert.equal(can(CASHIER, "repairs.cancel"), false);
+  assert.equal(can(MANAGER, "repairs.cancel"), true);
 });
 
 test("orders with several items: total, list summary, ready", () => {

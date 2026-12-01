@@ -15,12 +15,14 @@ import { firstParam, type SearchParams } from "@/lib/page";
 import { addDays, formatDateTime, parseDateInput, toDateInputValue } from "@/lib/time";
 import { CASH_CATEGORY_LABELS, getCashDrawer, listCashSessions } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
+import { OutletFilterField } from "@/components/outlet-filter-field";
+import { outletScope } from "@/lib/outlet-filter";
 
 export const metadata: Metadata = { title: "Cash drawer" };
 
 export default async function CashPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "cash.view")) return <NoAccess />;
+  if (!can(ctx.access, "cash.view")) return <NoAccess />;
   const sp = await searchParams;
 
   // History filters: default last 30 days; cashiers see their own outlet
@@ -31,19 +33,18 @@ export default async function CashPage({ searchParams }: { searchParams: SearchP
   const from = parseDateInput(fromValue) ?? undefined;
   const toStart = parseDateInput(toValue);
   const to = toStart ? addDays(toStart, 1) : undefined;
-  const canSwitch = can(ctx.role, "outlets.switch");
   const outletParam = firstParam(sp.outlet);
-  const historyOutletId = canSwitch ? (outletParam === "all" ? undefined : (outletParam ?? ctx.outletId)) : ctx.outletId;
+  const scope = outletScope(ctx, outletParam);
 
   const [profile, drawer, history] = await Promise.all([
     getBusinessProfile(ctx.db),
     getCashDrawer(ctx.db, ctx.outletId),
-    listCashSessions(ctx.db, { outletId: historyOutletId, from, to }),
+    listCashSessions(ctx.db, { ...scope.filter, from, to }),
   ]);
   const money = (c: number) => formatMoney(c, profile.currency);
   // Blind count: cashiers do not see the expected cash of an open drawer
-  const showExpected = can(ctx.role, "cash.viewExpected") || !profile.cashBlindClose;
-  const canOperate = can(ctx.role, "cash.operate");
+  const showExpected = can(ctx.access, "cash.viewExpected") || !profile.cashBlindClose;
+  const canOperate = can(ctx.access, "cash.operate");
   const session = drawer.open;
 
   return (
@@ -165,18 +166,7 @@ export default async function CashPage({ searchParams }: { searchParams: SearchP
           <FilterField label="To">
             <input type="date" name="to" defaultValue={toValue} className={inputClass} />
           </FilterField>
-          {canSwitch ? (
-            <FilterField label="Outlet">
-              <select name="outlet" defaultValue={outletParam ?? ctx.outletId} className={selectClass}>
-                <option value="all">All outlets</option>
-                {ctx.outlets.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.code} · {o.name}
-                  </option>
-                ))}
-              </select>
-            </FilterField>
-          ) : null}
+          <OutletFilterField scope={scope} ctx={ctx} />
         </FilterBar>
         <Card>
           {history.length === 0 ? (

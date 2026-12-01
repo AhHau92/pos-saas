@@ -3,7 +3,7 @@
 ## v1 已包含
 
 - [x] SaaS 多租户（Database-per-Tenant）、平台管理后台、套餐限制（门店数 / 员工数）
-- [x] 登录、角色权限（OWNER / MANAGER / CASHIER）、多门店切换
+- [x] 登录（登录 ID 或 email）、可编辑的角色和权限（Settings → Roles）、员工所属门店（只能在自己的门店操作、看自己门店的资料）、多门店切换
 - [x] ① 商品：品牌、分类、型号 + SKU（颜色 / 容量 / RAM / 成色）、IMEI 商品 / 配件 / 服务
 - [x] ② 库存：IMEI 追踪与完整历史、各门店库存、库存流水、库存调整（含期初入库）、低库存提醒
 - [x] ③ 采购：供应商、采购单、分批收货（扫描 / 贴上多个 IMEI，预览清单，二手机逐台填成色和电池）、移动平均成本
@@ -26,7 +26,7 @@
 ## 建议的下一步（按优先级）
 
 1. **上线准备**
-   - 从 `prisma db push` 切换到 `prisma migrate`（baseline + 每租户 `migrate deploy`）
+   - 从 `prisma db push` 切换到 `prisma migrate`（baseline + 每租户 `migrate deploy`）；同时删掉旧的 `User.role` 字段（`legacyRole`，所有租户升级完后就不用了）
    - 自动化测试（Playwright 跑收银 / 退款 / 调货主流程）
    - 每日数据库备份（每个租户库）
 2. **手机店常用功能**

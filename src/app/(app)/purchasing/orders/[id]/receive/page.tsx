@@ -8,14 +8,16 @@ import { can } from "@/lib/auth/permissions";
 import { getPurchaseOrderDetail } from "@/modules/purchasing";
 import { getBusinessProfile } from "@/modules/settings";
 import { ReceiveForm } from "./receive-form";
+import { worksAt } from "@/lib/service-context";
 
 export const metadata: Metadata = { title: "Receive goods" };
 
 export default async function ReceivePage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "purchasing.manage")) return <NoAccess />;
+  if (!can(ctx.access, "purchasing.manage")) return <NoAccess />;
   const { id } = await params;
   const [profile, po] = await Promise.all([getBusinessProfile(ctx.db), getPurchaseOrderDetail(ctx.db, id)]);
+  if (!worksAt(ctx, po.outletId)) return <NoAccess />;
   if (po.status === "RECEIVED" || po.status === "CANCELLED") redirect(`/purchasing/orders/${id}`);
   return (
     <div>

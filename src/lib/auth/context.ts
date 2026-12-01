@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { getTenantDb } from "@/lib/db/tenant";
 import type { ServiceContext } from "@/lib/service-context";
 import { getPlatformAdminById, resolveTenantBySlug, type PlatformAdminDTO, type TenantInfo } from "@/modules/tenant";
-import { can, type Role } from "./permissions";
+import { loadUserAccess } from "@/modules/users";
 import {
   OUTLET_COOKIE,
   PLATFORM_SESSION_COOKIE,
@@ -17,8 +17,10 @@ import {
 export type CurrentUser = {
   id: string;
   name: string;
-  email: string;
-  role: Role;
+  username: string | null;
+  email: string | null;
+  /** Name of their role, e.g. "Manager" */
+  roleName: string | null;
   defaultOutletId: string | null;
 };
 
@@ -29,12 +31,13 @@ export type TenantContext = ServiceContext & {
   tenant: TenantInfo;
   user: CurrentUser;
   outlet: OutletOption;
-  /** Outlets this user may switch to */
+  /** Outlets this user works at (and may switch to) */
   outlets: OutletOption[];
 };
 
 /**
- * Resolves the session cookie → tenant (Control DB) → tenant database → user → current outlet.
+ * Resolves the session cookie → tenant (Control DB) → tenant database → user, role and outlets → current outlet.
+ * Role and outlets are read on every request: a change in Settings → Users / Roles applies on the next page.
  * Wrapped in React cache() so a layout and page in the same request share one lookup.
  */
 export const getTenantContext = cache(async (): Promise<TenantContext | null> => {
@@ -46,30 +49,21 @@ export const getTenantContext = cache(async (): Promise<TenantContext | null> =>
   if (!tenant || tenant.status !== "ACTIVE") return null;
 
   const db = getTenantDb(tenant.dbName);
-  const user = await db.user.findUnique({ where: { id: payload.u } });
-  if (!user || !user.isActive) return null;
-
-  const activeOutlets = await db.outlet.findMany({
-    where: { isActive: true },
-    orderBy: { code: "asc" },
-    select: { id: true, code: true, name: true },
-  });
-  const outlets: OutletOption[] = (
-    can(user.role, "outlets.switch") ? activeOutlets : activeOutlets.filter((o) => o.id === user.defaultOutletId)
-  ).map((o) => ({ id: o.id, code: o.code, name: o.name }));
-  if (outlets.length === 0) return null;
+  const found = await loadUserAccess(db, payload.u);
+  if (!found || !found.user.isActive || found.outlets.length === 0) return null;
+  const { user, outlets } = found;
 
   const requested = store.get(OUTLET_COOKIE)?.value;
-  const outlet =
-    outlets.find((o) => o.id === requested) ?? outlets.find((o) => o.id === user.defaultOutletId) ?? outlets[0];
+  const outlet = outlets.find((o) => o.id === requested) ?? outlets.find((o) => o.id === user.defaultOutletId) ?? outlets[0];
 
   return {
     db,
     tenant,
-    user: { id: user.id, name: user.name, email: user.email, role: user.role, defaultOutletId: user.defaultOutletId },
+    user: { id: user.id, name: user.name, username: user.username, email: user.email, roleName: found.roleName, defaultOutletId: user.defaultOutletId },
     userId: user.id,
-    role: user.role,
+    access: found.access,
     outletId: outlet.id,
+    outletIds: found.outletIds,
     outlet,
     outlets,
     limits: tenant.plan ? { maxOutlets: tenant.plan.maxOutlets, maxUsers: tenant.plan.maxUsers } : undefined,

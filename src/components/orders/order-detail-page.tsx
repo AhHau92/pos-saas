@@ -20,6 +20,7 @@ import {
   type OrderKindValue,
 } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
+import { worksAt } from "@/lib/service-context";
 
 /** One reservation (/reservations/[id]) or pre-order (/pre-orders/[id]). */
 export async function OrderDetailPage({
@@ -32,13 +33,13 @@ export async function OrderDetailPage({
   searchParams: SearchParams;
 }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "orders.create")) return <NoAccess />;
+  if (!can(ctx.access, "orders.create")) return <NoAccess />;
   const { id } = await params;
   const sp = await searchParams;
   const [profile, o, methods] = await Promise.all([getBusinessProfile(ctx.db), getOrderDetail(ctx.db, id), listPaymentMethods(ctx.db)]);
   // a reservation opened under /pre-orders (or the other way round): show it on its own page
   if (o.kind !== kind) redirect(orderHref(o.kind, o.id));
-  if (!can(ctx.role, "outlets.switch") && o.outletId !== ctx.outletId) return <NoAccess />;
+  if (!worksAt(ctx, o.outletId)) return <NoAccess />;
   const reserve = kind === "RESERVE";
   const label = ORDER_KIND_LABELS[kind];
   const money = (c: number) => formatMoney(c, profile.currency);
@@ -119,7 +120,7 @@ export async function OrderDetailPage({
           balanceCents={balance}
           depositCents={o.depositCents}
           canCollect={phonesWaiting.length === 0}
-          canCancel={can(ctx.role, "orders.cancel")}
+          canCancel={can(ctx.access, "orders.cancel")}
           paymentMethods={methods.map((m) => ({ id: m.id, name: m.name }))}
           items={o.items}
           holdUntil={o.holdUntil ? toDateInputValue(new Date(o.holdUntil)) : ""}

@@ -11,6 +11,8 @@ import { firstParam, type SearchParams } from "@/lib/page";
 import { addDays, formatDateTime, parseDateInput, toDateInputValue } from "@/lib/time";
 import { listSales } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
+import { OutletFilterField } from "@/components/outlet-filter-field";
+import { outletScope } from "@/lib/outlet-filter";
 
 export const metadata: Metadata = { title: "Sales" };
 
@@ -18,7 +20,7 @@ const LIMIT = 200;
 
 export default async function SalesPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "sales.view")) return <NoAccess />;
+  if (!can(ctx.access, "sales.view")) return <NoAccess />;
   const sp = await searchParams;
 
   const today = toDateInputValue(new Date());
@@ -28,11 +30,11 @@ export default async function SalesPage({ searchParams }: { searchParams: Search
   const toStart = parseDateInput(toValue);
   const to = toStart ? addDays(toStart, 1) : undefined;
   const q = firstParam(sp.q);
-  // Cashiers only see their own outlet
+  // Staff see the outlets they work at
   const outletParam = firstParam(sp.outlet);
-  const outletId = can(ctx.role, "outlets.switch") ? (outletParam === "all" ? undefined : (outletParam ?? ctx.outletId)) : ctx.outletId;
+  const scope = outletScope(ctx, outletParam);
 
-  const [profile, sales] = await Promise.all([getBusinessProfile(ctx.db), listSales(ctx.db, { outletId, from, to, q, take: LIMIT })]);
+  const [profile, sales] = await Promise.all([getBusinessProfile(ctx.db), listSales(ctx.db, { ...scope.filter, from, to, q, take: LIMIT })]);
   const money = (c: number) => formatMoney(c, profile.currency);
   const total = sales.reduce((s, x) => s + x.totalCents - x.refundedCents, 0);
 
@@ -53,18 +55,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Search
         <FilterField label="To">
           <input type="date" name="to" defaultValue={toValue} className={inputClass} />
         </FilterField>
-        {can(ctx.role, "outlets.switch") ? (
-          <FilterField label="Outlet">
-            <select name="outlet" defaultValue={outletParam ?? ctx.outletId} className={selectClass}>
-              <option value="all">All outlets</option>
-              {ctx.outlets.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.code} · {o.name}
-                </option>
-              ))}
-            </select>
-          </FilterField>
-        ) : null}
+        <OutletFilterField scope={scope} ctx={ctx} />
         <FilterField label="Search (all dates)">
           <input name="q" defaultValue={q} placeholder="IMEI, receipt no., customer, phone" className={`${inputClass} w-64`} />
         </FilterField>

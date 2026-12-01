@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Stock by outlet" };
 
 export default async function InventoryPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "inventory.view")) return <NoAccess />;
+  if (!can(ctx.access, "inventory.view")) return <NoAccess />;
   const sp = await searchParams;
   const q = firstParam(sp.q);
   const show = firstParam(sp.show) ?? "instock";
@@ -27,7 +27,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Se
         title="Stock by outlet"
         description="Sellable quantity per outlet. In transit = dispatched transfers not yet received."
         actions={
-          can(ctx.role, "inventory.adjust") ? (
+          can(ctx.access, "inventory.adjust") ? (
             <Link href="/inventory/adjustments/new" className={buttonClass("secondary")}>
               Stock adjustment
             </Link>

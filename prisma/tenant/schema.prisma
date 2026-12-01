@@ -15,6 +15,8 @@ datasource db {
 
 // ───────────── Enums ─────────────
 
+/// Legacy: the fixed roles before roles could be edited (Settings → Roles). Only read by the data migration
+/// that gives every user a Role (scripts/lib/data-migrations.ts) — use User.role (Role).
 enum UserRole {
   OWNER
   MANAGER
@@ -220,6 +222,7 @@ model Outlet {
   updatedAt DateTime @updatedAt
 
   users          User[]              @relation("UserDefaultOutlet")
+  staff          UserOutlet[]
   stockLevels    StockLevel[]
   stockUnits     StockUnit[]
   unitEvents     StockUnitEvent[]
@@ -238,12 +241,35 @@ model Outlet {
   repairLines    RepairLine[]
 }
 
+/// What a group of staff may do. "Owner" (isOwner) can do everything and cannot be changed; the others are
+/// lists of permission keys (src/lib/auth/permissions.ts) the owner ticks in Settings → Roles.
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  isOwner     Boolean  @default(false)
+  /// Permission keys, e.g. ["pos.sell", "sales.refund"]
+  permissions String[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  users       User[]
+}
+
 model User {
   id              String    @id @default(cuid())
-  email           String    @unique
+  /// Login ID (lowercase), e.g. "mandy" — staff sign in with this or their email
+  username        String?   @unique
+  /// Optional (lowercase)
+  email           String?   @unique
   name            String
   passwordHash    String
-  role            UserRole  @default(CASHIER)
+  /// Legacy fixed role (DB column "role"), see UserRole — permissions come from `role` (Role)
+  legacyRole      UserRole  @default(CASHIER) @map("role")
+  roleId          String?
+  role            Role?     @relation(fields: [roleId], references: [id])
+  /// Works at every outlet, including outlets added later (always true for owners)
+  allOutlets      Boolean   @default(false)
+  /// Where the user starts after signing in (one of their outlets)
   defaultOutletId String?
   defaultOutlet   Outlet?   @relation("UserDefaultOutlet", fields: [defaultOutletId], references: [id], onDelete: SetNull)
   isActive        Boolean   @default(true)
@@ -274,6 +300,19 @@ model User {
   orderChanges        OrderChange[]       @relation("OrderChangeBy")
   repairsCreated      RepairJob[]         @relation("RepairCreatedBy")
   repairUpdates       RepairUpdate[]      @relation("RepairUpdateBy")
+  /// Outlets this user works at (ignored when allOutlets)
+  outlets             UserOutlet[]
+}
+
+/// Staff ↔ outlets they work at: they can sell, receive, adjust … only there (see docs/04-business-flows.md §15)
+model UserOutlet {
+  userId   String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  outletId String
+  outlet   Outlet @relation(fields: [outletId], references: [id], onDelete: Cascade)
+
+  @@id([userId, outletId])
+  @@index([outletId])
 }
 
 /// Running counters for document numbers (PO-2026-00001 ...)

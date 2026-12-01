@@ -10,12 +10,12 @@ export const metadata: Metadata = { title: "Suppliers" };
 
 export default async function SuppliersPage() {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "purchasing.view")) return <NoAccess />;
+  if (!can(ctx.access, "purchasing.view")) return <NoAccess />;
   const suppliers = await listSuppliers(ctx.db, { includeInactive: true });
   return (
     <div>
       <PageHeader title="Suppliers" description="Distributors and wholesalers you buy stock from" />
-      <SupplierManager suppliers={suppliers} canManage={can(ctx.role, "purchasing.manage")} />
+      <SupplierManager suppliers={suppliers} canManage={can(ctx.access, "purchasing.manage")} />
     </div>
   );
 }

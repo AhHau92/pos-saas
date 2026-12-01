@@ -34,7 +34,7 @@ src/
     ├── tenant/             #   SaaS：租户、套餐、订阅、开通(provisioning)
     ├── settings/           #   商家资料、税率、货币、收据页脚
     ├── outlets/            #   门店
-    ├── users/              #   员工账号、角色
+    ├── users/              #   员工账号、角色、所属门店
     ├── products/           #   ① 商品：品牌、分类、型号、SKU（颜色/容量/成色）
     ├── inventory/          #   ② 库存：IMEI、各门店库存、库存流水、库存调整
     ├── purchasing/         #   ③ 采购：供应商、采购单、收货入库
@@ -62,7 +62,7 @@ src/
 | tenant | Control DB：`Plan`、`Tenant`、`Subscription`、`PlatformAdmin` | settings、outlets、users、sales（只在开通租户时初始化数据） |
 | settings | `BusinessProfile` | – |
 | outlets | `Outlet`、`Company`（法律实体 / GST 登记，见 04 §8） | – |
-| users | `User` | – |
+| users | `User`、`Role`、`UserOutlet` | – |
 | products | `Brand`、`Category`、`Product`、`ProductVariant` | – |
 | inventory | `StockLevel`、`StockUnit`、`StockUnitEvent`、`InventoryMovement`、`StockAdjustment` | products |
 | purchasing | `Supplier`、`PurchaseOrder(+Item)`、`GoodsReceipt(+Item)` | inventory、products |
@@ -108,7 +108,7 @@ flowchart TB
 1. Control DB 新增 `Tenant`（状态 `PROVISIONING`）
 2. `CREATE DATABASE pos_t_<slug>`
 3. `prisma db push`（tenant schema）建表
-4. 初始化：商家资料（SGD / GST 9% 含税）、总店 `HQ`、店主账号（OWNER）、默认付款方式
+4. 初始化：商家资料（SGD / GST 9% 含税）、总店 `HQ`、三个起始角色（Owner / Manager / Cashier）、店主账号（Owner 角色、所有门店）、默认付款方式
 5. 建立 `Subscription`（试用 14 天）→ 租户状态改为 `ACTIVE`
 
 任何一步失败，租户状态变成 `FAILED` 并记录错误。
@@ -131,13 +131,26 @@ npm run tenants:sync      # 所有 Tenant DB
 
 ## 4. 认证与权限
 
-| 角色 | 权限 |
-| --- | --- |
-| OWNER 店主 | 全部，包括商家设置、门店、员工、付款方式 |
-| MANAGER 经理 | 商品、库存调整、采购、调货、退款、所有门店 |
-| CASHIER 收银员 | 只能在自己的门店：POS 收银、查看商品与库存、确认调货收货 |
+员工用 **店铺代码 + 登录 ID（或 email）+ 密码** 登录。能做什么看**角色**，在哪里做看**所属门店**：
 
-- 权限表在 `src/lib/auth/permissions.ts`，**在 service 层强制检查**（不是只靠前端隐藏按钮）。
+| 角色（开店时自动建立） | 权限 |
+| --- | --- |
+| Owner 店主 | 全部，在所有门店；员工 / 角色、门店、商家设置只有店主能管，**不能**给其他角色 |
+| Manager 经理 | 退款、取消订单、库存调整、采购、调货、商品管理、报表…（可以改） |
+| Cashier 收银员 | POS 收银、换购 / 回收、预留预购、维修、钱箱、收调货…（可以改） |
+
+- 店主可以在 **Settings → Roles** 打勾 / 取消每个角色的权限，或者新增角色（例：技师只管维修、区域经理）。
+  `Role.permissions` 是权限代码列表；`Role.isOwner` = 全部权限，不能改、不能删。
+- **所属门店**（`UserOutlet`，或 `User.allOutlets` = 所有门店，店主一定是所有门店）：员工只能切换到自己的门店；
+  所有会改变资料的动作都检查门店（`assertWorksAt` / `worksAt`，`src/lib/service-context.ts`）：
+  结账、钱箱、回收、预留预购（当前门店）；进货单和收货（单据的门店）；库存调整（门店 / 那台手机现在所在的门店）；
+  调货（从自己的门店发出、只有收货门店能收、发出或收货门店的经理处理没到的货）；退款（销售单的门店）；
+  维修单（维修单的门店）；收据补印 / 寄出（销售单的门店）；Excel 期初库存（每一行的门店）。
+- 列表、单据详情、报表、Dashboard 只显示自己门店的资料（`outletScope` / `OutletFilter`，`src/lib/outlet-filter.ts`）。
+  **各门店的库存数量**（Stock by outlet、IMEI 查询）所有人都看得到，方便告诉顾客别的店有货。
+- 角色和门店每次请求重新读取：店主改了之后，员工下一个页面就生效（不用重新登录）。
+- 权限清单在 `src/lib/auth/permissions.ts`（`PERMISSION_DEFS`），**在 service 层强制检查**（`assertCan(ctx, …)`；不是只靠前端隐藏按钮）。
+  `ServiceContext` 带 `access`（角色的权限）和 `outletIds`（所属门店，null = 所有门店）；脚本用 `systemContext()`。
 - 每个页面自己调用 `requireTenantContext()` 检查登录（Next.js 的 layout 在页面切换时不会重新执行，不能只靠 layout）。
 - 密码使用 Node 内置 `scrypt` 加盐哈希。
 - 所有写操作 API 只接受 `Content-Type: application/json`，配合 SameSite=Lax Cookie 防 CSRF。

@@ -13,15 +13,20 @@ import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { parseInput } from "@/lib/validation";
 import { signInTenantUser } from "@/modules/tenant";
 
-const schema = z.object({
-  shopCode: z.string().trim().min(1, "Shop code is required").max(40),
-  email: z.string().trim().min(1, "Email is required").max(120),
-  password: z.string().min(1, "Password is required").max(200),
-});
+const schema = z
+  .object({
+    shopCode: z.string().trim().min(1, "Shop code is required").max(40),
+    /** Login ID or email (older login pages send `email`) */
+    login: z.string().trim().max(120).optional(),
+    email: z.string().trim().max(120).optional(),
+    password: z.string().min(1, "Password is required").max(200),
+  })
+  .transform((d) => ({ shopCode: d.shopCode, login: d.login || d.email || "", password: d.password }))
+  .refine((d) => d.login.length > 0, { message: "Login ID is required", path: ["login"] });
 
 export const POST = publicRoute(async ({ req }) => {
   const data = parseInput(schema, await readJson(req));
-  rateLimit(`login:${clientIp(req)}:${data.shopCode.toLowerCase()}:${data.email.toLowerCase()}`, {
+  rateLimit(`login:${clientIp(req)}:${data.shopCode.toLowerCase()}:${data.login.toLowerCase()}`, {
     limit: 10,
     windowMs: 5 * 60_000,
   });

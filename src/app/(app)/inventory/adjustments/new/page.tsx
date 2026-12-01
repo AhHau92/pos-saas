@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "New stock adjustment" };
 export default async function NewAdjustmentPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
   const unit = firstParam((await searchParams).unit);
-  if (!can(ctx.role, "inventory.adjust")) return <NoAccess />;
+  if (!can(ctx.access, "inventory.adjust")) return <NoAccess />;
   const profile = await getBusinessProfile(ctx.db);
   return (
     <div>

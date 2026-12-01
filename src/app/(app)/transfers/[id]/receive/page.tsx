@@ -7,12 +7,13 @@ import { requireTenantContext } from "@/lib/auth/context";
 import { can } from "@/lib/auth/permissions";
 import { getTransferDetail, isOpenTransfer } from "@/modules/transfers";
 import { ReceiveTransferForm } from "./receive-transfer-form";
+import { worksAt } from "@/lib/service-context";
 
 export const metadata: Metadata = { title: "Receive transfer" };
 
 export default async function ReceiveTransferPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "transfers.receive")) return <NoAccess />;
+  if (!can(ctx.access, "transfers.receive")) return <NoAccess />;
   const { id } = await params;
   const t = await getTransferDetail(ctx.db, id);
   if (!isOpenTransfer(t.status)) redirect(`/transfers/${id}`);
@@ -22,7 +23,7 @@ export default async function ReceiveTransferPage({ params }: { params: Promise<
       ← {t.number}
     </Link>
   );
-  if (!can(ctx.role, "outlets.switch") && t.toOutletId !== ctx.outletId) {
+  if (!worksAt(ctx, t.toOutletId)) {
     return (
       <div>
         <PageHeader back={back} title={`Receive ${t.number}`} />

@@ -3,6 +3,7 @@ import type { TenantTx } from "@/lib/db/tenant";
 import { NotFoundError } from "@/lib/errors";
 import { variantLabel } from "@/modules/products";
 import { OPEN_TRANSFER_STATUSES, outstandingQuantity, type TransferStatusValue } from "./transfer-status";
+import { outletCondition, type OutletFilter } from "@/lib/outlet-filter";
 
 export type TransferListItem = {
   id: string;
@@ -33,14 +34,15 @@ function sumCounts(items: ItemCounts[]) {
 
 export async function listTransfers(
   db: TenantTx,
-  options: { outletId?: string; direction?: "in" | "out" | "all"; status?: TransferStatusValue; take?: number } = {},
+  options: OutletFilter & { direction?: "in" | "out" | "all"; status?: TransferStatusValue; take?: number } = {},
 ): Promise<TransferListItem[]> {
   const direction = options.direction ?? "all";
+  const outlets = outletCondition(options);
   let outletFilter: Prisma.StockTransferWhereInput = {};
-  if (options.outletId) {
-    if (direction === "in") outletFilter = { toOutletId: options.outletId };
-    else if (direction === "out") outletFilter = { fromOutletId: options.outletId };
-    else outletFilter = { OR: [{ toOutletId: options.outletId }, { fromOutletId: options.outletId }] };
+  if (outlets !== undefined) {
+    if (direction === "in") outletFilter = { toOutletId: outlets };
+    else if (direction === "out") outletFilter = { fromOutletId: outlets };
+    else outletFilter = { OR: [{ toOutletId: outlets }, { fromOutletId: outlets }] };
   }
   const rows = await db.stockTransfer.findMany({
     where: { ...outletFilter, status: options.status },

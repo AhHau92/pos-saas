@@ -2,6 +2,7 @@ import type { Prisma } from "@/generated/tenant/client";
 import type { TenantTx } from "@/lib/db/tenant";
 import { NotFoundError } from "@/lib/errors";
 import { failedChecks, maskIdNumber, type SellerIdType, type TradeInChecklist } from "./tradein";
+import { outletCondition, type OutletFilter } from "@/lib/outlet-filter";
 
 export type TradeInListItem = {
   id: string;
@@ -17,8 +18,7 @@ export type TradeInListItem = {
   settledWith: string;
 };
 
-export type TradeInListOptions = {
-  outletId?: string;
+export type TradeInListOptions = OutletFilter & {
   /** createdAt >= from */
   from?: Date;
   /** createdAt < to */
@@ -32,7 +32,7 @@ export type TradeInListOptions = {
 export async function listTradeIns(db: TenantTx, options: TradeInListOptions = {}): Promise<TradeInListItem[]> {
   const q = options.q?.trim();
   const where: Prisma.TradeInWhereInput = {
-    outletId: options.outletId,
+    outletId: outletCondition(options),
     settlement: options.settlement,
     // An old record is usually looked up by IMEI / name / phone (e.g. a Police enquiry): search all dates
     createdAt: !q && (options.from || options.to) ? { gte: options.from, lt: options.to } : undefined,

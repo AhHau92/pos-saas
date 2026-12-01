@@ -7,16 +7,18 @@ import { firstParam, type SearchParams } from "@/lib/page";
 import { formatDate, formatDateTime } from "@/lib/time";
 import { DEFAULT_REPAIR_TERMS, getRepairDetail, REPAIR_CONDITION_CHECKS, REPAIR_CONDITION_VALUE_LABELS } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
+import { worksAt } from "@/lib/service-context";
 
 export const metadata: Metadata = { title: "Repair ticket" };
 
 /** 80 mm repair ticket: customer copy (with terms + signature) and a tag to keep with the device. ?print=1 prints. */
 export default async function RepairTicketPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "repairs.manage")) return <p className="p-6 text-sm text-slate-600">You do not have access to repairs.</p>;
+  if (!can(ctx.access, "repairs.manage")) return <p className="p-6 text-sm text-slate-600">You do not have access to repairs.</p>;
   const { id } = await params;
   const sp = await searchParams;
   const [profile, r] = await Promise.all([getBusinessProfile(ctx.db), getRepairDetail(ctx.db, id)]);
+  if (!worksAt(ctx, r.outletId)) return <p className="p-6 text-sm text-slate-600">This belongs to an outlet you do not work at.</p>;
   const money = (c: number) => formatMoney(c, profile.currency);
   const terms = (profile.repairTerms ?? DEFAULT_REPAIR_TERMS)
     .split("\n")

@@ -9,15 +9,17 @@ import { formatDate, formatDateTime } from "@/lib/time";
 import { getPurchaseOrderDetail } from "@/modules/purchasing";
 import { getBusinessProfile } from "@/modules/settings";
 import { PurchaseOrderActions } from "./po-actions";
+import { worksAt } from "@/lib/service-context";
 
 export const metadata: Metadata = { title: "Purchase order" };
 
 export default async function PurchaseOrderPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "purchasing.view")) return <NoAccess />;
+  if (!can(ctx.access, "purchasing.view")) return <NoAccess />;
   const { id } = await params;
   const [profile, po] = await Promise.all([getBusinessProfile(ctx.db), getPurchaseOrderDetail(ctx.db, id)]);
   const money = (c: number) => formatMoney(c, profile.currency);
+  if (!worksAt(ctx, po.outletId)) return <NoAccess />;
 
   return (
     <div className="space-y-6">
@@ -33,7 +35,7 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
           </span>
         }
         description={`${po.supplierName} → ${po.outletName}`}
-        actions={can(ctx.role, "purchasing.manage") ? <PurchaseOrderActions id={po.id} status={po.status} /> : null}
+        actions={can(ctx.access, "purchasing.manage") ? <PurchaseOrderActions id={po.id} status={po.status} /> : null}
       />
       <Card>
         <DetailList

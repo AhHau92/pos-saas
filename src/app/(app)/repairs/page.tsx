@@ -14,6 +14,8 @@ import { firstParam, type SearchParams } from "@/lib/page";
 import { formatDate } from "@/lib/time";
 import { daysSince, listRepairs, type RepairListFilter } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
+import { OutletFilterField } from "@/components/outlet-filter-field";
+import { outletScope } from "@/lib/outlet-filter";
 
 export const metadata: Metadata = { title: "Repairs" };
 
@@ -26,14 +28,13 @@ const FILTERS: { value: RepairListFilter; label: string }[] = [
 
 export default async function RepairsPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "repairs.manage")) return <NoAccess />;
+  if (!can(ctx.access, "repairs.manage")) return <NoAccess />;
   const sp = await searchParams;
   const q = firstParam(sp.q);
   const filter = FILTERS.find((f) => f.value === firstParam(sp.status))?.value ?? "active";
-  const canSwitch = can(ctx.role, "outlets.switch");
   const outletParam = firstParam(sp.outlet);
-  const outletId = canSwitch ? (outletParam === "all" ? undefined : (outletParam ?? ctx.outletId)) : ctx.outletId;
-  const [profile, rows] = await Promise.all([getBusinessProfile(ctx.db), listRepairs(ctx.db, { outletId, filter, q })]);
+  const scope = outletScope(ctx, outletParam);
+  const [profile, rows] = await Promise.all([getBusinessProfile(ctx.db), listRepairs(ctx.db, { ...scope.filter, filter, q })]);
   const money = (c: number) => formatMoney(c, profile.currency);
   const ready = rows.filter((r) => r.status === "READY").length;
   const now = new Date();
@@ -59,18 +60,7 @@ export default async function RepairsPage({ searchParams }: { searchParams: Sear
             ))}
           </select>
         </FilterField>
-        {canSwitch ? (
-          <FilterField label="Outlet">
-            <select name="outlet" defaultValue={outletParam ?? ctx.outletId} className={selectClass}>
-              <option value="all">All outlets</option>
-              {ctx.outlets.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.code} · {o.name}
-                </option>
-              ))}
-            </select>
-          </FilterField>
-        ) : null}
+        <OutletFilterField scope={scope} ctx={ctx} />
         <FilterField label="Search">
           <input name="q" defaultValue={q} placeholder="Job no., customer, phone, device, IMEI" className={`${inputClass} w-72`} />
         </FilterField>

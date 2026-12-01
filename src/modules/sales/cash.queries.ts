@@ -2,6 +2,7 @@ import type { TenantTx } from "@/lib/db/tenant";
 import { NotFoundError } from "@/lib/errors";
 import { expectedCash, type CashMovementType, type CashTotals } from "./cash";
 import { cashSessionTotals } from "./cash.service";
+import { outletCondition, type OutletFilter } from "@/lib/outlet-filter";
 
 export type CashMovementView = {
   id: string;
@@ -111,11 +112,11 @@ export type CashSessionListItem = {
 
 export async function listCashSessions(
   db: TenantTx,
-  options: { outletId?: string; from?: Date; to?: Date; take?: number } = {},
+  options: OutletFilter & { from?: Date; to?: Date; take?: number } = {},
 ): Promise<CashSessionListItem[]> {
   const rows = await db.cashSession.findMany({
     where: {
-      outletId: options.outletId,
+      outletId: outletCondition(options),
       openedAt: options.from || options.to ? { gte: options.from, lt: options.to } : undefined,
     },
     include: { outlet: true, openedBy: true, closedBy: true },

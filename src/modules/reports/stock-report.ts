@@ -6,6 +6,7 @@ import type { TenantTx } from "@/lib/db/tenant";
 import { daysBetween } from "@/lib/time";
 import { NOT_FOR_SALE, UNIT_STATUS_LABELS, type UnitStatus } from "@/modules/inventory";
 import { variantLabel } from "@/modules/products";
+import { outletWhere, type OutletFilter } from "@/lib/outlet-filter";
 
 export type StockValueRow = {
   phones: number;
@@ -64,9 +65,9 @@ export const AGING_BUCKETS: { label: string; minDays: number; maxDays: number | 
   { label: "Over 180 days", minDays: 181, maxDays: null },
 ];
 
-export async function getStockReport(db: TenantTx, options: { outletId?: string; now?: Date } = {}): Promise<StockReport> {
+export async function getStockReport(db: TenantTx, options: OutletFilter & { now?: Date } = {}): Promise<StockReport> {
   const now = options.now ?? new Date();
-  const outletFilter = options.outletId ? { outletId: options.outletId } : {};
+  const outletFilter = outletWhere(options);
   const [units, levels, outlets, offSale, heldForOrders] = await Promise.all([
     db.stockUnit.findMany({
       where: { ...outletFilter, status: "IN_STOCK" },
@@ -96,7 +97,7 @@ export async function getStockReport(db: TenantTx, options: { outletId?: string;
         },
       },
     }),
-    db.outlet.findMany({ select: { id: true, code: true, name: true }, orderBy: { code: "asc" } }),
+    db.outlet.findMany({ where: options.outletIds ? { id: { in: [...options.outletIds] } } : undefined, select: { id: true, code: true, name: true }, orderBy: { code: "asc" } }),
     db.stockUnit.groupBy({
       by: ["status"],
       where: { ...outletFilter, status: { in: [...NOT_FOR_SALE] } },

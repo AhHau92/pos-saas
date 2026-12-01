@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "New product" };
 
 export default async function NewProductPage() {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "products.manage")) return <NoAccess />;
+  if (!can(ctx.access, "products.manage")) return <NoAccess />;
   const [brands, categories] = await Promise.all([listBrands(ctx.db), listCategories(ctx.db)]);
   return (
     <div>

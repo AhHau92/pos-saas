@@ -11,7 +11,7 @@
  * It sells only the stock it delivered itself (your own test stock and documents are not touched), and takes card /
  * NETS / PayNow only, so no cash drawer count changes.
  */
-import type { Role } from "@/lib/auth/permissions";
+import { can, type Permission } from "@/lib/auth/permissions";
 import type { TenantDb } from "@/lib/db/tenant";
 import type { ServiceContext } from "@/lib/service-context";
 import { REPAIR_SERVICE_SKU } from "@/lib/system-skus";
@@ -34,6 +34,7 @@ import {
   type PaymentMethodDTO,
 } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
+import { loadUserAccess, type UserAccess } from "@/modules/users";
 import { demoImei } from "./demo-imei";
 
 /** Written on every demo sale, purchase order and buy-back (and used to see that the activity was added). */
@@ -125,24 +126,26 @@ export async function addDemoActivity(
   const roundTo = (cents: number, step: number) => Math.max(step, Math.round(cents / step) * step);
 
   // ───────────── who, where, how they pay ─────────────
-  const users = await db.user.findMany({ where: { isActive: true }, orderBy: { createdAt: "asc" } });
-  const owner = users.find((u) => u.role === "OWNER");
+  // staff with their roles and outlets: each document is made by someone who works at that outlet and may do it
+  const people = await db.user.findMany({ where: { isActive: true }, orderBy: { createdAt: "asc" }, select: { id: true } });
+  const staff = (await Promise.all(people.map((u) => loadUserAccess(db, u.id)))).filter((s): s is UserAccess => s !== null);
+  const owner = staff.find((s) => s.access.owner);
   if (!owner) throw new Error("This shop has no active owner user");
-  const managers = users.filter((u) => u.role !== "CASHIER");
   const outlets = await db.outlet.findMany({ where: { isActive: true }, orderBy: { createdAt: "asc" } });
   if (outlets.length === 0) throw new Error("This shop has no active outlet");
-  const ctxFor = (outletId: string, user: { id: string; role: Role } = owner): ServiceContext => ({
+  const ctxFor = (outletId: string, person: UserAccess = owner): ServiceContext => ({
     db,
-    userId: user.id,
-    role: user.role,
+    userId: person.user.id,
+    access: person.access,
     outletId,
+    outletIds: person.outletIds,
   });
-  /** Staff working at the outlet (its cashiers, or a manager / the owner) */
-  const staffAt = (outletId: string) => {
-    const here = users.filter((u) => u.defaultOutletId === outletId || u.role !== "CASHIER");
-    return pick(here.length > 0 ? here : users);
+  /** Someone who works at the outlet and may do this — mostly the outlet's own staff, sometimes the owner */
+  const staffAt = (outletId: string, permission: Permission = "pos.sell"): UserAccess => {
+    const here = staff.filter((s) => (s.outletIds === null || s.outletIds.includes(outletId)) && can(s.access, permission));
+    const own = here.filter((s) => !s.access.owner);
+    return pick(own.length > 0 && chance(0.85) ? own : here.length > 0 ? here : [owner]);
   };
-  const manager = () => pick(managers.length > 0 ? managers : [owner]);
 
   const methods = (await listPaymentMethods(db)).filter((m) => !m.isCash);
   if (methods.length === 0) throw new Error("Add a non-cash payment method first (Settings → Payment methods), e.g. NETS or PayNow");
@@ -304,7 +307,7 @@ export async function addDemoActivity(
   ) => {
     const lines = items.filter((i) => i.quantity > 0);
     if (lines.length === 0) return;
-    const ctx = ctxFor(outletId, manager());
+    const ctx = ctxFor(outletId, staffAt(outletId, "purchasing.manage"));
     const po = await createPurchaseOrder(ctx, {
       supplierId,
       outletId,
@@ -433,7 +436,7 @@ export async function addDemoActivity(
     const grade = pick(["A", "A", "B", "B", "B", "C"] as const);
     const share = grade === "A" ? 0.62 : grade === "B" ? 0.55 : 0.45;
     const identifier = nextImei();
-    const tradeIn = await createBuyBack(ctxFor(outletId, staffAt(outletId)), {
+    const tradeIn = await createBuyBack(ctxFor(outletId, staffAt(outletId, "tradeins.create")), {
       seller: {
         name: seller.name,
         phone: seller.phone,
@@ -472,7 +475,7 @@ export async function addDemoActivity(
   const takeInRepair = async (outletId: string, at: Date, dayIndex: number) => {
     const customer = pick(CUSTOMERS);
     const job = pick(REPAIR_JOBS);
-    const ctx = ctxFor(outletId, staffAt(outletId));
+    const ctx = ctxFor(outletId, staffAt(outletId, "repairs.manage"));
     const labourCents = roundTo(between(...job.labourDollars) * 100, 500);
     const partCents = job.part ? roundTo(between(...job.part.dollars) * 100, 500) : 0;
     const created = await createRepairJob(ctx, {
@@ -550,7 +553,7 @@ export async function addDemoActivity(
     accessorySales.splice(accessorySales.indexOf(chosen), 1);
     const item = await db.saleItem.findUnique({ where: { id: chosen.saleItemId } });
     if (!item || item.refundedQuantity >= item.quantity) return;
-    const refund = await refundSale(ctxFor(outletId, manager()), chosen.saleId, {
+    const refund = await refundSale(ctxFor(outletId, staffAt(outletId, "sales.refund")), chosen.saleId, {
       items: [{ saleItemId: item.id, quantity: 1, disposition: "RESTOCK" }],
       paymentMethodId: chosen.methodId,
       reason: pick(["Customer changed mind", "Bought the wrong model", "Bought it twice"]),
@@ -590,7 +593,7 @@ export async function addDemoActivity(
   if (reserved) {
     const accessory = accessories.find((v) => qtyOf(first.id, v.id) > 0);
     if (accessory) addQty(first.id, accessory.id, -1);
-    const order = await createOrder(ctxFor(first.id, staffAt(first.id)), {
+    const order = await createOrder(ctxFor(first.id, staffAt(first.id, "orders.create")), {
       kind: "RESERVE",
       customer: CUSTOMERS[3],
       items: [
@@ -606,7 +609,7 @@ export async function addDemoActivity(
   const scarce = [...newPhones].sort(
     (a, b) => ownUnits.filter((u) => u.outletId === first.id && u.variantId === a.id).length - ownUnits.filter((u) => u.outletId === first.id && u.variantId === b.id).length,
   )[0];
-  const preorder = await createOrder(ctxFor(first.id, staffAt(first.id)), {
+  const preorder = await createOrder(ctxFor(first.id, staffAt(first.id, "orders.create")), {
     kind: "PREORDER",
     customer: CUSTOMERS[8],
     items: [{ kind: "variant", variantId: scarce.id, quantity: 1, unitPriceCents: scarce.priceCents }],

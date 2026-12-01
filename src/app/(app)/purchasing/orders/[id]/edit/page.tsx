@@ -6,23 +6,24 @@ import { PurchaseOrderForm } from "@/components/purchasing/purchase-order-form";
 import { PageHeader } from "@/components/ui/primitives";
 import { requireTenantContext } from "@/lib/auth/context";
 import { can } from "@/lib/auth/permissions";
-import { listOutlets } from "@/modules/outlets";
 import { getPurchaseOrderDetail, listSuppliers } from "@/modules/purchasing";
 import { getBusinessProfile } from "@/modules/settings";
 import { toDateInputValue } from "@/lib/time";
+import { worksAt } from "@/lib/service-context";
 
 export const metadata: Metadata = { title: "Edit purchase order" };
 
 export default async function EditPurchaseOrderPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "purchasing.manage")) return <NoAccess />;
+  if (!can(ctx.access, "purchasing.manage")) return <NoAccess />;
   const { id } = await params;
   const po = await getPurchaseOrderDetail(ctx.db, id);
+  if (!worksAt(ctx, po.outletId)) return <NoAccess />;
   if (po.status !== "DRAFT") redirect(`/purchasing/orders/${id}`);
-  const [profile, suppliers, outlets] = await Promise.all([
+  // each outlet orders its own stock: only the outlets the user works at
+  const [profile, suppliers] = await Promise.all([
     getBusinessProfile(ctx.db),
     listSuppliers(ctx.db),
-    listOutlets(ctx.db),
   ]);
   return (
     <div>
@@ -36,7 +37,7 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
       />
       <PurchaseOrderForm
         suppliers={suppliers.map((s) => ({ id: s.id, name: s.name }))}
-        outlets={outlets.map((o) => ({ id: o.id, code: o.code, name: o.name }))}
+        outlets={ctx.outlets.map((o) => ({ id: o.id, code: o.code, name: o.name }))}
         defaultOutletId={ctx.outletId}
         currency={profile.currency}
         initial={{

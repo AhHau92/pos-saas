@@ -10,6 +10,7 @@ import { firstParam, type SearchParams } from "@/lib/page";
 import { formatDateTime } from "@/lib/time";
 import { CASH_CATEGORY_LABELS, denominationLabel, differenceLabel, getCashSessionDetail } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
+import { worksAt } from "@/lib/service-context";
 
 export const metadata: Metadata = { title: "Cash drawer report" };
 
@@ -21,7 +22,7 @@ export default async function CashSessionPage({
   searchParams: SearchParams;
 }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.role, "cash.view")) return <NoAccess />;
+  if (!can(ctx.access, "cash.view")) return <NoAccess />;
   const { id } = await params;
   const sp = await searchParams;
 
@@ -30,12 +31,12 @@ export default async function CashSessionPage({
     getCashSessionDetail(ctx.db, id),
   ]);
   // Cashiers only see their own outlet's drawer
-  if (!can(ctx.role, "outlets.switch") && session.outlet.id !== ctx.outletId) return <NoAccess />;
+  if (!worksAt(ctx, session.outlet.id)) return <NoAccess />;
 
   const money = (c: number) => formatMoney(c, profile.currency);
   const isOpen = session.status === "OPEN";
   // An open drawer under blind count: no totals for cashiers
-  const showTotals = !isOpen || can(ctx.role, "cash.viewExpected") || !profile.cashBlindClose;
+  const showTotals = !isOpen || can(ctx.access, "cash.viewExpected") || !profile.cashBlindClose;
   const justClosed = firstParam(sp.closed) === "1" && !isOpen && session.differenceCents !== null;
   const takenOutCents =
     session.countedCents !== null && session.leftInDrawerCents !== null ? session.countedCents - session.leftInDrawerCents : null;

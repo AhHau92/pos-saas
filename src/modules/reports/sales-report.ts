@@ -11,8 +11,9 @@ import type { TenantTx } from "@/lib/db/tenant";
 import { REPAIR_SERVICE_SKU } from "@/lib/system-skus";
 import { toDateInputValue } from "@/lib/time";
 import { SALES_TYPE_LABELS, SALES_TYPES, salesTypeOf, type SalesType } from "./sales-types";
+import { outletWhere, type OutletFilter } from "@/lib/outlet-filter";
 
-export type ReportFilter = { from: Date; to: Date; outletId?: string };
+export type ReportFilter = OutletFilter & { from: Date; to: Date };
 
 export type Figures = {
   /** Number of sales */
@@ -124,10 +125,10 @@ function bucket<K>(map: Map<K, Figures>, key: K): Figures {
 }
 
 export async function getSalesReport(db: TenantTx, filter: ReportFilter): Promise<SalesReport> {
-  const outletFilter = filter.outletId ? { outletId: filter.outletId } : {};
+  const outletFilter = outletWhere(filter);
   const period = { gte: filter.from, lt: filter.to };
 
-  const orderOutlet = filter.outletId ? { order: { outletId: filter.outletId } } : {};
+  const orderOutlet = outletFilter.outletId ? { order: { outletId: outletFilter.outletId } } : {};
   const [sales, refunds, payments, outlets, depositPayments, collected, cancelled] = await Promise.all([
     db.sale.findMany({
       where: { ...outletFilter, createdAt: period },
