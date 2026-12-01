@@ -160,7 +160,8 @@ export function mapSheet(rows: string[][], template: ImportTemplate): MappedShee
     const values: Record<string, string> = {};
     let any = false;
     for (const [i, key] of keyAt) {
-      const v = (row[i] ?? "").replace(/ /g, " ").trim();
+      // non-breaking spaces → spaces; a leading ' (Excel "store as text" mark) is not part of the value
+      const v = (row[i] ?? "").replace(/\u00a0/g, " ").trim().replace(/^'/, "").trim();
       values[key] = v;
       if (v) any = true;
     }

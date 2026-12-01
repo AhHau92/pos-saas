@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildXlsx, readCsv, readSpreadsheet, readXlsx, SpreadsheetError } from "../src/lib/xlsx";
+import { buildXlsx, readCsv, readSpreadsheet, readXlsx, safeText, SpreadsheetError } from "../src/lib/xlsx";
 
 test("xlsx: written workbook reads back exactly (IMEI as text, money as numbers, formulas neutralised)", () => {
   const bytes = buildXlsx([
@@ -36,3 +36,14 @@ test("csv: quotes, commas, CRLF, BOM; .xls is refused", () => {
   assert.throws(() => readSpreadsheet(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0, 0, 0, 0])), SpreadsheetError);
   assert.throws(() => readXlsx(new TextEncoder().encode("PK not really a zip")), SpreadsheetError);
 });
+
+test("xlsx: formula guard leaves phone numbers and amounts alone", () => {
+  assert.equal(safeText("+65 9123 4567"), "+65 9123 4567");
+  assert.equal(safeText("-12.50"), "-12.50");
+  assert.equal(safeText("(65) 9123-4567"), "(65) 9123-4567");
+  assert.equal(safeText("=1+1"), "'=1+1");
+  assert.equal(safeText("@SUM(A1)"), "'@SUM(A1)");
+  assert.equal(safeText("+cmd|' /C calc'!A0"), "'+cmd|' /C calc'!A0");
+  assert.equal(safeText("-2+3+cmd|' /C calc'!A0"), "'-2+3+cmd|' /C calc'!A0");
+});
+

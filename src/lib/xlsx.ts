@@ -208,9 +208,14 @@ const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
 
-/** A cell that Excel would run as a formula is stored as text with a leading ' (CSV / formula injection). */
-function safeText(value: string): string {
-  return /^[=+\-@\t\r]/.test(value) && !/^-?\d+(\.\d+)?$/.test(value) ? `'${value}` : value;
+/**
+ * Text that Excel could run as a formula (=…, @…, +cmd|…, -2+3+cmd|…) gets a leading ' (formula injection).
+ * Phone numbers and plain numbers such as "+65 9123 4567" or "-12.50" are left as they are.
+ */
+export function safeText(value: string): string {
+  if (/^[=@\t\r]/.test(value)) return `'${value}`;
+  if (/^[+-]/.test(value) && !/^[+-][\d\s().-]*$/.test(value)) return `'${value}`;
+  return value;
 }
 
 function cellXml(ref: string, value: SheetCell, column: SheetColumn | undefined): string {

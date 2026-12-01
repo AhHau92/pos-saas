@@ -30,6 +30,11 @@ test("import: header row is found by name (any order, aliases, * and case ignore
   assert.equal(mapped.records[1].row, 5, "row numbers match Excel");
 });
 
+test("import: a leading apostrophe (Excel text mark) is ignored", () => {
+  const mapped = mapSheet([["Name", "Phone"], ["Mei", "'+65 8000 0101"]], IMPORT_TEMPLATES.CUSTOMERS);
+  assert.equal(mapped.records[0].values.phone, "+65 8000 0101");
+});
+
 test("import: missing required columns are reported", () => {
   const mapped = mapSheet([["Product name", "Brand"], ["iPhone", "Apple"]], IMPORT_TEMPLATES.PRODUCTS);
   assert.deepEqual(mapped.missing, ["Type", "Selling price"]);
