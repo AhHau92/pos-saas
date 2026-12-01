@@ -709,3 +709,24 @@ test("brands / categories: one name, whatever the capitals or spaces", () => {
   assert.equal(sameCatalogName("Apple", "Aple"), false);
   assert.equal(sameCatalogName(null, ""), true);
 });
+
+test("tenants:sync: a new unique constraint is confirmed automatically, real data loss is not", async () => {
+  const { dataLossWarnings, onlyHarmlessWarnings } = await import("../src/modules/tenant/push-warnings");
+  const unique = [
+    "prisma db push --config prisma.tenant.config.ts failed:",
+    "⚠️  There might be data loss when applying the changes:",
+    "",
+    "  • A unique constraint covering the columns `[username]` on the table `User` will be added. If there are existing duplicate values, this will fail.",
+    "",
+    "Error: Use the --accept-data-loss flag to ignore the data loss warnings like prisma db push --accept-data-loss",
+  ].join("\n");
+  assert.equal(dataLossWarnings(unique)?.length, 1);
+  assert.equal(onlyHarmlessWarnings(dataLossWarnings(unique)), true);
+  const dropped = unique.replace(
+    "  • A unique constraint",
+    "  • You are about to drop the column `role` on the `User` table, which still contains 3 non-null values.\n  • A unique constraint",
+  );
+  assert.equal(onlyHarmlessWarnings(dataLossWarnings(dropped)), false);
+  assert.equal(dataLossWarnings("prisma db push failed: P1001 Can't reach database server"), null);
+  assert.equal(onlyHarmlessWarnings(dataLossWarnings("Use the --accept-data-loss flag")), false);
+});

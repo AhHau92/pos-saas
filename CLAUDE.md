@@ -121,4 +121,6 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
 
 Edit `prisma/tenant/schema.prisma` (business) or `prisma/control/schema.prisma` (SaaS), run `npm run prisma:generate`,
 then `npm run tenants:sync` / `npm run db:push:control`. Update `docs/02-database-erd.md` when tables change.
+`tenants:sync` confirms a push whose only Prisma warning is "a unique constraint will be added" (cannot delete data);
+any other data-loss warning stops it — never tell the user to add `--accept-data-loss` without reading the warnings.
 Before production, switch to `prisma migrate` (see `docs/05-roadmap.md`).
