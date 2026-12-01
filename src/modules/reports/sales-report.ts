@@ -8,7 +8,9 @@
  * See docs/04-business-flows.md §10.
  */
 import type { TenantTx } from "@/lib/db/tenant";
+import { REPAIR_SERVICE_SKU } from "@/lib/system-skus";
 import { toDateInputValue } from "@/lib/time";
+import { SALES_TYPE_LABELS, SALES_TYPES, salesTypeOf, type SalesType } from "./sales-types";
 
 export type ReportFilter = { from: Date; to: Date; outletId?: string };
 
@@ -50,6 +52,8 @@ export type SalesReport = {
   byOutlet: (Figures & { outletCode: string; outletName: string })[];
   byStaff: (Figures & { name: string })[];
   byProduct: (Figures & { variantId: string; description: string; sku: string; category: string; brand: string })[];
+  /** Top-level split from data products already have: devices new / used / refurbished, accessories, repairs, services */
+  byType: (Figures & { type: SalesType; label: string })[];
   byCategory: (Figures & { category: string })[];
   byBrand: (Figures & { brand: string })[];
   payments: { methodName: string; receivedCents: number; refundedCents: number; netCents: number }[];
@@ -142,7 +146,12 @@ export async function getSalesReport(db: TenantTx, filter: ReportFilter): Promis
             totalCents: true,
             taxCents: true,
             unitCostCents: true,
-            variant: { select: { product: { select: { category: { select: { name: true } }, brand: { select: { name: true } } } } } },
+            variant: {
+              select: {
+                condition: true,
+                product: { select: { type: true, category: { select: { name: true } }, brand: { select: { name: true } } } },
+              },
+            },
           },
         },
       },
@@ -169,7 +178,12 @@ export async function getSalesReport(db: TenantTx, filter: ReportFilter): Promis
                 totalCents: true,
                 taxCents: true,
                 unitCostCents: true,
-                variant: { select: { product: { select: { category: { select: { name: true } }, brand: { select: { name: true } } } } } },
+                variant: {
+              select: {
+                condition: true,
+                product: { select: { type: true, category: { select: { name: true } }, brand: { select: { name: true } } } },
+              },
+            },
               },
             },
           },
@@ -202,7 +216,8 @@ export async function getSalesReport(db: TenantTx, filter: ReportFilter): Promis
   const byOutlet = new Map<string, Figures>();
   const byStaff = new Map<string, Figures>();
   const byProduct = new Map<string, Figures>();
-  const productInfo = new Map<string, { description: string; sku: string; category: string; brand: string }>();
+  const productInfo = new Map<string, { description: string; sku: string; category: string; brand: string; type: SalesType }>();
+  const byType = new Map<SalesType, Figures>();
   const byCategory = new Map<string, Figures>();
   const byBrand = new Map<string, Figures>();
 
@@ -210,13 +225,17 @@ export async function getSalesReport(db: TenantTx, filter: ReportFilter): Promis
     variantId: string;
     description: string;
     sku: string;
-    variant: { product: { category: { name: string } | null; brand: { name: string } | null } };
+    variant: {
+      condition: "NEW" | "USED" | "REFURBISHED";
+      product: { type: "SERIALIZED" | "NON_SERIALIZED" | "SERVICE"; category: { name: string } | null; brand: { name: string } | null };
+    };
   }) => {
     const info = {
       description: line.description,
       sku: line.sku,
       category: line.variant.product.category?.name ?? "Uncategorised",
       brand: line.variant.product.brand?.name ?? "No brand",
+      type: salesTypeOf({ productType: line.variant.product.type, condition: line.variant.condition, repair: line.sku === REPAIR_SERVICE_SKU }),
     };
     productInfo.set(line.variantId, info);
     return info;
@@ -229,7 +248,8 @@ export async function getSalesReport(db: TenantTx, filter: ReportFilter): Promis
     discountCents += sale.discountCents;
     for (const line of sale.items) {
       const info = remember(line);
-      for (const f of [...counted, bucket(byProduct, line.variantId), bucket(byCategory, info.category), bucket(byBrand, info.brand)]) {
+      const groups = [bucket(byProduct, line.variantId), bucket(byType, info.type), bucket(byCategory, info.category), bucket(byBrand, info.brand)];
+      for (const f of [...counted, ...groups]) {
         addSale(f, line);
       }
     }
@@ -241,7 +261,8 @@ export async function getSalesReport(db: TenantTx, filter: ReportFilter): Promis
     for (const item of refund.items) {
       const line = item.saleItem;
       const info = productInfo.get(line.variantId) ?? remember(line);
-      for (const f of [...targets, bucket(byProduct, line.variantId), bucket(byCategory, info.category), bucket(byBrand, info.brand)]) {
+      const groups = [bucket(byProduct, line.variantId), bucket(byType, info.type), bucket(byCategory, info.category), bucket(byBrand, info.brand)];
+      for (const f of [...targets, ...groups]) {
         addRefund(f, item, line);
       }
     }
@@ -306,10 +327,11 @@ export async function getSalesReport(db: TenantTx, filter: ReportFilter): Promis
     byStaff: [...byStaff.entries()].map(([name, f]) => ({ name, ...finish(f) })).sort(byNet),
     byProduct: [...byProduct.entries()]
       .map(([variantId, f]) => {
-        const info = productInfo.get(variantId) ?? { description: "?", sku: "", category: "", brand: "" };
-        return { variantId, ...info, ...finish(f) };
+        const info = productInfo.get(variantId);
+        return { variantId, description: info?.description ?? "?", sku: info?.sku ?? "", category: info?.category ?? "", brand: info?.brand ?? "", ...finish(f) };
       })
       .sort(byNet),
+    byType: SALES_TYPES.filter((type) => byType.has(type)).map((type) => ({ type, label: SALES_TYPE_LABELS[type], ...finish(byType.get(type)!) })),
     byCategory: [...byCategory.entries()].map(([category, f]) => ({ category, ...finish(f) })).sort(byNet),
     byBrand: [...byBrand.entries()].map(([brand, f]) => ({ brand, ...finish(f) })).sort(byNet),
     payments: [...methodMap.entries()]

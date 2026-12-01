@@ -12,7 +12,7 @@ import {
   type RepairLineKindValue,
   type RepairStatusValue,
 } from "./repairs";
-import { REPAIR_SERVICE_SKU } from "./repairs.service";
+import { REPAIR_SERVICE_SKU } from "@/lib/system-skus";
 
 /** List filter: in the shop (default), ready for pickup, finished, or everything */
 export type RepairListFilter = "active" | "ready" | "closed" | "all";

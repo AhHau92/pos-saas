@@ -10,6 +10,7 @@ import type { TenantTx } from "@/lib/db/tenant";
 import { nextDocumentNumber } from "@/lib/doc-number";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { assertCan, type ServiceContext } from "@/lib/service-context";
+import { REPAIR_SERVICE_SKU } from "@/lib/system-skus";
 import { parseDateInput } from "@/lib/time";
 import { centsSchema, emptyToNull, idSchema, optionalText, parseInput, quantitySchema, requiredText } from "@/lib/validation";
 import { issueStock, normalizeIdentifier, returnStock, type DocumentRef } from "@/modules/inventory";
@@ -27,8 +28,8 @@ import {
   type RepairStatusValue,
 } from "./repairs";
 
-/** The system service product every repair is sold as. */
-export const REPAIR_SERVICE_SKU = "SVC-REPAIR";
+/** The system service product every repair is sold as (SKU in src/lib/system-skus.ts). */
+export { REPAIR_SERVICE_SKU };
 
 export async function ensureRepairServiceVariant(tx: TenantTx): Promise<{ id: string }> {
   return ensureSystemServiceVariant(tx, { sku: REPAIR_SERVICE_SKU, name: "Repair service", categoryName: "Repairs" });

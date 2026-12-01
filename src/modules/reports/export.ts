@@ -78,6 +78,11 @@ export function salesReportWorkbook(report: SalesReport, title: string): Uint8Ar
       rows: report.byProduct.map((p) => [p.description, p.sku, p.brand, p.category, ...figureCells(p).slice(1)]),
     },
     {
+      name: "By type",
+      columns: [{ header: "Type", width: 34 }, ...FIGURE_COLUMNS.slice(1)],
+      rows: report.byType.map((t) => [t.label, ...figureCells(t).slice(1)]),
+    },
+    {
       name: "By category",
       columns: [{ header: "Category", width: 20 }, ...FIGURE_COLUMNS.slice(1)],
       rows: report.byCategory.map((c) => [c.category, ...figureCells(c).slice(1)]),

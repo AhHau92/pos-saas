@@ -6,13 +6,19 @@ import { daysBetween } from "../src/lib/time";
 
 process.env.TZ = "Asia/Singapore";
 
-const product = (category: string | null, brand: string | null) => ({
-  product: { category: category ? { name: category } : null, brand: brand ? { name: brand } : null },
+const product = (
+  category: string | null,
+  brand: string | null,
+  type: "SERIALIZED" | "NON_SERIALIZED" | "SERVICE" = "NON_SERIALIZED",
+  condition: "NEW" | "USED" | "REFURBISHED" = "NEW",
+) => ({
+  condition,
+  product: { type, category: category ? { name: category } : null, brand: brand ? { name: brand } : null },
 });
 
 // $1,090 phone (GST 9/109 = $90, cost $800) + $35 charger (GST ≈ $2.89, cost $10) on 1 Dec,
 // a $50 case on 2 Dec at TPY; the charger is refunded (back to stock) on 2 Dec.
-const phoneLine = { variantId: "v-phone", description: "iPhone 16 128GB", sku: "IP16-128", quantity: 1, totalCents: 109000, taxCents: 9000, unitCostCents: 80000, variant: product("Phones", "Apple") };
+const phoneLine = { variantId: "v-phone", description: "iPhone 16 128GB", sku: "IP16-128", quantity: 1, totalCents: 109000, taxCents: 9000, unitCostCents: 80000, variant: product("Phones", "Apple", "SERIALIZED") };
 const chargerLine = { variantId: "v-chg", description: "20W charger", sku: "CHG-20", quantity: 1, totalCents: 3500, taxCents: 289, unitCostCents: 1000, variant: product("Accessories", null) };
 const caseLine = { variantId: "v-case", description: "Clear case", sku: "CASE-1", quantity: 2, totalCents: 5000, taxCents: 413, unitCostCents: 500, variant: product("Accessories", null) };
 
@@ -114,4 +120,50 @@ test("refund GST share and stock age", () => {
   assert.equal(refundTaxShare(1000, { totalCents: 1000, taxCents: 0 }), 0);
   assert.equal(daysBetween(new Date("2026-11-01T10:00:00Z"), new Date("2026-12-01T09:00:00Z")), 29);
   assert.equal(daysBetween(new Date("2026-12-02"), new Date("2026-12-01")), 0);
+});
+
+test("sales report: by type — devices new / used, accessories, repairs, services", async () => {
+  const line = (sku: string, totalCents: number, taxCents: number, unitCostCents: number, variant: ReturnType<typeof product>) => ({
+    variantId: `v-${sku}`,
+    description: sku,
+    sku,
+    quantity: 1,
+    totalCents,
+    taxCents,
+    unitCostCents,
+    variant,
+  });
+  const usedPhone = line("IP13-USED", 54500, 4500, 40000, product("Phones", "Apple", "SERIALIZED", "USED"));
+  const newPhone = line("IP16", 109000, 9000, 80000, product("Phones", "Apple", "SERIALIZED"));
+  const caseLine2 = line("CASE", 2180, 180, 300, product("Accessories", null));
+  const repair = line("SVC-REPAIR", 21800, 1800, 9000, product("Repairs", null, "SERVICE"));
+  const setup = line("SETUP", 1090, 90, 0, product("Services", null, "SERVICE"));
+  const db = {
+    sale: {
+      findMany: async () => [
+        { id: "s1", outletId: "o-hq", createdAt: new Date("2026-12-01T03:00:00Z"), discountCents: 0, cashier: { name: "Alice" }, items: [usedPhone, newPhone, caseLine2] },
+        { id: "s2", outletId: "o-hq", createdAt: new Date("2026-12-01T04:00:00Z"), discountCents: 0, cashier: { name: "Alice" }, items: [repair, setup] },
+      ],
+    },
+    refund: { findMany: async () => [] },
+    payment: { findMany: async () => [] },
+    outlet: { findMany: async () => [{ id: "o-hq", code: "HQ", name: "Headquarters" }] },
+    orderPayment: { findMany: async () => [] },
+    customerOrder: { findMany: async () => [] },
+  } as unknown as TenantTx;
+  const r = await getSalesReport(db, { from: new Date(0), to: new Date("2027-01-01") });
+  assert.deepEqual(
+    r.byType.map((t) => [t.type, t.netCents, t.profitCents]),
+    [
+      ["DEVICE_NEW", 109000, 100000 - 80000],
+      ["DEVICE_USED", 54500, 50000 - 40000],
+      ["ACCESSORY", 2180, 2000 - 300],
+      ["REPAIR", 21800, 20000 - 9000],
+      ["SERVICE", 1090, 1000],
+    ],
+  );
+  assert.equal(r.byType.find((t) => t.type === "REPAIR")?.label, "Repairs");
+  // the groups add up to the total
+  assert.equal(r.byType.reduce((s, t) => s + t.netCents, 0), r.total.netCents);
+  assert.equal(r.byType.reduce((s, t) => s + t.profitCents, 0), r.total.profitCents);
 });

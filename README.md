@@ -131,7 +131,8 @@ npm run dev
     **Collect at POS** → 付款完成；用 owner 看维修单的成本和毛利
 20. **品牌 / 分类**：菜单 **Products → Brands** → Add brand「Apple」→ 再加「apple」会被挡住 → 把 Apple **Rename** 成「Apple 1」→
     回到 Products 列表，所有 Apple 的商品都显示 Apple 1；加一个「Aple」并给一个商品用，再用 **Merge…** 合并到 Apple 1
-21. 终端执行 `npm run inventory:check`，确认库存数据全部一致
+21. **报表按类型**：Reports → Sales & profit 最上面的 **By type**：新机、二手机、配件、维修各卖了多少、占多少销售和毛利（Excel 也有 By type 工作表）
+22. 终端执行 `npm run inventory:check`，确认库存数据全部一致
 
 ## 电子收据（Email）设定
 

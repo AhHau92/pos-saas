@@ -195,6 +195,44 @@ function SalesTab({ report, money }: { report: SalesReport; money: (c: number) =
         <Stat label="Refunds" value={money(t.refundsCents)} hint={`Discounts ${money(t.discountCents)} · ${t.quantity} items sold`} />
       </div>
 
+      {report.byType.length > 0 ? (
+        <Card>
+          <CardHeader
+            title="By type"
+            description="Worked out from what each product is: tracked by IMEI / serial = devices (new / used / refurbished), counted by quantity = accessories, repairs, services"
+          />
+          <Table>
+            <thead>
+              <tr>
+                <Th>Type</Th>
+                <Th className="text-right">Qty</Th>
+                <Th className="text-right">Net sales</Th>
+                <Th className="text-right">Share of sales</Th>
+                <Th className="text-right">Gross profit</Th>
+                <Th className="text-right">Share of profit</Th>
+                <Th className="text-right">Margin</Th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {report.byType.map((g) => (
+                <tr key={g.type}>
+                  <Td className="font-medium text-slate-900">{g.label}</Td>
+                  <Td className="text-right tabular-nums">{g.quantity}</Td>
+                  <Td className="text-right tabular-nums">
+                    {money(g.netCents)}
+                    {g.refundsCents > 0 ? <div className="text-xs text-rose-600">refunds −{money(g.refundsCents)}</div> : null}
+                  </Td>
+                  <Td className="text-right tabular-nums text-slate-500">{pct(g.netCents, t.netCents)}</Td>
+                  <Td className={`text-right tabular-nums ${g.profitCents < 0 ? "text-rose-700" : ""}`}>{money(g.profitCents)}</Td>
+                  <Td className="text-right tabular-nums text-slate-500">{t.profitCents > 0 ? pct(g.profitCents, t.profitCents) : "—"}</Td>
+                  <Td className="text-right tabular-nums text-slate-500">{pct(g.profitCents, g.revenueCents)}</Td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </Card>
+      ) : null}
+
       <Card>
         <CardHeader title="By day" />
         <Table>
