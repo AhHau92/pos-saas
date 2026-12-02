@@ -133,7 +133,7 @@ export async function checkout(
       const dueCents = totals.totalCents - tradeInCredit - depositCredit;
 
       const methodIds = [...new Set(data.payments.map((p) => p.paymentMethodId))];
-      const methods = await tx.paymentMethod.findMany({ where: { id: { in: methodIds }, isActive: true, isTradeIn: false, isDeposit: false } });
+      const methods = await tx.paymentMethod.findMany({ where: { id: { in: methodIds }, isActive: true, isTradeIn: false, isDeposit: false, isCredit: false } });
       const methodById = new Map(methods.map((m) => [m.id, m]));
       if (methods.length !== methodIds.length) throw new ValidationError("Unknown or inactive payment method");
       const allocation =

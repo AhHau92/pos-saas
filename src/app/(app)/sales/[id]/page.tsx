@@ -3,27 +3,39 @@ import Link from "next/link";
 import { NoAccess } from "@/components/no-access";
 import { buttonClass } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
-import { Card, CardHeader, DetailList, PageHeader, StatusBadge, Table, Td, Th } from "@/components/ui/primitives";
+import { Alert, Badge, Card, CardHeader, DetailList, PageHeader, StatusBadge, Table, Td, Th } from "@/components/ui/primitives";
 import { receiptLinkBase } from "@/lib/app-url";
 import { requireTenantContext } from "@/lib/auth/context";
 import { can } from "@/lib/auth/permissions";
 import { formatMoney } from "@/lib/money";
-import { formatDateTime } from "@/lib/time";
-import { getReceiptShare, getSaleDetail, listPaymentMethods } from "@/modules/sales";
+import { firstParam, type SearchParams } from "@/lib/page";
+import { formatDate, formatDateTime } from "@/lib/time";
+import { findCreditPaymentMethod, getInvoiceInfo, getReceiptShare, getSaleDetail, INVOICE_STATUS_LABELS, listPaymentMethods } from "@/modules/sales";
 import { ReceiptPanel } from "./receipt-panel";
 import { RefundPanel } from "./refund-panel";
 import { worksAt } from "@/lib/service-context";
 
 export const metadata: Metadata = { title: "Sale" };
 
-export default async function SaleDetailPage({ params }: { params: Promise<{ id: string }> }) {
+const INVOICE_TONE = { PAID: "green", UNPAID: "amber", PARTLY_PAID: "blue", OVERDUE: "red" } as const;
+
+export default async function SaleDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
-  if (!can(ctx.access, "sales.view")) return <NoAccess />;
   const { id } = await params;
   const sale = await getSaleDetail(ctx.db, id);
+  // company invoices are also open to those who manage invoices
+  if (!can(ctx.access, "sales.view") && !(sale.kind === "INVOICE" && can(ctx.access, "invoices.view"))) return <NoAccess />;
+  const invoice = sale.kind === "INVOICE" ? await getInvoiceInfo(ctx.db, sale.id) : null;
+  const justIssued = firstParam((await searchParams).invoice) === "new";
   // staff see the sales of the outlets they work at
   if (!worksAt(ctx, sale.outlet.id)) return <NoAccess />;
-  const [methods, share] = await Promise.all([listPaymentMethods(ctx.db), getReceiptShare(ctx, id, await receiptLinkBase(ctx.tenant.slug))]);
+  const [tenders, share, creditMethod] = await Promise.all([
+    listPaymentMethods(ctx.db),
+    getReceiptShare(ctx, id, await receiptLinkBase(ctx.tenant.slug)),
+    invoice && invoice.balanceCents > 0 ? findCreditPaymentMethod(ctx.db) : null,
+  ]);
+  // a company invoice can be credited against what they still owe (credit note)
+  const methods = creditMethod ? [{ id: creditMethod.id, name: "Take off what they owe (credit note)" }, ...tenders] : tenders;
   // currency and tax name come from the sale's snapshot, not from today's settings
   const money = (c: number) => formatMoney(c, sale.currency);
   const canRefund = can(ctx.access, "sales.refund") && sale.status !== "REFUNDED";
@@ -47,11 +59,66 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
         }
         description={`${formatDateTime(sale.createdAt)} · ${sale.outlet.code} · cashier ${sale.cashier}${soldByOthers ? ` · sold by ${sellers.join(", ")}` : ""}`}
         actions={
-          <a href={`/receipt/${sale.id}?print=1`} target="_blank" rel="noreferrer" className={buttonClass("secondary")}>
-            <Icon name="printer" className="h-4 w-4" /> {sale.printCount > 0 ? "Reprint receipt" : "Print receipt"}
-          </a>
+          invoice ? (
+            <div className="flex flex-wrap gap-2">
+              <a href={`/invoice/${sale.id}?print=1`} target="_blank" rel="noreferrer" className={buttonClass("secondary")}>
+                <Icon name="printer" className="h-4 w-4" /> Print invoice
+              </a>
+              <a href={`/invoice/${sale.id}?doc=do&print=1`} target="_blank" rel="noreferrer" className={buttonClass("secondary")}>
+                <Icon name="printer" className="h-4 w-4" /> Delivery order
+              </a>
+            </div>
+          ) : (
+            <a href={`/receipt/${sale.id}?print=1`} target="_blank" rel="noreferrer" className={buttonClass("secondary")}>
+              <Icon name="printer" className="h-4 w-4" /> {sale.printCount > 0 ? "Reprint receipt" : "Print receipt"}
+            </a>
+          )
         }
       />
+
+      {justIssued ? <Alert tone="green">Invoice issued. Print the invoice and the delivery order for the customer to sign.</Alert> : null}
+      {invoice ? (
+        <Card>
+          <CardHeader
+            title={
+              <span className="flex items-center gap-2">
+                Company invoice <Badge tone={INVOICE_TONE[invoice.status]}>{INVOICE_STATUS_LABELS[invoice.status]}</Badge>
+              </span>
+            }
+            actions={
+              sale.customer ? (
+                <Link href={`/invoices/customers/${sale.customer.id}`} className={buttonClass("secondary")}>
+                  {invoice.balanceCents > 0 && can(ctx.access, "invoices.manage") ? "Receive payment" : "Company account"}
+                </Link>
+              ) : null
+            }
+          />
+          <DetailList
+            items={[
+              { label: "Bill to", value: invoice.billTo ? [invoice.billTo.name, invoice.billTo.uen ? `UEN ${invoice.billTo.uen}` : null].filter(Boolean).join(" · ") : "—" },
+              { label: "Their ref.", value: invoice.customerRef ?? "—" },
+              { label: "Due", value: invoice.dueDate ? `${formatDate(invoice.dueDate)}${invoice.daysOverdue > 0 ? ` · ${invoice.daysOverdue} days late` : ""}` : "—" },
+              { label: "On account", value: money(invoice.creditCents) },
+              { label: "Still owed", value: <strong>{money(invoice.balanceCents)}</strong> },
+              { label: "GST", value: invoice.zeroRated ? "0% — export (zero-rated)" : sale.taxCents > 0 ? money(sale.taxCents) : "None" },
+              ...(invoice.deliverTo ? [{ label: "Deliver to", value: invoice.deliverTo }] : []),
+            ]}
+          />
+          {invoice.received.length > 0 ? (
+            <ul className="divide-y divide-slate-100 border-t border-slate-100 text-sm">
+              {invoice.received.map((r) => (
+                <li key={`${r.paymentId}`} className={`flex justify-between px-5 py-2 ${r.voided ? "text-slate-400 line-through" : ""}`}>
+                  <Link href={`/invoices/payments/${r.paymentId}`} className="text-indigo-600 hover:underline">
+                    {r.number} · {formatDate(r.receivedAt)} · {r.methodName}
+                    {r.reference ? ` ${r.reference}` : ""}
+                  </Link>
+                  <span className="tabular-nums">{money(r.amountCents)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </Card>
+      ) : null}
 
       <Card>
         <DetailList
@@ -182,7 +249,14 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
               {sale.refunds.map((r) => (
                 <li key={r.id} className="px-5 py-3">
                   <div className="flex justify-between">
-                    <span className="font-medium">{r.number}</span>
+                    <span className="font-medium">
+                      {r.number}
+                      {invoice ? (
+                        <a href={`/credit-note/${r.id}?print=1`} target="_blank" rel="noreferrer" className="ml-2 text-xs font-normal text-indigo-600 hover:underline">
+                          Print credit note
+                        </a>
+                      ) : null}
+                    </span>
                     <span className="tabular-nums text-rose-600">−{money(r.totalCents)}</span>
                   </div>
                   <div className="text-xs text-slate-500">
@@ -203,6 +277,7 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
         </Card>
       </div>
 
+      {invoice ? null : (
       <ReceiptPanel
         saleId={sale.id}
         printCount={sale.printCount}
@@ -213,6 +288,7 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
         link={share.link}
         history={sale.receiptEmails}
       />
+      )}
 
       {canRefund ? (
         <RefundPanel

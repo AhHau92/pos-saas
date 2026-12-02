@@ -23,6 +23,9 @@
 - **多公司 / GST**：门店可以归属不同公司（有 / 没有 GST 登记）；只有一家公司的店不用设定
 - **Excel 导入**：商品、期初库存（IMEI / 配件数量）、顾客——下载模板、上传先检查（什么都不存）、全部正确才导入、只新增不覆盖
 - **报表**：销售 / 毛利（按日、门店、销售员、商品、分类、品牌、付款方式）、库存价值和在库天数、二手机收购利润，可下载 Excel
+- **公司发票（B2B）**：批发给其他公司（本地 / 外国）：公司客户（UEN、GST 号、付款天数、信用额度）、贴 IMEI 开发票、
+  价钱含或不含 GST、出口 0%、A4 Tax invoice + Delivery order、赊账（On account）、收款、Credit note、对账单、账龄
+- **公司之间的调货发票**：不同公司的门店调货后，按成本开 A4 发票（加不加 GST 自己选），清单和 Excel 给会计
 - **支出（Expenses）**：Lalamove、文具等开销——现金从钱箱拿、或 PayNow / 卡 / 转账，类别、手机拍收据照片、作废、Excel 给会计
 - **钱箱 / 现金管理**：每间店开钱箱（opening balance）才可以卖、Cash in / out（补零钱、存银行、老板拿钱）、关钱箱按面额盲点、
   每晚结算（每台刷卡机 / PayNow 的总数对系统、打印 Z-report、各店每日结算一览）、
@@ -158,8 +161,19 @@ npm run dev
     再记一笔 PayNow 的、日期选昨天：不影响钱箱。经理按 **Void**：现金那笔的钱回到钱箱。**Download Excel** 看给会计的表
 27. **每晚结算**：POS 用 NETS 卖一单、Card 卖一单 → **Cash drawer → Close & settle** → 点现金，下面每个付款方式输入「刷卡机的总数」
     （故意让 Card 少 $1）→ 关掉：报告显示 Card Short $1.00 → 按 **Print settlement (Z-report)**。**End-of-day overview** 看每间店今天的结算
-28. **销售明细**：Reports → Sales & profit → **Sales lines (Excel)**：每一行销售 / 退款，有 Sold by，给会计算佣金
-29. 终端执行 `npm run inventory:check`，确认库存数据全部一致
+28. **销售明细**：Reports → Sales & profit → **Sales lines (Excel)**：每一行销售 / 退款，有 Sold by、Document（Receipt / Invoice）、
+    GST type（Standard / Zero-rated / No GST），给会计算佣金
+29. **公司发票（B2B）**：先到 **Settings → Business** 填「How to pay (company invoices)」（银行户口、PayNow UEN）→
+    **Company invoices → Company customers → New company**（UEN、GST 号、地址、Days to pay 30、Credit limit $5,000）→
+    **New invoice**：Issued from HQ、选这家公司、Prices typed 选 Before GST (GST added) → 贴两个在库存的 IMEI（同型号合成一行）打价钱，
+    再加 10 个保护贴 → Paid now 填 $500（PayNow）→ Save。打开 **Print invoice**（TAX INVOICE、IMEI、付款方式）和
+    **Delivery order**。回到公司页面：欠多少、账龄 → **Receive payment**（Bank transfer，付一部分）→ 欠款变少，**Print statement**。
+    在发票按 **Refund** 退 2 个保护贴，方式选「Take off what they owe (credit note)」→ 欠款再少 → **Print credit note**。
+    再开一张给外国公司（Country 填 Malaysia）的，勾 **Export — GST 0% (zero-rated)**。**What they owe** 看每家公司的账龄
+30. **公司之间的调货发票**：先照第 10 步把 HQ 和 TPY 归到不同的公司 → 从 HQ 调几台手机到 TPY、全部收货 →
+    调货单下面 **Inter-company invoice**：勾 / 不勾 Add GST → **Issue inter-company invoice** → 打印（价钱 = 成本）。按 **Void** 可以重开。
+    **Transfers → Inter-company invoices** 看清单、**Download Excel**
+31. 终端执行 `npm run inventory:check`，确认库存数据全部一致
 
 ## 电子收据（Email）设定
 

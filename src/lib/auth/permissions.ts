@@ -24,6 +24,15 @@ export const PERMISSION_DEFS = {
   "sales.view": { group: "Selling", label: "See sales and receipts (reprint, email, WhatsApp)", starts: "everyone" },
   "sales.refund": { group: "Selling", label: "Refund sales", starts: "managers" },
   "customers.manage": { group: "Selling", label: "Add and edit customers", starts: "everyone" },
+  /** B2B: see invoices to company customers and what they owe */
+  "invoices.view": { group: "Company invoices (B2B)", label: "See company invoices and what customers owe", starts: "managers", like: "reports.view" },
+  /** B2B: issue invoices (wholesale, on credit), company customers, payments received */
+  "invoices.manage": {
+    group: "Company invoices (B2B)",
+    label: "Issue company invoices, company customers, record their payments",
+    starts: "managers",
+    like: "purchasing.manage",
+  },
   /** Take deposits / reserve phones; collect them at the POS */
   "orders.create": { group: "Reservations & pre-orders", label: "Take reservations / pre-orders and deposits, collect them at the POS", starts: "everyone" },
   /** Cancel an order: refund or keep the deposit (manager decides) */

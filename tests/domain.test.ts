@@ -585,11 +585,12 @@ test("cash drawer: expected cash = opening + cash sales − refunds − buy-back
     cashPayoutsCents: 15000,
     cashDepositsCents: 30000,
     cashDepositRefundsCents: 10000,
+    cashInvoicePaymentsCents: 7000,
     cashInCents: 5000,
     cashOutCents: 1250,
   });
-  assert.equal(expected, 20000 + 39000 - 3500 - 15000 + 30000 - 10000 + 5000 - 1250);
-  assert.equal(expected, 64250);
+  assert.equal(expected, 20000 + 39000 - 3500 - 15000 + 30000 - 10000 + 7000 + 5000 - 1250);
+  assert.equal(expected, 71250);
 });
 
 test("cash drawer: counting notes and coins", () => {

@@ -12,6 +12,10 @@ import { refundTaxShare } from "./sales-report";
 export type SalesLineRow = {
   at: Date;
   kind: "Sale" | "Refund";
+  /** POS receipt or company invoice */
+  document: "Receipt" | "Invoice";
+  /** Standard / Zero-rated (export) / No GST */
+  gstType: string;
   number: string;
   saleNumber: string;
   outletCode: string;
@@ -28,6 +32,8 @@ export type SalesLineRow = {
   taxCents: number;
   costCents: number;
 };
+
+const gstType = (s: { zeroRated: boolean; taxRateBps: number }) => (s.zeroRated ? "Zero-rated" : s.taxRateBps > 0 ? "Standard" : "No GST");
 
 export async function getSalesLines(db: TenantTx, filter: ReportFilter): Promise<SalesLineRow[]> {
   const period = { gte: filter.from, lt: filter.to };
@@ -47,7 +53,16 @@ export async function getSalesLines(db: TenantTx, filter: ReportFilter): Promise
       where: { ...where, createdAt: period },
       include: {
         outlet: { select: { code: true } },
-        sale: { select: { number: true, cashier: { select: { name: true } }, customer: { select: { name: true, phone: true } } } },
+        sale: {
+          select: {
+            number: true,
+            kind: true,
+            zeroRated: true,
+            taxRateBps: true,
+            cashier: { select: { name: true } },
+            customer: { select: { name: true, phone: true } },
+          },
+        },
         items: { include: { saleItem: { include: { salesperson: { select: { name: true } } } } } },
       },
       orderBy: { createdAt: "asc" },
@@ -60,6 +75,8 @@ export async function getSalesLines(db: TenantTx, filter: ReportFilter): Promise
       rows.push({
         at: sale.createdAt,
         kind: "Sale",
+        document: sale.kind === "INVOICE" ? "Invoice" : "Receipt",
+        gstType: gstType(sale),
         number: sale.number,
         saleNumber: sale.number,
         outletCode: sale.outlet.code,
@@ -84,6 +101,8 @@ export async function getSalesLines(db: TenantTx, filter: ReportFilter): Promise
       rows.push({
         at: refund.createdAt,
         kind: "Refund",
+        document: refund.sale.kind === "INVOICE" ? "Invoice" : "Receipt",
+        gstType: gstType(refund.sale),
         number: refund.number,
         saleNumber: refund.sale.number,
         outletCode: refund.outlet.code,
@@ -115,6 +134,8 @@ export function salesLinesWorkbook(rows: SalesLineRow[], title: string): Uint8Ar
       columns: [
         { header: "Date", width: 18 },
         { header: "Type", width: 8 },
+        { header: "Document", width: 9 },
+        { header: "GST", width: 11 },
         { header: "No.", width: 18, type: "text" },
         { header: "Sale no.", width: 18, type: "text" },
         { header: "Outlet", width: 8, type: "text" },
@@ -128,7 +149,7 @@ export function salesLinesWorkbook(rows: SalesLineRow[], title: string): Uint8Ar
         { header: "Unit price", type: "money" },
         { header: "Discount", type: "money" },
         { header: "Total (incl. GST)", type: "money", width: 16 },
-        { header: "GST", type: "money" },
+        { header: "GST amount", type: "money" },
         { header: "Revenue (excl. GST)", type: "money", width: 18 },
         { header: "Cost", type: "money" },
         { header: "Gross profit", type: "money", width: 13 },
@@ -136,6 +157,8 @@ export function salesLinesWorkbook(rows: SalesLineRow[], title: string): Uint8Ar
       rows: rows.map((r) => [
         formatDateTime(r.at),
         r.kind,
+        r.document,
+        r.gstType,
         r.number,
         r.saleNumber,
         r.outletCode,

@@ -31,7 +31,7 @@ export async function lockOpenCashSession(tx: TenantTx, outletId: string): Promi
 export async function cashSessionFor(
   tx: TenantTx,
   outletId: string,
-  options: { kind: "sale" | "refund" | "buyback" | "deposit"; isCash: boolean },
+  options: { kind: "sale" | "refund" | "buyback" | "deposit" | "invoice"; isCash: boolean },
 ): Promise<string | null> {
   const session = await lockOpenCashSession(tx, outletId);
   if (session) return session.id;
@@ -48,7 +48,7 @@ export async function cashSessionFor(
 
 /** Cash totals of a session, from the sales / refunds / buy-backs / cash movements linked to it. */
 export async function cashSessionTotals(db: TenantTx, sessionId: string, openingCents: number): Promise<CashTotals> {
-  const [sales, refunds, payouts, deposits, depositRefunds, cashIn, cashOut] = await Promise.all([
+  const [sales, refunds, payouts, deposits, depositRefunds, invoicePayments, cashIn, cashOut] = await Promise.all([
     db.payment.aggregate({
       _sum: { amountCents: true },
       where: { sale: { cashSessionId: sessionId }, paymentMethod: { isCash: true } },
@@ -69,6 +69,10 @@ export async function cashSessionTotals(db: TenantTx, sessionId: string, opening
       _sum: { amountCents: true },
       where: { cashSessionId: sessionId, kind: "REFUND", paymentMethod: { isCash: true } },
     }),
+    db.customerPayment.aggregate({
+      _sum: { amountCents: true },
+      where: { cashSessionId: sessionId, voidedAt: null, paymentMethod: { isCash: true } },
+    }),
     db.cashMovement.aggregate({ _sum: { amountCents: true }, where: { sessionId, type: "CASH_IN" } }),
     db.cashMovement.aggregate({ _sum: { amountCents: true }, where: { sessionId, type: "CASH_OUT" } }),
   ]);
@@ -80,22 +84,28 @@ export async function cashSessionTotals(db: TenantTx, sessionId: string, opening
     cashPayoutsCents: n(payouts._sum.totalCents),
     cashDepositsCents: n(deposits._sum.amountCents),
     cashDepositRefundsCents: n(depositRefunds._sum.amountCents),
+    cashInvoicePaymentsCents: n(invoicePayments._sum.amountCents),
     cashInCents: n(cashIn._sum.amountCents),
     cashOutCents: n(cashOut._sum.amountCents),
   };
 }
 
 /**
- * End-of-day settlement: per non-cash payment method, what this drawer session took — sales + deposits − refunds
+ * End-of-day settlement: per non-cash payment method, what this drawer session took — sales + deposits + invoice
+ * payments − refunds
  * (buy-back payouts are not on a card terminal, so they are not in it). Methods with "check at closing" are always
  * listed; others only when used. System methods (trade-in credit, deposit used) are never listed.
  */
 export async function settlementLinesFor(db: TenantTx, sessionId: string): Promise<SettlementLine[]> {
-  const [methods, payments, deposits, refunds] = await Promise.all([
-    db.paymentMethod.findMany({ where: { isCash: false, isTradeIn: false, isDeposit: false }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
+  const [methods, payments, deposits, refunds, invoicePayments] = await Promise.all([
+    db.paymentMethod.findMany({
+      where: { isCash: false, isTradeIn: false, isDeposit: false, isCredit: false },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    }),
     db.payment.findMany({ where: { sale: { cashSessionId: sessionId } }, select: { paymentMethodId: true, amountCents: true } }),
     db.orderPayment.findMany({ where: { cashSessionId: sessionId }, select: { paymentMethodId: true, amountCents: true, kind: true } }),
     db.refund.findMany({ where: { cashSessionId: sessionId }, select: { paymentMethodId: true, totalCents: true } }),
+    db.customerPayment.findMany({ where: { cashSessionId: sessionId, voidedAt: null }, select: { paymentMethodId: true, amountCents: true } }),
   ]);
   const totals = new Map<string, { expectedCents: number; count: number }>();
   const add = (methodId: string, cents: number) => {
@@ -107,6 +117,7 @@ export async function settlementLinesFor(db: TenantTx, sessionId: string): Promi
   for (const p of payments) add(p.paymentMethodId, p.amountCents);
   for (const d of deposits) add(d.paymentMethodId, d.kind === "REFUND" ? -d.amountCents : d.amountCents);
   for (const r of refunds) add(r.paymentMethodId, -r.totalCents);
+  for (const p of invoicePayments) add(p.paymentMethodId, p.amountCents);
   return methods
     .filter((m) => (m.isActive && m.settleAtClose) || totals.has(m.id))
     .map((m) => ({
@@ -330,6 +341,7 @@ export async function closeCashDrawer(ctx: ServiceContext, input: unknown): Prom
         cashPayoutsCents: totals.cashPayoutsCents,
         cashDepositsCents: totals.cashDepositsCents,
         cashDepositRefundsCents: totals.cashDepositRefundsCents,
+        cashInvoicePaymentsCents: totals.cashInvoicePaymentsCents,
         cashInCents: totals.cashInCents,
         cashOutCents: totals.cashOutCents,
         expectedCents,

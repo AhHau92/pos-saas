@@ -178,3 +178,35 @@ export {
   type RepairConditionValue,
   type RepairLineKindValue,
 } from "./repairs";
+// B2B invoices (company customers, on account, payments received)
+export {
+  saveCompanyCustomer,
+  createInvoice,
+  receiveCustomerPayment,
+  voidCustomerPayment,
+  lookupInvoiceUnits,
+} from "./invoices.service";
+export {
+  listCompanyCustomers,
+  getCompanyCustomer,
+  listInvoices,
+  getReceivables,
+  getCustomerStatement,
+  getInvoiceInfo,
+  getCustomerPaymentDetail,
+  lastInvoiceOutletId,
+  findCreditPaymentMethod,
+  getInvoiceDocument,
+  getCreditNoteDocument,
+  type InvoiceDocument,
+  type CreditNoteDocument,
+  type CompanyCustomer,
+  type InvoiceListItem,
+  type InvoiceFilter,
+  type ReceivablesRow,
+  type StatementEntry,
+  type InvoiceInfo,
+  type CustomerPaymentDetail,
+} from "./invoices.queries";
+export * from "./invoices";
+export { ensureCreditPaymentMethod } from "./payment-methods.service";

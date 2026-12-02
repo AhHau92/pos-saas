@@ -34,11 +34,16 @@ export default async function TransfersPage({ searchParams }: { searchParams: Se
         title="Stock transfers"
         description={scope.value === "all" ? `Transfers · ${scope.label.toLowerCase()}` : `Transfers in and out of ${scope.label}`}
         actions={
-          can(ctx.access, "transfers.manage") ? (
-            <Link href="/transfers/new" className={buttonClass("primary")}>
-              <Icon name="plus" className="h-4 w-4" /> New transfer
+          <div className="flex flex-wrap gap-2">
+            <Link href="/transfers/intercompany" className={buttonClass("secondary")}>
+              Inter-company invoices
             </Link>
-          ) : null
+            {can(ctx.access, "transfers.manage") ? (
+              <Link href="/transfers/new" className={buttonClass("primary")}>
+                <Icon name="plus" className="h-4 w-4" /> New transfer
+              </Link>
+            ) : null}
+          </div>
         }
       />
       <FilterBar>

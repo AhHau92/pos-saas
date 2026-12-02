@@ -32,6 +32,7 @@ export default async function CashReportPage({ params, searchParams }: { params:
     ["Buy-backs (cash)", t.cashPayoutsCents, "−"],
     ["Deposits (cash)", t.cashDepositsCents, "+"],
     ["Deposit refunds (cash)", t.cashDepositRefundsCents, "−"],
+    ["Invoice payments (cash)", t.cashInvoicePaymentsCents, "+"],
     ["Cash in", t.cashInCents, "+"],
     ["Cash out / expenses", t.cashOutCents, "−"],
   ];

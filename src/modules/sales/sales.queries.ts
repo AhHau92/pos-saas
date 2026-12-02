@@ -12,6 +12,8 @@ export type SaleListItem = {
   status: SaleStatusValue;
   outletCode: string;
   cashier: string;
+  /** RETAIL receipt or B2B INVOICE */
+  kind: "RETAIL" | "INVOICE";
   /** Salespeople of the lines other than the cashier (empty: the cashier sold it all) */
   soldBy: string[];
   customer: string | null;
@@ -56,6 +58,7 @@ export async function listSales(
     status: s.status,
     outletCode: s.outlet.code,
     cashier: s.cashier.name,
+    kind: s.kind,
     soldBy: [...new Set(s.items.map((i) => i.salesperson?.name ?? s.cashier.name))].filter((name) => name !== s.cashier.name),
     customer: s.customer ? s.customer.name : null,
     itemCount: s.items.reduce((sum, i) => sum + i.quantity, 0),
@@ -68,6 +71,8 @@ export async function listSales(
 export type SaleDetail = {
   id: string;
   number: string;
+  /** RETAIL receipt or B2B INVOICE (see getInvoiceInfo) */
+  kind: "RETAIL" | "INVOICE";
   status: SaleStatusValue;
   createdAt: string;
   outlet: { id: string; code: string; name: string; address: string | null; phone: string | null };
@@ -144,6 +149,7 @@ export async function getSaleDetail(db: TenantTx, id: string): Promise<SaleDetai
   return {
     id: s.id,
     number: s.number,
+    kind: s.kind,
     status: s.status,
     createdAt: s.createdAt.toISOString(),
     outlet: { id: s.outlet.id, code: s.outlet.code, name: s.outlet.name, address: s.outlet.address, phone: s.outlet.phone },

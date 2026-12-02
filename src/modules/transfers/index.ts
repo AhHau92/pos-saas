@@ -18,3 +18,14 @@ export {
   type TransferStatusValue,
   type TransferItemCounts,
 } from "./transfer-status";
+// Inter-company invoices (transfers between outlets of different companies)
+export { issueIntercompanyInvoice, voidIntercompanyInvoice, type IntercompanyParty } from "./intercompany.service";
+export {
+  getIntercompanyStatus,
+  getIntercompanyInvoice,
+  listIntercompanyInvoices,
+  intercompanyWorkbook,
+  type IntercompanyStatus,
+  type IntercompanyInvoiceDocument,
+  type IntercompanyListItem,
+} from "./intercompany.queries";

@@ -167,6 +167,12 @@ enum SaleStatus {
   REFUNDED
 }
 
+/// RETAIL = POS receipt; INVOICE = B2B tax invoice to a company customer (INV-…), may be on credit
+enum SaleKind {
+  RETAIL
+  INVOICE
+}
+
 enum RefundDisposition {
   RESTOCK
   DEFECTIVE
@@ -212,6 +218,8 @@ model BusinessProfile {
   /// true = prices already include tax (Singapore retail default)
   taxInclusive      Boolean  @default(true)
   receiptFooter     String?
+  /// Printed on company invoices / statements: how to pay (bank account, PayNow UEN …)
+  invoicePaymentInfo String?
   /// Country calling code for customer phone numbers without one (WhatsApp links), e.g. "65"
   phoneCountryCode  String   @default("65")
   /// Trade-ins: seller's ID type + number + address are required (Singapore secondhand dealers: on)
@@ -281,6 +289,7 @@ model Outlet {
   repairJobs     RepairJob[]
   repairLines    RepairLine[]
   expenses       Expense[]
+  customerPayments CustomerPayment[]
 }
 
 /// What a group of staff may do. "Owner" (isOwner) can do everything and cannot be changed; the others are
@@ -353,6 +362,10 @@ model User {
   expensesCreated     Expense[]           @relation("ExpenseCreatedBy")
   expensesVoided      Expense[]           @relation("ExpenseVoidedBy")
   expenseReceipts     ExpenseReceipt[]
+  customerPaymentsCreated CustomerPayment[] @relation("CustomerPaymentCreatedBy")
+  intercompanyInvoicesCreated IntercompanyInvoice[] @relation("IntercompanyInvoiceCreatedBy")
+  intercompanyInvoicesVoided  IntercompanyInvoice[] @relation("IntercompanyInvoiceVoidedBy")
+  customerPaymentsVoided  CustomerPayment[] @relation("CustomerPaymentVoidedBy")
   /// Outlets this user works at (ignored when allOutlets)
   outlets             UserOutlet[]
 }
@@ -757,10 +770,57 @@ model StockTransfer {
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
   items          StockTransferItem[]
+  /// Outlets of different companies: the invoice between the companies (at most one that is not voided)
+  intercompanyInvoices IntercompanyInvoice[]
 
   @@index([status])
   @@index([fromOutletId])
   @@index([toOutletId])
+}
+
+/// Invoice from the sending outlet's company to the receiving outlet's company for a transfer (ICI-…), at cost, with GST
+/// if chosen. Documents only (payment between the companies is not tracked). Owned by transfers.
+model IntercompanyInvoice {
+  id            String        @id @default(cuid())
+  number        String        @unique
+  transferId    String
+  transfer      StockTransfer @relation(fields: [transferId], references: [id])
+  /// Snapshots: { name, registrationNo, taxRegistrationNo, address, outletCode, outletName }
+  seller        Json
+  buyer         Json
+  addGst        Boolean
+  taxRateBps    Int
+  subtotalCents Int
+  taxCents      Int
+  totalCents    Int
+  currency      String
+  taxName       String
+  createdById   String
+  createdBy     User          @relation("IntercompanyInvoiceCreatedBy", fields: [createdById], references: [id])
+  createdAt     DateTime      @default(now())
+  voidedAt      DateTime?
+  voidedById    String?
+  voidedBy      User?         @relation("IntercompanyInvoiceVoidedBy", fields: [voidedById], references: [id])
+  voidReason    String?
+  lines         IntercompanyInvoiceLine[]
+
+  @@index([transferId])
+  @@index([createdAt])
+}
+
+model IntercompanyInvoiceLine {
+  id            String              @id @default(cuid())
+  invoiceId     String
+  invoice       IntercompanyInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  variantId     String
+  description   String
+  sku           String
+  imeis         String[]
+  quantity      Int
+  unitCostCents Int
+  amountCents   Int
+
+  @@index([invoiceId])
 }
 
 /// Serialized items: one row per unit (stockUnitId set, quantity 1). Others: one row per SKU.
@@ -789,13 +849,28 @@ model StockTransferItem {
 
 model Customer {
   id        String   @id @default(cuid())
+  /// Person's name, or the company's name for a company customer
   name      String
   phone     String?  @unique
   email     String?
   notes     String?
+  /// Company customer (B2B invoices): the details printed on tax invoices
+  isBusiness       Boolean @default(false)
+  contactName      String?
+  /// Singapore UEN / business registration no.
+  uen              String?
+  gstRegNo         String?
+  address          String?
+  /// Country for exports (empty = local)
+  country          String?
+  /// Days to pay an invoice (0 = on delivery)
+  creditTermDays   Int     @default(0)
+  /// What they may owe at most (null = no limit) — over it, staff are warned
+  creditLimitCents Int?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   sales     Sale[]
+  customerPayments CustomerPayment[]
   tradeIns  TradeIn[]
   orders    CustomerOrder[]
   repairJobs RepairJob[]
@@ -810,6 +885,8 @@ model PaymentMethod {
   isTradeIn Boolean   @default(false)
   /// System method for a customer's deposit used in a sale (created automatically, hidden from tender buttons)
   isDeposit Boolean   @default(false)
+  /// System method "On account": the part of a B2B invoice the company pays later (created automatically)
+  isCredit  Boolean   @default(false)
   isActive  Boolean   @default(true)
   /// Non-cash: check the day's total against the terminal / bank when the drawer is closed (settlement)
   settleAtClose Boolean @default(true)
@@ -821,6 +898,7 @@ model PaymentMethod {
   orderPayments OrderPayment[]
   expenses  Expense[]
   settlementLines CashSettlementLine[]
+  customerPayments CustomerPayment[]
 }
 
 model Sale {
@@ -857,9 +935,26 @@ model Sale {
   /// Times the receipt was printed: the first print is the original, later prints say REPRINT
   printCount    Int        @default(0)
   notes         String?
+  /// B2B invoice (INV-…) or POS receipt
+  kind          SaleKind   @default(RETAIL)
+  /// Invoices: company details at the time of the invoice (name, UEN, GST no., address, contact) — never changes
+  billTo        Json?
+  /// Invoices: where the goods go, if not the billing address
+  deliverTo     String?
+  /// Invoices: the customer's PO / reference
+  customerRef   String?
+  /// Invoices: pay by this day (credit terms)
+  dueDate       DateTime?
+  /// Invoices: export, GST 0% (zero-rated)
+  zeroRated     Boolean    @default(false)
+  /// Invoices: put on account at issue (the "On account" payment)
+  creditCents   Int        @default(0)
+  /// Invoices: still owed = credit − payments received − credit notes against the balance
+  balanceCents  Int        @default(0)
   createdAt     DateTime   @default(now())
   items         SaleItem[]
   payments      Payment[]
+  paymentAllocations PaymentAllocation[]
   refunds       Refund[]
   receiptEmails ReceiptEmail[]
   /// Trade-in used as part payment (换购)
@@ -876,6 +971,51 @@ model Sale {
   @@index([createdAt])
   @@index([customerId])
   @@index([cashSessionId])
+  @@index([kind, balanceCents])
+}
+
+/// Money received from a company customer for its invoices (PR-…), spread over one or more invoices.
+model CustomerPayment {
+  id              String        @id @default(cuid())
+  number          String        @unique
+  customerId      String
+  customer        Customer      @relation(fields: [customerId], references: [id])
+  /// Outlet where it was received (cash goes into its drawer)
+  outletId        String
+  outlet          Outlet        @relation(fields: [outletId], references: [id])
+  amountCents     Int
+  paymentMethodId String
+  paymentMethod   PaymentMethod @relation(fields: [paymentMethodId], references: [id])
+  methodName      String
+  /// Bank / PayNow reference, cheque no.
+  reference       String?
+  receivedAt      DateTime
+  cashSessionId   String?
+  cashSession     CashSession?  @relation(fields: [cashSessionId], references: [id])
+  createdById     String
+  createdBy       User          @relation("CustomerPaymentCreatedBy", fields: [createdById], references: [id])
+  createdAt       DateTime      @default(now())
+  /// Recorded by mistake: the invoices owe this again
+  voidedAt        DateTime?
+  voidedById      String?
+  voidedBy        User?         @relation("CustomerPaymentVoidedBy", fields: [voidedById], references: [id])
+  voidReason      String?
+  allocations     PaymentAllocation[]
+
+  @@index([customerId, receivedAt])
+  @@index([cashSessionId])
+}
+
+model PaymentAllocation {
+  id          String          @id @default(cuid())
+  paymentId   String
+  payment     CustomerPayment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  saleId      String
+  sale        Sale            @relation(fields: [saleId], references: [id])
+  amountCents Int
+
+  @@index([saleId])
+  @@index([paymentId])
 }
 
 model SaleItem {
@@ -1086,6 +1226,8 @@ model CashSession {
   cashDepositsCents    Int?
   /// Deposits refunded in cash (snapshot)
   cashDepositRefundsCents Int?
+  /// B2B invoice payments received in cash (snapshot)
+  cashInvoicePaymentsCents Int?
   cashInCents          Int?
   cashOutCents         Int?
   expectedCents        Int?
@@ -1100,6 +1242,7 @@ model CashSession {
   createdAt            DateTime          @default(now())
   movements            CashMovement[]
   settlementLines      CashSettlementLine[]
+  customerPayments     CustomerPayment[]
   orderPayments        OrderPayment[]
   sales                Sale[]
   refunds              Refund[]

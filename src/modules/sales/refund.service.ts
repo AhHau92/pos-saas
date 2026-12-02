@@ -46,6 +46,8 @@ export async function refundSale(
       const method = await tx.paymentMethod.findUnique({ where: { id: data.paymentMethodId } });
       if (!method || !method.isActive) throw new ValidationError("Unknown or inactive refund method");
       if (method.isTradeIn || method.isDeposit) throw new ValidationError("Choose how the money goes back to the customer (cash, card, PayNow …)");
+      // B2B invoice: a credit note can take the amount off what the company still owes ("On account")
+      if (method.isCredit && sale.kind !== "INVOICE") throw new ValidationError("Choose how the money goes back to the customer (cash, card, PayNow …)");
       // A cash refund comes out of this outlet's open drawer
       const cashSessionId = await cashSessionFor(tx, ctx.outletId, { kind: "refund", isCash: method.isCash });
 
@@ -56,6 +58,11 @@ export async function refundSale(
         return { line, item, amountCents: refundAmountForLine(item, line.quantity) };
       });
       const totalCents = lines.reduce((s, l) => s + l.amountCents, 0);
+      if (method.isCredit && totalCents > sale.balanceCents) {
+        throw new ValidationError(
+          `They owe ${(sale.balanceCents / 100).toFixed(2)} on this invoice — take that off the balance and pay the rest back another way, or refund it all another way`,
+        );
+      }
 
       const number = await nextDocumentNumber(tx, "RF");
       const refund = await tx.refund.create({
@@ -107,6 +114,7 @@ export async function refundSale(
         data: {
           refundedCents: { increment: totalCents },
           status: fullyRefunded ? "REFUNDED" : "PARTIALLY_REFUNDED",
+          ...(method.isCredit ? { balanceCents: { decrement: totalCents } } : {}),
         },
       });
       return { id: refund.id, number, totalCents };

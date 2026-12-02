@@ -19,6 +19,7 @@ type Profile = {
   taxRateBps: number;
   taxInclusive: boolean;
   receiptFooter: string | null;
+  invoicePaymentInfo: string | null;
   phoneCountryCode: string;
   tradeInRequireSellerId: boolean;
   tradeInRequirePoliceCheck: boolean;
@@ -38,6 +39,7 @@ export function ProfileForm({ profile, defaultRepairTerms }: { profile: Profile;
     phone: profile.phone ?? "",
     email: profile.email ?? "",
     receiptFooter: profile.receiptFooter ?? "",
+    invoicePaymentInfo: profile.invoicePaymentInfo ?? "",
     repairTerms: profile.repairTerms ?? "",
     repairWarranty: String(profile.repairWarrantyDays),
     taxRate: (profile.taxRateBps / 100).toString(),
@@ -76,6 +78,7 @@ export function ProfileForm({ profile, defaultRepairTerms }: { profile: Profile;
           taxRateBps: Math.round(rate * 100),
           taxInclusive: form.taxInclusive,
           receiptFooter: form.receiptFooter || null,
+          invoicePaymentInfo: form.invoicePaymentInfo || null,
           phoneCountryCode: form.phoneCountryCode,
           tradeInRequireSellerId: form.tradeInRequireSellerId,
           tradeInRequirePoliceCheck: form.tradeInRequirePoliceCheck,
@@ -146,6 +149,15 @@ export function ProfileForm({ profile, defaultRepairTerms }: { profile: Profile;
         <div className="grid gap-4 px-5 py-4 md:grid-cols-4">
           <Field label="Receipt footer" hint="e.g. warranty terms, return policy" className="md:col-span-3">
             <textarea className={inputClass} rows={4} value={form.receiptFooter} onChange={(e) => set({ receiptFooter: e.target.value })} />
+          </Field>
+          <Field label="How to pay (company invoices)" hint="Printed on tax invoices and statements, e.g. bank account, PayNow UEN" className="md:col-span-3">
+            <textarea
+              className={inputClass}
+              rows={3}
+              value={form.invoicePaymentInfo}
+              onChange={(e) => set({ invoicePaymentInfo: e.target.value })}
+              placeholder={"DBS Current 123-456789-0\nPayNow UEN 201912345K"}
+            />
           </Field>
           <Field label="Phone country code" hint="Added to local numbers for WhatsApp, e.g. 65">
             <input

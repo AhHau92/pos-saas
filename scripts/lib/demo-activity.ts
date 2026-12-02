@@ -31,6 +31,9 @@ import {
   addRepairLine,
   changeRepairStatus,
   checkout,
+  createInvoice,
+  receiveCustomerPayment,
+  saveCompanyCustomer,
   closeCashDrawer,
   settlementLinesFor,
   createBuyBack,
@@ -124,6 +127,7 @@ export type DemoActivitySummary = {
   supplierReturns: number;
   expenses: number;
   expensesCents: number;
+  invoices: string[];
   orders: string[];
 };
 
@@ -204,6 +208,7 @@ export async function addDemoActivity(
     supplierReturns: 0,
     expenses: 0,
     expensesCents: 0,
+    invoices: [],
     orders: [],
   };
 
@@ -695,6 +700,70 @@ export async function addDemoActivity(
     summary.expensesCents += amountCents;
   };
 
+  // ───────────── company invoices (B2B): wholesale on account, paid later by bank transfer ─────────────
+  const COMPANIES = [
+    { name: "Demo Trading Pte Ltd", uen: "201900001D", gstRegNo: "M90000001D", address: "10 Demo Road\nSingapore 400010", contactName: "Mr Lim", creditTermDays: 30, creditLimitCents: 2000000 },
+    { name: "Demo Phones Sdn Bhd", uen: null, gstRegNo: null, address: "Johor Bahru", country: "Malaysia", contactName: "Ms Wong", creditTermDays: 14, creditLimitCents: null },
+  ];
+  const companyIds: string[] = [];
+  const bankMethod = methodNamed(/bank/i) ?? payNow;
+  const invoicePlan: { dayIndex: number; run: (at: Date) => Promise<void> }[] = [];
+  const issueInvoice = async (company: number, at: Date, payLaterDay: number | null) => {
+    const outletId = outlets[0].id;
+    const ctx = ctxFor(outletId, staffAt(outletId, "invoices.manage"));
+    if (!companyIds[company]) {
+      const existing = await db.customer.findFirst({ where: { isBusiness: true, name: COMPANIES[company].name } });
+      companyIds[company] = existing?.id ?? (await saveCompanyCustomer(ctx, null, COMPANIES[company])).id;
+    }
+    const phones = [takeUnit(outletId, ["NEW"]), takeUnit(outletId, ["NEW"])].filter((u): u is OwnUnit => u !== null);
+    const accessory = accessories.find((v) => qtyOf(outletId, v.id) >= 15);
+    if (phones.length === 0 && !accessory) return;
+    if (accessory) addQty(outletId, accessory.id, -10);
+    const cost = async (unitId: string) => (await db.stockUnit.findUnique({ where: { id: unitId }, select: { costCents: true } }))?.costCents ?? 0;
+    const lines = [
+      ...(await Promise.all(phones.map(async (u) => ({ variantId: u.variantId, stockUnitId: u.id, quantity: 1, unitPriceCents: Math.round(((await cost(u.id)) * 1.06) / 100) * 100 })))),
+      ...(accessory ? [{ variantId: accessory.id, quantity: 10, unitPriceCents: Math.round((accessory.costCents * 1.4) / 100) * 100 }] : []),
+    ];
+    const created = await createInvoice(ctx, {
+      outletId,
+      customerId: companyIds[company],
+      pricesIncludeTax: false,
+      zeroRated: company === 1,
+      customerRef: `PO-${between(1000, 9999)}`,
+      notes: DEMO_ACTIVITY_NOTE,
+      lines,
+    });
+    const terms = COMPANIES[company].creditTermDays;
+    await db.sale.update({ where: { id: created.id }, data: { dueDate: addDays(startOfDay(at), terms) } });
+    await moveSale(created.id, at);
+    summary.invoices.push(created.number);
+    if (payLaterDay !== null && payLaterDay <= lastIndex) {
+      invoicePlan.push({
+        dayIndex: payLaterDay,
+        run: async (when) => {
+          const sale = await db.sale.findUnique({ where: { id: created.id }, select: { balanceCents: true } });
+          if (!sale || sale.balanceCents <= 0) return;
+          const paid = await receiveCustomerPayment(ctx, {
+            customerId: companyIds[company],
+            amountCents: Math.round(sale.balanceCents / 2),
+            paymentMethodId: bankMethod.id,
+            reference: `FAST ${between(100000, 999999)}`,
+            date: toDateInputValue(when),
+            allocations: [{ saleId: created.id, amountCents: Math.round(sale.balanceCents / 2) }],
+          });
+          await db.customerPayment.update({ where: { id: paid.id }, data: { receivedAt: when, createdAt: when } });
+        },
+      });
+    }
+  };
+  if (days >= 10) {
+    // an export invoice early on that is not paid yet (shows as overdue), and a local one paid in part
+    const early = Math.floor(days * 0.1);
+    const later = Math.floor(days * 0.5);
+    invoicePlan.push({ dayIndex: early, run: (at) => issueInvoice(1, at, null) });
+    invoicePlan.push({ dayIndex: later, run: (at) => issueInvoice(0, at, later + 8) });
+  }
+
   // ───────────── day by day, in time order ─────────────
   for (let index = 0; index < days; index++) {
     const weekend = isWeekend(index);
@@ -714,6 +783,7 @@ export async function addDemoActivity(
     }
     for (const c of collections.filter((c) => c.dayIndex === index)) events.push({ at: c.at, run: (at) => collectRepair(c.jobId, c.outletId, at) });
     for (const r of returnPlan.filter((r) => r.dayIndex === index)) events.push({ at: timeOn(index, 900, 1080), run: r.run });
+    for (const r of invoicePlan.filter((r) => r.dayIndex === index)) events.push({ at: timeOn(index, 600, 840), run: r.run });
     events.sort((a, b) => a.at.getTime() - b.at.getTime());
     const salesBefore = summary.sales;
     for (const event of events) await event.run(event.at);

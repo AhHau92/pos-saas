@@ -28,7 +28,9 @@ export const DEFAULT_PAYMENT_METHODS: { name: string; isCash: boolean }[] = [
 /** Tender methods (Cash, NETS, PayNow …). The system "Trade-in" method is never listed: it is only used by trade-ins. */
 export async function listPaymentMethods(db: TenantTx, options: { includeInactive?: boolean } = {}): Promise<PaymentMethodDTO[]> {
   const rows = await db.paymentMethod.findMany({
-    where: options.includeInactive ? { isTradeIn: false, isDeposit: false } : { isActive: true, isTradeIn: false, isDeposit: false },
+    where: options.includeInactive
+      ? { isTradeIn: false, isDeposit: false, isCredit: false }
+      : { isActive: true, isTradeIn: false, isDeposit: false, isCredit: false },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
   });
   return rows.map((r) => ({ id: r.id, name: r.name, isCash: r.isCash, isActive: r.isActive, settleAtClose: r.settleAtClose, sortOrder: r.sortOrder }));
@@ -66,7 +68,7 @@ export async function updatePaymentMethod(ctx: ServiceContext, id: string, input
   assertCan(ctx, "settings.manage");
   const data = parseInput(schema.partial(), input);
   const existing = await ctx.db.paymentMethod.findUnique({ where: { id } });
-  if (!existing || existing.isTradeIn || existing.isDeposit) throw new NotFoundError("Payment method not found");
+  if (!existing || existing.isTradeIn || existing.isDeposit || existing.isCredit) throw new NotFoundError("Payment method not found");
   try {
     await ctx.db.paymentMethod.update({
       where: { id },
@@ -113,10 +115,22 @@ export async function ensureDepositPaymentMethod(tx: TenantTx): Promise<{ id: st
   return { id: row.id, name: row.name };
 }
 
-/** A method customers can pay with / be paid back with (not the system trade-in / deposit methods). */
+/** The system "On account" method: the part of a B2B invoice the company pays later (hidden from tenders). */
+export async function ensureCreditPaymentMethod(tx: TenantTx): Promise<{ id: string; name: string }> {
+  const existing = await tx.paymentMethod.findFirst({ where: { isCredit: true } });
+  if (existing) return { id: existing.id, name: existing.name };
+  const row = await tx.paymentMethod.upsert({
+    where: { name: "On account" },
+    create: { name: "On account", isCash: false, isCredit: true, isActive: true, sortOrder: 997 },
+    update: { isCredit: true, isDeposit: false, isTradeIn: false, isCash: false, isActive: true },
+  });
+  return { id: row.id, name: row.name };
+}
+
+/** A method customers can pay with / be paid back with (not the system trade-in / deposit / on-account methods). */
 export async function loadTenderMethod(tx: TenantTx, id: string): Promise<{ id: string; name: string; isCash: boolean }> {
   const method = await tx.paymentMethod.findUnique({ where: { id } });
-  if (!method || !method.isActive || method.isTradeIn || method.isDeposit) throw new ValidationError("Choose a payment method");
+  if (!method || !method.isActive || method.isTradeIn || method.isDeposit || method.isCredit) throw new ValidationError("Choose a payment method");
   return { id: method.id, name: method.name, isCash: method.isCash };
 }
 

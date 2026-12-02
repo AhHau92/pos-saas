@@ -39,7 +39,7 @@ src/
     ├── inventory/          #   ② 库存：IMEI、各门店库存、库存流水、库存调整
     ├── purchasing/         #   ③ 采购：供应商、采购单、收货入库
     ├── transfers/          #   ④ 调货：门店调拨、在途库存、收货确认
-    ├── sales/              #   ⑤ POS：收银、付款、退款、收据、客户
+    ├── sales/              #   ⑤ POS：收银、付款、退款、收据、客户、公司发票（B2B）
     ├── expenses/           #   店里的支出（类别、收据照片；现金的从钱箱拿）
     ├── reports/            #   只读报表（Dashboard、销售 / 库存 / Trade-in 报表、Excel 导出）
     └── imports/            #   Excel 导入（商品、期初库存、顾客）
@@ -67,8 +67,8 @@ src/
 | products | `Brand`、`Category`、`Product`、`ProductVariant` | – |
 | inventory | `StockLevel`、`StockUnit`、`StockUnitEvent`、`InventoryMovement`、`StockAdjustment` | products |
 | purchasing | `Supplier`、`PurchaseOrder(+Item)`、`GoodsReceipt(+Item)` | inventory、products |
-| transfers | `StockTransfer(+Item)` | inventory、products |
-| sales | `Customer`、`PaymentMethod`、`Sale`、`SaleItem`、`Payment`、`Refund`、`RefundItem`、`ReceiptEmail`、`TradeIn`、`TradeInItem`、`CashSession`、`CashMovement`、`CashSettlementLine`（钱箱 / 每日结算，见 04 §7）、`CustomerOrder`、`CustomerOrderItem`、`OrderPayment`、`OrderChange`（订金，见 04 §12）、`RepairJob`、`RepairLine`、`RepairUpdate`（维修单，见 04 §13） | inventory、products、settings、outlets |
+| transfers | `StockTransfer(+Item)`、`IntercompanyInvoice(+Line)`（公司之间的调货发票，见 04 §21） | inventory、products、outlets、settings |
+| sales | `Customer`、`PaymentMethod`、`Sale`、`SaleItem`、`Payment`、`Refund`、`RefundItem`、`ReceiptEmail`、`TradeIn`、`TradeInItem`、`CashSession`、`CashMovement`、`CashSettlementLine`（钱箱 / 每日结算，见 04 §7）、`CustomerOrder`、`CustomerOrderItem`、`OrderPayment`、`OrderChange`（订金，见 04 §12）、`RepairJob`、`RepairLine`、`RepairUpdate`（维修单，见 04 §13）、`CustomerPayment`、`PaymentAllocation`（公司发票收款，见 04 §20；公司发票本身是 `Sale` kind INVOICE） | inventory、products、settings、outlets |
 | expenses | `ExpenseCategory`、`Expense`、`ExpenseReceipt`（支出，见 04 §19）。现金支出通过 sales 的 `takeCashForExpenseTx` / `putBackExpenseCashTx` 在同一个交易里写钱箱 | sales |
 | reports | （只读）：Dashboard、销售 / 毛利、库存价值 / 在库天数、Trade-in 报表、销售明细、Excel 导出 | inventory、products |
 | imports | `ImportBatch`（Excel 导入记录）。只读其他表做检查；写入都通过各模块的交易函数：`createProductTx` / `addVariantsTx`（products）、`createAdjustmentDocument` + `receiveStock`（inventory）、`insertCustomerTx`（sales） | products、inventory、sales |

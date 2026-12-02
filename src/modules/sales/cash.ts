@@ -78,6 +78,8 @@ export type CashTotals = {
   cashDepositsCents: number;
   /** Deposits refunded in cash (cancelled orders) */
   cashDepositRefundsCents: number;
+  /** Company customers paying their invoices in cash */
+  cashInvoicePaymentsCents: number;
   cashInCents: number;
   cashOutCents: number;
 };
@@ -91,6 +93,7 @@ export function expectedCash(t: CashTotals): number {
     t.cashPayoutsCents +
     t.cashDepositsCents -
     t.cashDepositRefundsCents +
+    t.cashInvoicePaymentsCents +
     t.cashInCents -
     t.cashOutCents
   );

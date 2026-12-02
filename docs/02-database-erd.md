@@ -73,6 +73,10 @@ erDiagram
     TRADE_IN ||--|{ TRADE_IN_ITEM : ""
     TRADE_IN_ITEM }o--|| STOCK_UNIT : "IMEI bought in"
     TRADE_IN |o--o| SALE : "trade-in credit"
+    CUSTOMER ||--o{ CUSTOMER_PAYMENT : "company pays invoices"
+    CUSTOMER_PAYMENT ||--|{ PAYMENT_ALLOCATION : ""
+    PAYMENT_ALLOCATION }o--|| SALE : "invoice"
+    STOCK_TRANSFER ||--o{ INTERCOMPANY_INVOICE : "between companies"
 ```
 
 ### 2.2 ① 商品 Product Management
@@ -286,6 +290,41 @@ erDiagram
 
 在途数量 = `quantity − receivedQuantity − lostQuantity − returnedQuantity`。
 
+**公司之间的调货发票（Inter-company invoices，见 04 §21）**
+
+```mermaid
+erDiagram
+    STOCK_TRANSFER ||--o{ INTERCOMPANY_INVOICE : "作废后可以重开"
+    INTERCOMPANY_INVOICE ||--|{ INTERCOMPANY_INVOICE_LINE : ""
+
+    INTERCOMPANY_INVOICE {
+        string number UK "ICI-2026-00001"
+        string transferId FK
+        json seller "快照：发出门店的公司（名称 / UEN / GST 号 / 地址 / 门店）"
+        json buyer "快照：收货门店的公司"
+        bool addGst "开的时候自己选"
+        int taxRateBps "0 = 没加 GST"
+        int subtotalCents "成本"
+        int taxCents
+        int totalCents
+        string currency "快照"
+        string taxName "快照"
+        string createdById FK
+        datetime voidedAt "作废（写原因）"
+    }
+    INTERCOMPANY_INVOICE_LINE {
+        string variantId "SKU（只存 id，不是外键）"
+        string description "快照"
+        string sku "快照"
+        string_array imeis "这一行的 IMEI"
+        int quantity "真正收到的"
+        int unitCostCents "调货时的成本"
+        int amountCents
+    }
+```
+
+- 只是文件，不记录公司之间的付款。一张调货同时只有一张没作废的发票（service 检查，锁住调货单）。
+
 ### 2.6 ⑤ POS 销售 Sales
 
 ```mermaid
@@ -299,7 +338,8 @@ erDiagram
     PAYMENT_METHOD ||--o{ PAYMENT : ""
 
     SALE {
-        string number UK "HQ-2026-000123"
+        string number UK "HQ-2026-000123（公司发票 INV-2026-00001）"
+        enum kind "RETAIL（POS）/ INVOICE（公司发票）"
         string outletId FK
         string cashierId FK
         string customerId FK
@@ -316,6 +356,13 @@ erDiagram
         string receiptToken UK "顾客电子收据链接"
         string receiptEmail "最后寄送的 email"
         int printCount "打印次数（>0 再印 = REPRINT）"
+        json billTo "公司发票：公司资料快照"
+        string deliverTo "公司发票：送货地址"
+        string customerRef "公司发票：对方 PO 号码"
+        datetime dueDate "公司发票：最后付款日"
+        bool zeroRated "公司发票：出口 GST 0%"
+        int creditCents "公司发票：On account 的金额"
+        int balanceCents "公司发票：还欠多少"
     }
     RECEIPT_EMAIL {
         string saleId FK
@@ -350,6 +397,7 @@ erDiagram
         bool isCash "现金才可以找零"
         bool isTradeIn "系统的 Trade-in 付款方式（不显示在付款按钮）"
         bool settleAtClose "非现金：关钱箱时对刷卡机 / 银行总数"
+        bool isCredit "系统的「On account」（公司发票没付的部分）"
     }
     REFUND {
         string number UK "RF-2026-00001"
@@ -412,6 +460,51 @@ erDiagram
 
 - 换购时，销售单多一笔 `Payment`（`Trade-in` 付款方式，`reference` = TI 单号），`Sale.paidCents` 包含抵扣金额；GST 仍按销售全价计算。
 
+**公司发票（Company invoices / B2B，见 04 §20）**
+
+```mermaid
+erDiagram
+    CUSTOMER ||--o{ SALE : "kind = INVOICE"
+    CUSTOMER ||--o{ CUSTOMER_PAYMENT : ""
+    CUSTOMER_PAYMENT ||--|{ PAYMENT_ALLOCATION : "付哪几张"
+    SALE ||--o{ PAYMENT_ALLOCATION : ""
+    PAYMENT_METHOD ||--o{ CUSTOMER_PAYMENT : ""
+    CASH_SESSION ||--o{ CUSTOMER_PAYMENT : "现金付款"
+
+    CUSTOMER {
+        bool isBusiness "公司客户"
+        string contactName
+        string uen
+        string gstRegNo
+        string address
+        string country "外国公司"
+        int creditTermDays "几天付款（预设 0）"
+        int creditLimitCents "信用额度（超过只提醒）"
+    }
+    CUSTOMER_PAYMENT {
+        string number UK "PR-2026-00001"
+        string customerId FK
+        string outletId FK "收款的门店"
+        int amountCents
+        string paymentMethodId FK
+        string methodName "快照"
+        string reference "银行 / PayNow 参考号、支票号"
+        datetime receivedAt "哪一天收到"
+        string cashSessionId FK "现金"
+        string createdById FK
+        datetime voidedAt "作废（写原因）"
+    }
+    PAYMENT_ALLOCATION {
+        string paymentId FK
+        string saleId FK "发票"
+        int amountCents
+    }
+```
+
+- 发票当场没付的部分 = 一笔 `Payment`（系统付款方式「On account」，`isCredit`），`Sale.creditCents` = `balanceCents` = 这个金额。
+- `balanceCents` = `creditCents` − 没作废的 `PaymentAllocation` − 用「On account」方式的退款（Credit note）。`npm run inventory:check` 检查。
+- `BusinessProfile.invoicePaymentInfo`：发票下面的付款方式（银行户口、PayNow UEN），开发票时存进 `receiptHeader.receiptFooter` 快照。
+
 **钱箱（Cash drawer，见 04 §7）**
 
 ```mermaid
@@ -437,6 +530,7 @@ erDiagram
         int cashSalesCents "快照"
         int cashRefundsCents "快照"
         int cashPayoutsCents "快照：现金回收"
+        int cashInvoicePaymentsCents "快照：公司客户付的现金"
         int cashInCents "快照"
         int cashOutCents "快照"
         int expectedCents "应有现金"
@@ -458,7 +552,7 @@ erDiagram
         string sessionId FK
         string paymentMethodId FK
         string methodName "快照"
-        int expectedCents "系统：销售 + 订金 − 退款"
+        int expectedCents "系统：销售 + 订金 + 公司付款 − 退款"
         int count
         int reportedCents "刷卡机 / 银行 app"
         int differenceCents "刷卡机 − 系统"
@@ -611,7 +705,7 @@ erDiagram
 
 | 表 | 说明 |
 | --- | --- |
-| `BusinessProfile` | 只有一行（id=1）：品牌名、UEN、GST 注册号（门店没有公司时用）、email（顾客回复电子收据）、货币、税率、是否含税、收据页脚、电话国家码（WhatsApp 用，默认 65）、Trade-in 规则（必须填卖方证件 / 必须警方查询，预设开启）、钱箱规则（必须先开钱箱 / 盲点，预设开启） |
+| `BusinessProfile` | 只有一行（id=1）：品牌名、UEN、GST 注册号（门店没有公司时用）、email（顾客回复电子收据）、货币、税率、是否含税、收据页脚、电话国家码（WhatsApp 用，默认 65）、Trade-in 规则（必须填卖方证件 / 必须警方查询，预设开启）、钱箱规则（必须先开钱箱 / 盲点，预设开启）、公司发票的付款方式说明（`invoicePaymentInfo`） |
 | `Company` | 法律实体：公司名、UEN、是否 GST 登记、GST 号、地址（见 04 §8） |
 | `Outlet` | 门店，`code` 唯一（例：HQ、TPY、JUR），用于销售单号前缀；`companyId` 可选（没有 = 用 BusinessProfile 的资料） |
 | `User` | 员工：登录 ID `username`（唯一，小写）、email（可选，唯一）、角色 `roleId`、`allOutlets`（所有门店，含以后新开的）、登录后所在门店 `defaultOutletId`、是否启用。`role` 字段（旧的固定角色 OWNER / MANAGER / CASHIER，代码里叫 `legacyRole`）只给升级用，之后不用 |

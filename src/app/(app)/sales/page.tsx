@@ -103,6 +103,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Search
                     <Link href={`/sales/${s.id}`} className="font-medium text-indigo-600 hover:underline">
                       {s.number}
                     </Link>
+                    {s.kind === "INVOICE" ? <div className="text-xs text-slate-500">Company invoice</div> : null}
                   </Td>
                   <Td>{formatDateTime(s.createdAt)}</Td>
                   <Td>{s.outletCode}</Td>

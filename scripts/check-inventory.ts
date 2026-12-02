@@ -112,6 +112,29 @@ const CHECKS: { name: string; sql: string }[] = [
           GROUP BY s.id, s.number, s."totalCents"
           HAVING s."totalCents" <> COALESCE(SUM(p."amountCents"), 0)`,
   },
+  {
+    name: "Company invoices: still owed = on account − payments received − credit notes against the balance",
+    sql: `SELECT s.number, s."balanceCents",
+                 s."creditCents"
+                   - COALESCE((SELECT SUM(a."amountCents") FROM "PaymentAllocation" a JOIN "CustomerPayment" cp ON cp.id = a."paymentId"
+                               WHERE a."saleId" = s.id AND cp."voidedAt" IS NULL), 0)
+                   - COALESCE((SELECT SUM(r."totalCents") FROM "Refund" r JOIN "PaymentMethod" m ON m.id = r."paymentMethodId"
+                               WHERE r."saleId" = s.id AND m."isCredit"), 0) AS expected
+          FROM "Sale" s
+          WHERE s.kind = 'INVOICE'
+            AND (s."balanceCents" < 0 OR s."balanceCents" <> s."creditCents"
+                   - COALESCE((SELECT SUM(a."amountCents") FROM "PaymentAllocation" a JOIN "CustomerPayment" cp ON cp.id = a."paymentId"
+                               WHERE a."saleId" = s.id AND cp."voidedAt" IS NULL), 0)
+                   - COALESCE((SELECT SUM(r."totalCents") FROM "Refund" r JOIN "PaymentMethod" m ON m.id = r."paymentMethodId"
+                               WHERE r."saleId" = s.id AND m."isCredit"), 0))`,
+  },
+  {
+    name: "Customer payments: spread over invoices in full",
+    sql: `SELECT cp.number, cp."amountCents", COALESCE(SUM(a."amountCents"), 0)::int AS allocated
+          FROM "CustomerPayment" cp LEFT JOIN "PaymentAllocation" a ON a."paymentId" = cp.id
+          GROUP BY cp.id, cp.number, cp."amountCents"
+          HAVING cp."amountCents" <> COALESCE(SUM(a."amountCents"), 0)`,
+  },
 ];
 
 runCli(async () => {

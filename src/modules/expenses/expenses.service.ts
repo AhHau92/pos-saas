@@ -50,7 +50,7 @@ export async function createExpense(ctx: ServiceContext, input: unknown): Promis
     if (!outlet || !outlet.isActive) throw new ValidationError("Choose an active outlet");
     const category = await activeCategory(tx, data.categoryId);
     const method = await tx.paymentMethod.findUnique({ where: { id: data.paymentMethodId } });
-    if (!method || !method.isActive || method.isTradeIn || method.isDeposit) throw new ValidationError("Choose how it was paid");
+    if (!method || !method.isActive || method.isTradeIn || method.isDeposit || method.isCredit) throw new ValidationError("Choose how it was paid");
 
     const now = new Date();
     let spentAt = now;

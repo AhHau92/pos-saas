@@ -7,7 +7,9 @@ import { Alert, Badge, Card, CardHeader, DetailList, PageHeader, StatusBadge, Ta
 import { requireTenantContext } from "@/lib/auth/context";
 import { can } from "@/lib/auth/permissions";
 import { formatDateTime } from "@/lib/time";
-import { getTransferDetail, isOpenTransfer, TRANSFER_STATUS_LABELS, type TransferDetail } from "@/modules/transfers";
+import { getIntercompanyStatus, getTransferDetail, isOpenTransfer, TRANSFER_STATUS_LABELS, type TransferDetail } from "@/modules/transfers";
+import { getBusinessProfile } from "@/modules/settings";
+import { IntercompanyPanel } from "./intercompany-panel";
 import { ResolvePanel } from "./resolve-panel";
 import { TransferActions } from "./transfer-actions";
 import { worksAt } from "@/lib/service-context";
@@ -40,6 +42,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
   const canResolve = open && canManage && t.outstandingQuantity > 0;
   const canSendBack = canManage && atDestination && t.receivedQuantity > 0;
   const missing = t.items.filter((i) => i.outstandingQuantity > 0);
+  const [intercompany, profile] = await Promise.all([getIntercompanyStatus(ctx.db, t.id), getBusinessProfile(ctx.db)]);
 
   return (
     <div className="space-y-6">
@@ -148,6 +151,10 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
           </tbody>
         </Table>
       </Card>
+
+      {intercompany.between && t.status !== "DRAFT" && t.status !== "CANCELLED" ? (
+        <IntercompanyPanel transferId={t.id} status={intercompany} canManage={canManage} currency={profile.currency} />
+      ) : null}
 
       {canResolve ? (
         <ResolvePanel

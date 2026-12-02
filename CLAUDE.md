@@ -88,6 +88,18 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
   transaction (`takeCashForExpenseTx`), void puts it back only while that drawer is open (`putBackExpenseCashTx`).
   Receipt photos are resized in the browser, uploaded as octet-stream, checked by their bytes (JPEG / PNG / WebP only),
   stored in `ExpenseReceipt.data` and served only to staff of the expense's outlet.
+- Company invoices / B2B (`src/modules/sales/invoices*.ts`, INV- / PR-): an invoice is a `Sale` with `kind: INVOICE` for a
+  `Customer` with `isBusiness` (company details snapshot in `billTo`, `dueDate`, `zeroRated` for exports). What is not paid
+  at once is a `Payment` with the system `isCredit` method ("On account"): `creditCents` = `balanceCents`. Payments
+  received later are `CustomerPayment`s spread over invoices with `PaymentAllocation`s (`allocateCustomerPayment`, lock the
+  `Customer` row); cash ones go into the drawer (`cashInvoicePaymentsCents`). Credit notes are refunds of the invoice paid
+  with the `isCredit` method (only up to `balanceCents`). Invariant (inventory:check): balance = credit − allocations −
+  credit notes. The `isCredit` method is never a tender at the POS / trade-ins / expenses. Permissions `invoices.view` /
+  `invoices.manage`; due date = last day to pay (overdue from the next day).
+- Inter-company invoices (`src/modules/transfers/intercompany*.ts`, ICI-): after a transfer between outlets of different
+  companies is RECEIVED / CLOSED, the sender's company invoices the receiver for the TRANSFER_IN movements at cost; GST is
+  chosen per invoice (only if the seller is GST-registered); one live invoice per transfer (void → reissue). Documents
+  only — no payment tracking.
 - New permissions for shops that already exist: give the `PERMISSION_DEFS` entry a `like` (similar old permission);
   `grantNewPermissions` (tenants:sync) adds it once per role and records it in `Role.knownPermissions`.
 - Excel import (`src/modules/imports`): check first (nothing saved), then the same file is checked again inside ONE

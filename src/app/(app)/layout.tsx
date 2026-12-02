@@ -9,6 +9,7 @@ function buildNav(access: Access): NavItem[] {
   const nav: NavItem[] = [{ href: "/dashboard", label: "Dashboard", icon: "dashboard" }];
   if (can(access, "pos.sell")) nav.push({ href: "/pos", label: "POS", icon: "pos" });
   if (can(access, "sales.view")) nav.push({ href: "/sales", label: "Sales", icon: "receipt" });
+  if (can(access, "invoices.view")) nav.push({ href: "/invoices", label: "Company invoices", icon: "receipt" });
   if (can(access, "orders.create")) {
     // two separate lists; the badge = how many are still open at this outlet
     nav.push({ href: "/reservations", label: "Reservations", icon: "bookmark", countKey: "reservations" });

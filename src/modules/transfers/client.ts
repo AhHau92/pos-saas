@@ -10,3 +10,4 @@ export {
 } from "./transfer-status";
 export type { TransferStatusValue, TransferItemCounts } from "./transfer-status";
 export type { TransferDetail, TransferListItem, ReturnableItems } from "./transfers.queries";
+export type { IntercompanyStatus, IntercompanyListItem } from "./intercompany.queries";

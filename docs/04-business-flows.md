@@ -201,7 +201,7 @@ flowchart LR
     R --> O
 ```
 
-**应有现金（expected）** = 开钱箱金额 + 现金销售（已扣找零）− 现金退款 − 现金回收（buy-back）+ Cash in − Cash out
+**应有现金（expected）** = 开钱箱金额 + 现金销售（已扣找零）+ 公司客户付的现金（§20）− 现金退款 − 现金回收（buy-back）+ Cash in − Cash out
 （`expectedCash`，`src/modules/sales/cash.ts`，有单元测试）
 
 - **开钱箱**：点钱箱里的钱，输入 opening balance。系统会带出上次关钱箱时「留在钱箱的钱」；金额不一样时**必须写原因**（例如"老板昨晚拿了 $100"），钱箱报告上会显示差多少。
@@ -215,7 +215,8 @@ flowchart LR
   关钱箱时也要填「留在钱箱的零钱」→ 其余算作拿去存银行 / 给老板，并成为下次开钱箱的预设金额。
 - **每天关店结算（Settlement）**：关钱箱的同一个画面，下面列出每个非现金付款方式（NETS、Card、PayNow…）。
   每台刷卡机印出当天的 settlement（PayNow 看银行 app），把总数输入进去。系统算的是这个钱箱开着期间
-  「销售 + 订金 − 退款」（回收付出去的钱不算，不经过刷卡机）。
+  「销售 + 订金 + 公司客户付款（§20）− 退款」（回收付出去的钱不算，不经过刷卡机；公司发票「On account」的部分
+  还没收到钱，也不算）。
   - 当天有用到的付款方式一定要输入；没用到的预设 0。
   - 盲点开启时，收银员看不到系统金额，关了才显示差额（跟现金一样）。
   - Settings → Payment methods 每个非现金方式可以勾 / 取消「Check at closing」（例如 Bank transfer 不用每天对）。
@@ -289,9 +290,12 @@ sequenceDiagram
 - 库存成本：手机用每一台自己的成本（`StockUnit.costCents`），配件用 SKU 平均成本 × 数量。
 - 在库天数：从这台机**最近一次进入库存**（采购收货、收购、库存调整入库、退款回库）开始算；门店之间调货不会重新计算。
 - Trade-in 利润 = 之后卖出的价钱（不含 GST）− 收购价；卖出后又退款的不算"已卖出"。
-- **销售明细 Excel**（Sales & profit → 「Sales lines (Excel)」）：这段期间每一行销售一列（日期、单号、门店、销售员、收银员、
-  顾客、商品、SKU、IMEI、数量、价钱、折扣、含 / 不含 GST、成本、毛利）；退款是负数的列，算在退款那一天。
-  加起来跟报表的净销售、毛利一样。给会计算佣金或对账用。
+- **公司发票**（§20）也是销售：一样算进营业额、毛利、按门店 / 员工；算在开发票那一天（不是收到钱那一天）。
+  付款方式那一栏，还没收到的部分显示为「On account」。
+- **销售明细 Excel**（Sales & profit → 「Sales lines (Excel)」）：这段期间每一行销售一列（日期、单号、**Document**（Receipt /
+  Invoice）、门店、销售员、收银员、顾客、商品、SKU、IMEI、数量、价钱、折扣、**GST type**（Standard / Zero-rated / No GST）、
+  GST amount、含 / 不含 GST、成本、毛利）；退款 / Credit note 是负数的列，算在退款那一天。
+  加起来跟报表的净销售、毛利一样。给会计算佣金或对账用（Zero-rated = 出口，会计报 GST 时要分开）。
 - 导出 Excel 时，以 `=`、`+`、`-`、`@` 开头的文字会加上 `'`，防止 Excel 把它当成公式执行（CSV / 公式注入）。
 
 ## 11. Excel 导入（Import from Excel）
@@ -472,6 +476,9 @@ flowchart LR
 | 开进货单、收货 | 进货单的门店是自己的门店（每间店自己下单） |
 | 退货给供应商、记录供应商回复 | 寄出的门店是自己的门店 |
 | 记录支出、加收据照片 | 支出的门店是自己的门店（现金支出要那间店的钱箱开着） |
+| 开公司发票 | 「Issued from」的门店是自己的门店（货从那间店出） |
+| 收公司客户的付款、作废付款 | 付的每一张发票的门店都是自己的门店（现金要当前门店的钱箱开着） |
+| 公司之间的调货发票 | 调货的发出或收货门店是自己的门店 |
 | 改型号 / 成色 | 那台手机现在所在的门店是自己的门店（一次只能改同一间门店的机） |
 | POS「Sold by」 | 只能选这间门店的在职员工（指定这间门店、所有门店或店主） |
 | 库存调整、改 IMEI 状态 | 那间门店 / 那台手机现在所在的门店是自己的门店 |
@@ -574,3 +581,90 @@ Transport、Repairs & maintenance、Cleaning、Utilities & phone、Other。可�
 **新权限怎么给旧的角色**：`PERMISSION_DEFS` 里新加的权限可以写 `like`（类似的旧权限）。`tenants:sync` 时，每个角色**只处理一次**：
 有 `cash.operate` 的角色得到 `expenses.record`，有 `cash.viewExpected` 的得到 `expenses.manage`。处理过的记在
 `Role.knownPermissions`，之后店主在 Settings → Roles 怎么改都不会被改回来。
+
+## 20. 公司发票（Company invoices / B2B）
+
+**用途**：批量卖货给其他公司（本地的批发客户、外国的公司），给他们正式的 **Tax invoice**，可以赊账（之后用银行转账付）。
+单号：发票 `INV-2026-00001`，收款 `PR-2026-00001`。菜单 **Company invoices**（`invoices.view` 看，`invoices.manage` 开发票 / 收款，
+开店时只有经理和店主有）。
+
+```mermaid
+flowchart LR
+    C[公司客户<br/>UEN / GST 号 / 地址 / 几天付款 / 信用额度] --> I[开发票 INV-<br/>货马上出库存]
+    I -->|当场付了一部分 / 全部| P1[付款记在发票上<br/>现金进钱箱]
+    I -->|没付的| A[On account<br/>欠款 = balance]
+    A --> R[收款 PR-<br/>分配到哪几张发票]
+    A --> CN[Credit note<br/>退货 / 减价，从欠款扣]
+    R --> S[Statement / 账龄<br/>What they owe]
+    CN --> S
+```
+
+**公司客户**（Company invoices → Company customers → New company）
+- 公司名、联系人、UEN、GST 号、地址、国家（外国公司填）、电话、email、**几天付款**（credit terms，例如 30 天）、**信用额度**（可不填）。
+- 公司客户就是 `Customer`（`isBusiness`），一样出现在顾客资料里；发票上的公司资料是开发票时的**快照**（之后改地址，旧发票不变）。
+
+**开发票**（Company invoices → New invoice）
+1. **Bill to**：选公司（或当场新增）；可以填对方的 PO 号码、送货地址（跟账单地址不同时）。
+2. **Issued from**：货从哪间门店出，那间门店的公司（§8）印在发票上、它的 GST 设定决定收不收 GST。
+   一般有一间专门处理批发的门店 / 公司：**系统记住每个人上次选的门店**，下次自动带出。
+3. **Prices typed**：价钱是**含 GST** 还是**不含 GST**（加在上面），每张发票自己选。没有预设批发价——每张单自己打价钱。
+4. **Export — GST 0% (zero-rated)**：卖给外国公司（出口）勾这个，GST 0%，发票上写 Zero-rated。门店的公司没有 GST 登记时本来就不收 GST。
+5. **Days to pay**：预设 = 这个公司的 credit terms，可以改。到期日 = 今天 + 天数（到期日当天还不算迟，第二天才是 Overdue）。
+6. **Items**：手机**扫 / 贴 IMEI**（可以一次贴几十个），同一个型号合成一行、打一个价钱；配件搜商品、填数量。
+   IMEI 要在 Issued from 那间门店、可售（`IN_STOCK`）。**Sold by**：业绩算给谁（§17）。
+7. **Payment**：当场付了多少（PayNow / 银行转账 / 现金…，可填参考号码）；**剩下的自动记「On account」**（欠款）。
+   - 超过信用额度时**只提醒**（显示现在欠多少 + 这张），确认后还是可以开。
+   - 现金付款要当前门店的钱箱开着，进钱箱（§7）。
+8. 储存：一个事务内开发票、货出库存（IMEI → SOLD，流水 `SALE`）、记录付款。发票就是一张 `Sale`（`kind = INVOICE`），
+   所以报表、销售列表、销售员业绩、IMEI 历史都有它。
+
+**打印**（发票详情 = 销售单详情）
+- **Print invoice**（A4）：GST 登记的公司 = **TAX INVOICE**（有 GST 号、GST 金额），没有登记的 = INVOICE。同型号的机合成一行，
+  下面列出所有 IMEI。最下面是 Settings → Business 的 **「How to pay (company invoices)」**（银行户口、PayNow UEN…），
+  这段文字开发票时存进快照。
+- **Delivery order**（A4）：同一张单，没有价钱，有签收栏（随货）。发票和送货单可以一起打印。
+
+**收款**（公司页面 → Receive payment）
+- 填收到多少、怎么付（银行转账 / PayNow / 支票 / 现金…）、参考号码、哪一天收到（现金一定是今天，进今天的钱箱）。
+- 预设**先付最旧的**（到期日最早的）；也可以自己选付哪几张、各付多少。不能多过他们欠的钱。
+- 储存：`CustomerPayment`（PR-）+ 每张发票一条 `PaymentAllocation`，发票的欠款（`balanceCents`）减少。
+- 可以打印 **Official receipt**（A4）。
+- **作废付款**（要写原因）：欠款加回去。现金付款只能在同一个钱箱还开着时作废（关了的钱箱是快照）。
+
+**Credit note**（退货 / 减价）
+- 在发票（销售单详情）按 Refund，退款方式选 **「Take off what they owe (credit note)」** = 从欠款扣，不用真的还钱；
+  最多扣到欠款为 0。已经付清的部分要退钱，就用其他方式（PayNow、现金…）退。
+- 退回的货照一般退款（§4）处理：回库存或判定故障。可以打印 **CREDIT NOTE**（A4：原发票号码、退了什么、不含 GST 的金额和 GST）。
+
+**看欠款**
+- **Invoices**：所有发票，按门店、公司、状态（Unpaid / Partly paid / Overdue / Paid）、日期、搜索（单号、公司、PO、IMEI）。
+- **What they owe**（Receivables）：每个公司欠多少，按账龄分：Not due / 1–30 / 31–60 / 61–90 / 90 天以上，超过信用额度的标出来。
+- **公司页面**：资料、欠款、账龄、还没付清的发票、**Statement of account**（选日期：期初欠款、发票 +、付款 −、Credit note −、
+  每一行后的余额）、**Print statement**（A4，寄给公司对账）。
+- 销售报表的 By payment method 里，没收到的部分显示为「On account」；之后收到的公司付款不在销售报表，看 What they owe /
+  Statement。钱箱结算（§7）会算进当天收到的公司付款。
+
+**规则**（`src/modules/sales/invoices.ts` 纯函数，有单元测试；`invoices.service.ts`）
+- 欠款 `Sale.balanceCents` = On account 的金额（`creditCents`）− 收到的付款（没作废的分配）− Credit note 扣的。
+  `npm run inventory:check` 会检查这个等式，以及每笔付款都完全分配到发票上。
+- 同一个公司的收款会锁住那个公司（`FOR UPDATE`），两个人同时收款也不会多扣。
+- 「On account」是系统付款方式（`PaymentMethod.isCredit`），只用在公司发票，POS、回收、支出都选不到它。
+- 发票的详情页不显示 POS 收据的打印 / Email（80mm 收据），它用自己的 A4 文件。
+
+## 21. 公司之间的调货发票（Inter-company invoices）
+
+**用途**：每间门店可以属于不同的公司（§8）。HQ（A 公司）调货给 AK（B 公司）= A 公司卖给 B 公司，会计需要一张发票。
+单号 `ICI-2026-00001`。只是文件：**不记录公司之间有没有付钱**。
+
+1. 调货照常做（§2）：发出 → 收货（可以分几次）→ 没到的货由经理处理。
+2. 调货**收完 / 处理完**（RECEIVED / CLOSED）后，如果两间门店属于不同的公司，调货详情页会出现 **Inter-company invoice**：
+   - 价钱 = **成本**（调货时每件的成本），只算**真正收到的**（没到的、退回发出门店的不算）。
+   - **加不加 GST 每次自己选**（只有发出的公司有 GST 登记才可以加；系统记住上次的选择当预设）。
+   - 按「Issue inter-company invoice」→ 一张 A4 发票：From（发出公司：名称、UEN、GST 号、地址、门店）、Bill to（收货公司）、
+     每个型号一行（数量、成本、IMEI）、小计、GST、总数，标题 TAX INVOICE（有加 GST）或 INVOICE。
+3. 开错了（例如 GST 选错）：**Void**（要写原因）再重新开。一张调货同时只有一张有效的发票。
+4. **清单**（Transfers → Inter-company invoices）：按日期、门店看所有调货发票（作废的也列出），**Download Excel** 给会计
+   （每张一行 + 「By company」：哪家公司卖给哪家公司，几张、成本、GST、总数）。
+
+- 权限：`transfers.manage`，而且是发出或收货门店的员工。两间门店都没选公司（都用 Business 的资料）= 同一家公司，不需要发票。
+- 公司资料、税率、成本都是开发票时的快照，之后改设定不会变。
