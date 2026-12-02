@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ChangeCostButton } from "@/components/inventory/change-cost-button";
 import { NoAccess } from "@/components/no-access";
 import { buttonClass } from "@/components/ui/button";
-import { Alert, Card, CardHeader, DetailList, PageHeader, StatusBadge } from "@/components/ui/primitives";
+import { Alert, Badge, Card, CardHeader, DetailList, PageHeader, StatusBadge } from "@/components/ui/primitives";
 import { requireTenantContext } from "@/lib/auth/context";
 import { can } from "@/lib/auth/permissions";
+import { worksAt } from "@/lib/service-context";
 import { formatMoney } from "@/lib/money";
-import { formatDateTime } from "@/lib/time";
-import { getUnitDetail, UNIT_STATUS_LABELS } from "@/modules/inventory";
+import { formatDate, formatDateTime } from "@/lib/time";
+import { COST_CHANGEABLE, getUnitDetail, listUnitCostChanges, UNIT_STATUS_LABELS } from "@/modules/inventory";
+import { getUnitWarranty, warrantyText } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
 
 export const metadata: Metadata = { title: "IMEI history" };
@@ -54,8 +57,12 @@ export default async function UnitDetailPage({ params }: { params: Promise<{ id:
   if (!can(ctx.access, "inventory.view")) return <NoAccess />;
   const { id } = await params;
   const [profile, unit] = await Promise.all([getBusinessProfile(ctx.db), getUnitDetail(ctx.db, id)]);
+  const warranty = await getUnitWarranty(ctx.db, unit);
   const money = (c: number) => formatMoney(c, profile.currency);
   const showCost = can(ctx.access, "reports.view");
+  const costChanges = showCost ? await listUnitCostChanges(ctx.db, unit.id) : [];
+  // cost of stock we still have (not sold / written off / returned / in transit), at an outlet the user works at
+  const canChangeCost = showCost && can(ctx.access, "inventory.adjust") && COST_CHANGEABLE.includes(unit.status) && worksAt(ctx, unit.outletId);
 
   return (
     <div className="space-y-6">
@@ -86,6 +93,9 @@ export default async function UnitDetailPage({ params }: { params: Promise<{ id:
                 <Link href={`/inventory/adjustments/new?unit=${encodeURIComponent(unit.imei ?? unit.serialNumber ?? "")}`} className={buttonClass("secondary")}>
                   Change status
                 </Link>
+              ) : null}
+              {canChangeCost ? (
+                <ChangeCostButton unitId={unit.id} identifier={unit.imei ?? unit.serialNumber ?? ""} currency={profile.currency} costCents={unit.costCents} />
               ) : null}
             </div>
           ) : null
@@ -118,6 +128,27 @@ export default async function UnitDetailPage({ params }: { params: Promise<{ id:
         />
       </Card>
 
+      {costChanges.length > 0 ? (
+        <Card>
+          <CardHeader title="Cost changes" description="Only people who may see costs see this" />
+          <ul className="divide-y divide-slate-100 text-sm">
+            {costChanges.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5">
+                <span>
+                  {c.note ?? `Cost ${money(c.costCents)}`}
+                  <span className="text-slate-500">
+                    {" "}
+                    · {refLink("ADJUSTMENT", "", c.refNo)} · {formatDateTime(c.at)}
+                    {c.user ? ` · ${c.user}` : ""}
+                  </span>
+                </span>
+                <span className="font-medium tabular-nums">{money(c.costCents)}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+
       <Card>
         <CardHeader title="Lifecycle" description="Every status change of this unit" />
         <ol className="relative mx-5 my-4 space-y-4 border-l border-slate-200 pl-6">
@@ -145,21 +176,43 @@ export default async function UnitDetailPage({ params }: { params: Promise<{ id:
         </ol>
       </Card>
 
-      {unit.sales.length > 0 ? (
+      {warranty.sales.length > 0 || warranty.repairs.length > 0 ? (
         <Card>
-          <CardHeader title="Sales (warranty lookup)" />
+          <CardHeader title="Warranty" description="When we sold it (and until when it is covered), and repairs we did on it" />
           <ul className="divide-y divide-slate-100 text-sm">
-            {unit.sales.map((s) => (
-              <li key={s.saleId} className="flex justify-between px-5 py-2.5">
+            {warranty.sales.map((s) => (
+              <li key={s.saleId} className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5">
                 <span>
+                  Sold on{" "}
                   <Link href={`/sales/${s.saleId}`} className="font-medium text-indigo-600 hover:underline">
                     {s.number}
                   </Link>{" "}
                   <span className="text-slate-500">
-                    · {formatDateTime(s.at)} · {s.customer ?? "Walk-in"}
+                    · {formatDateTime(s.soldAt)} · {s.outletCode} · {s.customerName ?? "Walk-in"}
+                    {s.warrantyUntil ? ` · warranty until ${formatDate(s.warrantyUntil)}` : ""}
                   </span>
                 </span>
-                <span className="tabular-nums">{money(s.totalCents)}</span>
+                {s.returned ? (
+                  <Badge tone="gray">Brought back</Badge>
+                ) : (
+                  <Badge tone={s.warranty.state === "ACTIVE" ? "green" : s.warranty.state === "EXPIRED" ? "red" : "gray"}>
+                    {s.warranty.state === "NONE" && !s.warrantyDays ? "No warranty recorded" : warrantyText(s.warranty)}
+                  </Badge>
+                )}
+              </li>
+            ))}
+            {warranty.repairs.map((r) => (
+              <li key={r.repairId} className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5">
+                <span>
+                  Repaired on{" "}
+                  <Link href={`/repairs/${r.repairId}`} className="font-medium text-indigo-600 hover:underline">
+                    {r.number}
+                  </Link>{" "}
+                  <span className="text-slate-500">
+                    · collected {formatDate(r.collectedAt)} · {r.warrantyDays}-day repair warranty until {formatDate(r.warrantyUntil)}
+                  </span>
+                </span>
+                <Badge tone={r.warranty.state === "ACTIVE" ? "green" : "red"}>{warrantyText(r.warranty)}</Badge>
               </li>
             ))}
           </ul>

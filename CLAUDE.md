@@ -138,6 +138,21 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
 - Users (`src/modules/users`, owner only): login ID `username` (or email), a `Role` (Owner = everything, cannot change;
   owner-only permissions are never given to other roles), outlets via `UserOutlet` or `allOutlets`. Role and outlets are
   read on every request (`loadUserAccess`), so changes apply on the next page.
+- Stocktake (`src/modules/inventory/stocktake*.ts`, ST-, owned by inventory): one COUNTING per outlet (`countingOutletId`
+  unique). Counters (`inventory.count`) scan blind (no expected / missing / system qty); `completeStocktake`
+  (`inventory.adjust`) applies every decision in ONE transaction as one ADJ document (reason STOCK_COUNT) and stores
+  `StocktakeLine` snapshots. Accessory difference = counted − system qty at the moment of counting (`systemQty`).
+- Warranty (`src/modules/sales/warranty.ts`): days from `BusinessProfile.warranty*Days` by condition, overridden by
+  `Product.warrantyDays` (0 = none, services none); snapshot on `SaleItem.warrantyDays` / `warrantyUntil` at checkout /
+  invoice — never recompute an issued sale's warranty from settings.
+- Exchange (`src/modules/sales/exchange*.ts`): done in checkout (`exchange` input) — the old sale gets a `Refund` with
+  `exchangeCents` (part used) and `exchangeSaleId`; the new sale gets a `Payment` with the system `isExchange` method
+  (never a tender at the POS / trade-ins / expenses / settlement). Only `total − exchangeCents` is real money back
+  (cash drawer, reports). Needs `sales.refund`; not with trade-in / order / repair; RETAIL sales only.
+- Price at sale: `Product.priceAtSale` → the POS / orders / invoices start with an empty price and refuse 0
+  (a unit with its own `priceCents` keeps it). `lastSoldPrice` is only a guide.
+- Change cost: `changeUnitCost` (ADJ reason COST_CHANGE; `inventory.adjust` + `reports.view`) only for `COST_CHANGEABLE`
+  units; `setUnitCost` writes a same-status `StockUnitEvent` without amounts and a `COST_CHANGE` movement (quantity 0).
 - This is a SaaS for many phone shops: shop-specific rules are settings with sensible Singapore defaults, not code.
 - Prisma 7: import the client and types from `@/generated/tenant/client`, enums from `@/generated/tenant/enums`.
   Clients use the `@prisma/adapter-pg` driver adapter. Generated code is in `src/generated/` (git-ignored).

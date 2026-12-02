@@ -9,7 +9,7 @@ import type { TenantTx } from "@/lib/db/tenant";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { setVariantCost, variantLabel, type ProductTypeValue } from "@/modules/products";
 import { isValidImei, isValidSerial, normalizeGrade, normalizeIdentifier, parseBatteryHealth } from "./imei";
-import { canBeReacquired, canTransition, isSellable, UNIT_STATUS_LABELS, type UnitStatus } from "./unit-state";
+import { canBeReacquired, canTransition, COST_CHANGEABLE, isSellable, UNIT_STATUS_LABELS, type UnitStatus } from "./unit-state";
 
 export type DocumentRef = {
   refType: "GOODS_RECEIPT" | "SALE" | "REFUND" | "TRANSFER" | "ADJUSTMENT" | "TRADE_IN" | "RESERVATION" | "REPAIR" | "SUPPLIER_RETURN";
@@ -34,7 +34,9 @@ type MovementTypeValue =
   | "SUPPLIER_RETURN"
   | "SUPPLIER_RETURN_CANCEL"
   | "SUPPLIER_REPLACEMENT"
-  | "SKU_CHANGE";
+  | "SKU_CHANGE"
+  /** Cost of an IMEI unit corrected: quantity 0, unitCostCents = the new cost */
+  | "COST_CHANGE";
 
 export type IncomingUnit = {
   imei?: string | null;
@@ -1113,6 +1115,61 @@ export async function changeUnitVariant(
     });
   }
   return { from: from.label, to: to.label };
+}
+
+/**
+ * Correct the cost of one IMEI unit we still have (wrong cost received, supplier price protection). Its history
+ * stays: a "details changed" event (no amounts — staff without cost access see it) and a COST_CHANGE ledger line
+ * (quantity 0, unitCostCents = new cost, note "old → new"). Sold units keep the cost on their sale line.
+ */
+export async function setUnitCost(
+  tx: TenantTx,
+  input: { stockUnitId: string; costCents: number; ref: DocumentRef; userId: string; note?: string | null },
+): Promise<{ fromCents: number; toCents: number }> {
+  const unit = await loadUnit(tx, input.stockUnitId);
+  if (!COST_CHANGEABLE.includes(unit.status)) {
+    throw new ConflictError(
+      unit.status === "IN_TRANSIT"
+        ? `${unitName(unit)} is in transit — change its cost after it is received`
+        : `${unitName(unit)} is ${UNIT_STATUS_LABELS[unit.status].toLowerCase()} — only the cost of stock we still have can be changed`,
+    );
+  }
+  if (!Number.isInteger(input.costCents) || input.costCents < 0) throw new ValidationError("Enter the new cost");
+  if (unit.costCents === input.costCents) throw new ValidationError(`${unitName(unit)} already has this cost`);
+  const result = await tx.stockUnit.updateMany({
+    where: { id: unit.id, status: unit.status, costCents: unit.costCents },
+    data: { costCents: input.costCents },
+  });
+  if (result.count !== 1) {
+    throw new ConflictError(`${unitName(unit)} was just changed by someone else. Please refresh and try again.`);
+  }
+  await tx.stockUnitEvent.create({
+    data: {
+      stockUnitId: unit.id,
+      fromStatus: unit.status,
+      toStatus: unit.status,
+      outletId: unit.outletId,
+      refType: input.ref.refType,
+      refId: input.ref.refId,
+      refNo: input.ref.refNo,
+      note: input.note ? `Cost changed · ${input.note}` : "Cost changed",
+      userId: input.userId,
+    },
+  });
+  const level = await tx.stockLevel.findUnique({ where: { outletId_variantId: { outletId: unit.outletId, variantId: unit.variantId } } });
+  await recordMovement(tx, {
+    outletId: unit.outletId,
+    variantId: unit.variantId,
+    stockUnitId: unit.id,
+    type: "COST_CHANGE",
+    quantity: 0,
+    balanceAfter: level?.quantity ?? 0,
+    unitCostCents: input.costCents,
+    ref: input.ref,
+    userId: input.userId,
+    note: `${(unit.costCents / 100).toFixed(2)} → ${(input.costCents / 100).toFixed(2)}${input.note ? ` · ${input.note}` : ""}`,
+  });
+  return { fromCents: unit.costCents, toCents: input.costCents };
 }
 
 /** Where is this unit? Used by adjustments to stamp the right outlet on the document. */

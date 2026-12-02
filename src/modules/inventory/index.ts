@@ -22,11 +22,30 @@ export {
 export {
   createAdjustment,
   createAdjustmentDocument,
+  changeUnitCost,
   incomingUnitSchema,
   ADJUSTMENT_REASONS,
   ADJUSTMENT_REASON_LABELS,
   type AdjustmentReasonValue,
 } from "./adjustments.service";
+export {
+  startStocktake,
+  scanStocktake,
+  removeStocktakeScan,
+  setStocktakeCount,
+  completeStocktake,
+  cancelStocktake,
+  type StocktakeScanResult,
+} from "./stocktake.service";
+export {
+  listStocktakes,
+  getStocktakeDetail,
+  stocktakeWorkbook,
+  type StocktakeListItem,
+  type StocktakeDetail,
+  type StocktakeStatusValue,
+} from "./stocktake.queries";
+export * from "./stocktake";
 // Read side
 export {
   getStockMatrix,
@@ -35,6 +54,7 @@ export {
   findUnitByIdentifier,
   listAvailableUnits,
   getUnitDetail,
+  listUnitCostChanges,
   listMovements,
   listAdjustments,
   type StockMatrix,
@@ -44,6 +64,7 @@ export {
   type AvailableUnit,
   type UnitDetail,
   type UnitHistoryEvent,
+  type UnitCostChange,
   type MovementListItem,
   type AdjustmentListItem,
 } from "./inventory.queries";
@@ -67,6 +88,7 @@ export {
   UNIT_STATUS_LABELS,
   UNIT_TRANSITIONS,
   NOT_FOR_SALE,
+  COST_CHANGEABLE,
   HOLD_REASONS,
   unitStatusText,
   type UnitStatus,

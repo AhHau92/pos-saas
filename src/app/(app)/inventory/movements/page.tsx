@@ -32,6 +32,7 @@ const TYPE_LABELS: Record<string, string> = {
   SUPPLIER_RETURN_CANCEL: "Supplier return undone",
   SUPPLIER_REPLACEMENT: "Supplier replacement",
   SKU_CHANGE: "Model / condition changed",
+  COST_CHANGE: "Cost changed",
 };
 
 export default async function MovementsPage({ searchParams }: { searchParams: SearchParams }) {
@@ -92,7 +93,7 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
                   <Td className="whitespace-nowrap text-xs">{formatDateTime(m.at)}</Td>
                   <Td>{m.outletCode}</Td>
                   <Td>
-                    <Badge tone={m.quantity > 0 ? "green" : "red"}>{TYPE_LABELS[m.type] ?? m.type}</Badge>
+                    <Badge tone={m.quantity > 0 ? "green" : m.quantity < 0 ? "red" : "gray"}>{TYPE_LABELS[m.type] ?? m.type}</Badge>
                   </Td>
                   <Td className="text-xs">
                     {m.refType === "REPAIR" ? (
@@ -116,8 +117,8 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
                     <div className="text-xs text-slate-500">{m.sku}</div>
                   </Td>
                   <Td className="font-mono text-xs">{m.imei ?? "—"}</Td>
-                  <Td className={`text-right font-medium tabular-nums ${m.quantity > 0 ? "text-emerald-700" : "text-rose-700"}`}>
-                    {m.quantity > 0 ? `+${m.quantity}` : m.quantity}
+                  <Td className={`text-right font-medium tabular-nums ${m.quantity > 0 ? "text-emerald-700" : m.quantity < 0 ? "text-rose-700" : "text-slate-400"}`}>
+                    {m.quantity > 0 ? `+${m.quantity}` : m.quantity < 0 ? m.quantity : "—"}
                   </Td>
                   <Td className="text-right tabular-nums">{m.balanceAfter}</Td>
                   <Td className="text-xs">{m.user ?? "—"}</Td>

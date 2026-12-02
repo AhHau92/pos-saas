@@ -11,11 +11,16 @@
 ## v1 功能
 
 - **① 商品**：品牌 / 分类 / 型号，SKU = 颜色 × 容量 × RAM × 成色（新机 / 二手 / 翻新）；“颜色 × 容量”一键生成多个 SKU
-- **② 库存**：每台手机按 IMEI / 序列号追踪（完整生命周期）、各门店库存矩阵、库存流水、低库存提醒、库存调整（期初入库 / 盘点 / 报损 / 故障）、改型号 / 成色（新机激活转二手、收错型号）
+- **② 库存**：每台手机按 IMEI / 序列号追踪（完整生命周期）、各门店库存矩阵、库存流水、低库存提醒、库存调整（期初入库 / 报损 / 故障）、改型号 / 成色（新机激活转二手、收错型号）、
+  改成本（还在手上的机：供应商降价补偿、收货输错）
+- **盘点（Stocktake）**：扫 IMEI、配件扫条码或输入数量（员工盲点），系统列出找不到的、不该在的、配件差异，经理决定报损 / 暂扣 / 入库，一张调整单完成
 - **③ 采购**：供应商、采购单、分批收货（扫描或一次贴上多个 IMEI，确认前有预览清单；二手机逐台填成色和电池健康）、移动加权平均成本、
   退货给供应商（DOA / 故障 / 送错货 → 供应商回复退款、换货或拒收；Return note 打印）
 - **④ 调货**：草稿 → 发出（在途）→ 目的门店逐台扫描收货（可以分几次收）；没到的货由经理处理（遗失报损 / 退回发出门店）；寄错或坏了可一键开反方向调货单
-- **⑤ POS 收银**：扫 IMEI / 条码 / 搜索、改价与折扣、拆单付款（Cash / NETS / Card / PayNow…）、找零、顾客资料、80mm 热敏收据（结账时快照，补印显示 REPRINT）、部分 / 全额退款、「Sold by」业绩算给真正卖的员工（每一行可以不同）
+- **⑤ POS 收银**：扫 IMEI / 条码 / 搜索、改价与折扣、拆单付款（Cash / NETS / Card / PayNow…）、找零、顾客资料、80mm 热敏收据（结账时快照，补印显示 REPRINT）、部分 / 全额退款、「Sold by」业绩算给真正卖的员工（每一行可以不同）、
+  卖的时候才定价（价钱常变的手机：必须输入，显示上次卖多少）
+- **保修与换机**：新机 / 二手 / 翻新 / 配件的保修天数（商品可自订），收据印保修到期日，IMEI 页查保修；
+  换机一张单完成（旧的退回、新的卖出，补差价或退差价）
 - **电子收据**：结账时填顾客 email 自动寄出（可重发）、顾客专属收据链接（可存 PDF）、WhatsApp 按钮（免费）
 - **二手机收购（Trade-in）**：POS 换购（旧机抵扣，GST 照全价）、纯回收（现金 / PayNow 付给顾客）、IMEI 查历史、检查清单、
   卖方证件 + 警方查询记录（可在 Settings 关掉）、收购单打印给顾客签名
@@ -139,8 +144,8 @@ npm run dev
 20. **品牌 / 分类**：菜单 **Products → Brands** → Add brand「Apple」→ 再加「apple」会被挡住 → 把 Apple **Rename** 成「Apple 1」→
     回到 Products 列表，所有 Apple 的商品都显示 Apple 1；加一个「Aple」并给一个商品用，再用 **Merge…** 合并到 Apple 1
 21. **报表按类型**：Reports → Sales & profit 最上面的 **By type**：新机、二手机、配件、维修各卖了多少、占多少销售和毛利（Excel 也有 By type 工作表）。
-    报表没数据的话，先执行 `npm run demo:activity`：给 demo 店铺加上最近 30 天的示范营业数据（进货、各分店销售、回收、维修、退款，
-    今天还有一张预留和一张预购），再选 **Last 30 days**
+    报表没数据的话，先执行 `npm run demo:activity`：给 demo 店铺加上最近 30 天的示范营业数据（进货、各分店销售、回收、维修、退款、
+    换机，今天还有一张预留和一张预购），再选 **Last 30 days**
 22. **员工与门店**：owner 登录 → **Settings → Users** → 新增一个人（登录 ID `tina`，角色 Cashier，只勾 ORC）→ 登出，用 `tina` 登录：
     左上角只有 ORC、Sales / 报表只看到 ORC 的单；Inventory → Stock by outlet 还是看得到每间店的库存。
     再用 `mandy`（只管 HQ）登录 → Purchasing → New purchase order：收货门店只能选 HQ；Sales、Reports 只有 HQ 的资料。
@@ -172,7 +177,20 @@ npm run dev
 30. **公司之间的调货发票**：先照第 10 步把 HQ 和 TPY 归到不同的公司 → 从 HQ 调几台手机到 TPY、全部收货 →
     调货单下面 **Inter-company invoice**：勾 / 不勾 Add GST → **Issue inter-company invoice** → 打印（价钱 = 成本）。按 **Void** 可以重开。
     **Transfers → Inter-company invoices** 看清单、**Download Excel**
-31. 终端执行 `npm run inventory:check`，确认库存数据全部一致
+31. **盘点**：用 cathy 登录（TPY）→ **Inventory → Stocktakes → New stocktake → Start counting** → 扫 TPY 的一台 IMEI，再扫一台 HQ 的（显示 At another outlet）
+    和一个没见过的 `359900000005064`（Not in the system）→ 配件扫条码 `8880000000017` 两次、Clear case 输入数量 → 收银员看不到系统数量（盲点）。
+    再用 owner 打开同一张 → **Review & complete**：找不到的那台选 Put on hold，没见过的那台 Add（选型号、成本），
+    配件差异显示多 / 少 → **Complete stocktake** → 生成一张调整单（Stock count），按 **Excel** 下载结果
+32. **保修**：**Settings → Business → Warranty on what you sell** 看预设（新机 365、二手 30、翻新 90、配件 0）→ 商品页可以填自己的天数 →
+    POS 卖一台新机 → 收据每一行印「Warranty until …」→ Inventory → IMEI 页的 **Warranty** 显示还剩几天
+33. **换机**：用 owner 或 mandy 在 HQ 开 POS → 按 **Exchange** → 扫刚才卖出的 IMEI（或输入收据号码）→ 勾那台、选 Defective、写原因 →
+    **Use $… for the new item** → 扫另一台 → 贵的话照常收差价；拿一个便宜的配件换的话，显示 **Pay back to customer**，选 Cash →
+    **Complete exchange**：收据有 EXCHANGE 一段，旧单变成 Refunded（换机），钱箱只少退回的现金。也可以在销售单按 **Exchange at the POS**
+34. **卖的时候才定价**：Products → 打开 iPhone 16 Pro → 勾 **Price at sale** → Save → POS 加一台：价钱是空的、红框 Enter price，
+    下面显示 Last sold → 不输入不能结账；输入后完成。预留单也要输入价钱
+35. **改成本**：Inventory → IMEI / Serial → 点一台在库存的手机 → **Change cost** → 输入新成本、原因（例如 Supplier price protection）→ Save：
+    下面出现 **Cost changes**，Inventory → Stock ledger 多一条 Cost changed（数量 —）；卖出去的手机没有这个按钮
+36. 终端执行 `npm run inventory:check`，确认库存数据全部一致
 
 ## 电子收据（Email）设定
 

@@ -301,13 +301,16 @@ export async function getCashSessionDetail(db: TenantTx, id: string): Promise<Ca
       voided: e.voidedAt !== null,
     })),
     salesCount: s._count.sales,
-    refunds: s.refunds.map((r) => ({
-      id: r.id,
-      number: r.number,
-      methodName: r.methodName,
-      totalCents: r.totalCents,
-      isCash: r.paymentMethod.isCash,
-    })),
+    // what went back to customers (an exchange pays back only what the replacement did not use)
+    refunds: s.refunds
+      .map((r) => ({
+        id: r.id,
+        number: r.number,
+        methodName: r.methodName,
+        totalCents: r.totalCents - r.exchangeCents,
+        isCash: r.paymentMethod.isCash,
+      }))
+      .filter((r) => r.totalCents > 0),
     buyBacks: s.tradeIns.map((t) => ({
       id: t.id,
       number: t.number,

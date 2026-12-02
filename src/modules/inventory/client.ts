@@ -12,9 +12,31 @@ export {
   UNIT_GRADES,
 } from "./imei";
 export type { ParsedIdentifier, UnitGrade } from "./imei";
-export { canBeReacquired, canTransition, UNIT_STATUSES, UNIT_STATUS_LABELS, UNIT_TRANSITIONS, NOT_FOR_SALE, HOLD_REASONS, unitStatusText } from "./unit-state";
+export {
+  canBeReacquired,
+  canTransition,
+  UNIT_STATUSES,
+  UNIT_STATUS_LABELS,
+  UNIT_TRANSITIONS,
+  NOT_FOR_SALE,
+  COST_CHANGEABLE,
+  HOLD_REASONS,
+  unitStatusText,
+} from "./unit-state";
 export type { UnitStatus } from "./unit-state";
 export type { AvailableUnit, UnitListItem } from "./inventory.queries";
+export * from "./stocktake";
+export type { StocktakeScanResult } from "./stocktake.service";
+export type {
+  StocktakeListItem,
+  StocktakeDetail,
+  StocktakeStatusValue,
+  StocktakeScanRow,
+  StocktakeMissingRow,
+  StocktakeExtraRow,
+  StocktakeQuantityRow,
+  StocktakeResultLine,
+} from "./stocktake.queries";
 
 export const ADJUSTMENT_REASON_OPTIONS = [
   { value: "OPENING_STOCK", label: "Opening stock" },

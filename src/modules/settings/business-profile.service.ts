@@ -32,6 +32,11 @@ export type BusinessProfileDTO = {
   repairWarrantyDays: number;
   /** Repairs: terms on the repair ticket (null = built-in wording) */
   repairTerms: string | null;
+  /** Warranty on what is sold, in days by condition (0 = none); a product can have its own */
+  warrantyNewDays: number;
+  warrantyUsedDays: number;
+  warrantyRefurbishedDays: number;
+  warrantyAccessoryDays: number;
 };
 
 type ProfileRow = {
@@ -54,6 +59,10 @@ type ProfileRow = {
   cashBlindClose: boolean;
   repairWarrantyDays: number;
   repairTerms: string | null;
+  warrantyNewDays: number;
+  warrantyUsedDays: number;
+  warrantyRefurbishedDays: number;
+  warrantyAccessoryDays: number;
 };
 
 function toDto(row: ProfileRow): BusinessProfileDTO {
@@ -77,6 +86,10 @@ function toDto(row: ProfileRow): BusinessProfileDTO {
     cashBlindClose: row.cashBlindClose,
     repairWarrantyDays: row.repairWarrantyDays,
     repairTerms: row.repairTerms,
+    warrantyNewDays: row.warrantyNewDays,
+    warrantyUsedDays: row.warrantyUsedDays,
+    warrantyRefurbishedDays: row.warrantyRefurbishedDays,
+    warrantyAccessoryDays: row.warrantyAccessoryDays,
   };
 }
 
@@ -116,6 +129,10 @@ const businessProfileSchema = z.object({
   cashBlindClose: z.boolean().optional(),
   repairWarrantyDays: z.number().int().min(0).max(3650).optional(),
   repairTerms: optionalText(2000),
+  warrantyNewDays: z.number().int().min(0).max(3650).optional(),
+  warrantyUsedDays: z.number().int().min(0).max(3650).optional(),
+  warrantyRefurbishedDays: z.number().int().min(0).max(3650).optional(),
+  warrantyAccessoryDays: z.number().int().min(0).max(3650).optional(),
 });
 
 export async function updateBusinessProfile(ctx: ServiceContext, input: unknown): Promise<BusinessProfileDTO> {
@@ -141,6 +158,10 @@ export async function updateBusinessProfile(ctx: ServiceContext, input: unknown)
     ...(data.cashBlindClose === undefined ? {} : { cashBlindClose: data.cashBlindClose }),
     ...(data.repairWarrantyDays === undefined ? {} : { repairWarrantyDays: data.repairWarrantyDays }),
     ...(data.repairTerms === undefined ? {} : { repairTerms: emptyToNull(data.repairTerms) }),
+    ...(data.warrantyNewDays === undefined ? {} : { warrantyNewDays: data.warrantyNewDays }),
+    ...(data.warrantyUsedDays === undefined ? {} : { warrantyUsedDays: data.warrantyUsedDays }),
+    ...(data.warrantyRefurbishedDays === undefined ? {} : { warrantyRefurbishedDays: data.warrantyRefurbishedDays }),
+    ...(data.warrantyAccessoryDays === undefined ? {} : { warrantyAccessoryDays: data.warrantyAccessoryDays }),
   };
   const row = await ctx.db.businessProfile.upsert({
     where: { id: 1 },

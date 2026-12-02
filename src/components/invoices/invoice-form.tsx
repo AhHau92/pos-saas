@@ -20,8 +20,19 @@ type OutletInfo = { id: string; code: string; name: string; gstRegistered: boole
 type Unit = { stockUnitId: string; identifier: string; costCents: number };
 /** Phones: one row per model with one price; accessories: quantity */
 type Row =
-  | { kind: "units"; key: string; variantId: string; label: string; sku: string; units: Unit[]; unitPriceCents: number }
-  | { kind: "quantity"; key: string; variantId: string; label: string; sku: string; quantity: number; costCents: number; unitPriceCents: number };
+  | { kind: "units"; key: string; variantId: string; label: string; sku: string; units: Unit[]; unitPriceCents: number; needsPrice: boolean }
+  | {
+      kind: "quantity";
+      key: string;
+      variantId: string;
+      label: string;
+      sku: string;
+      quantity: number;
+      costCents: number;
+      unitPriceCents: number;
+      /** No fixed price (product setting): it cannot go out at 0 */
+      needsPrice: boolean;
+    };
 
 export function InvoiceForm({
   outlets,
@@ -102,7 +113,16 @@ export function InvoiceForm({
     setLooking(true);
     try {
       const result = await apiRequest<{
-        found: { stockUnitId: string; identifier: string; variantId: string; label: string; sku: string; priceCents: number; costCents: number }[];
+        found: {
+          stockUnitId: string;
+          identifier: string;
+          variantId: string;
+          label: string;
+          sku: string;
+          priceCents: number;
+          costCents: number;
+          priceAtSale: boolean;
+        }[];
         problems: string[];
       }>("/api/invoices/lookup", { body: { identifiers: ids, outletId } });
       const messages = [...parsed.errors, ...result.problems];
@@ -118,7 +138,17 @@ export function InvoiceForm({
           const row = next.find((r) => r.kind === "units" && r.variantId === f.variantId);
           const unit = { stockUnitId: f.stockUnitId, identifier: f.identifier, costCents: f.costCents };
           if (row && row.kind === "units") row.units.push(unit);
-          else next.push({ kind: "units", key: `u-${f.variantId}`, variantId: f.variantId, label: f.label, sku: f.sku, units: [unit], unitPriceCents: 0 });
+          else
+            next.push({
+              kind: "units",
+              key: `u-${f.variantId}`,
+              variantId: f.variantId,
+              label: f.label,
+              sku: f.sku,
+              units: [unit],
+              unitPriceCents: 0,
+              needsPrice: f.priceAtSale,
+            });
         }
         return next;
       });
@@ -135,7 +165,20 @@ export function InvoiceForm({
     setRows((list) => {
       const existing = list.find((r) => r.kind === "quantity" && r.variantId === v.variantId);
       if (existing && existing.kind === "quantity") return list.map((r) => (r === existing ? { ...existing, quantity: existing.quantity + 1 } : r));
-      return [...list, { kind: "quantity", key: `q-${v.variantId}`, variantId: v.variantId, label: v.label, sku: v.sku, quantity: 1, costCents: v.costCents, unitPriceCents: 0 }];
+      return [
+        ...list,
+        {
+          kind: "quantity",
+          key: `q-${v.variantId}`,
+          variantId: v.variantId,
+          label: v.label,
+          sku: v.sku,
+          quantity: 1,
+          costCents: v.costCents,
+          unitPriceCents: 0,
+          needsPrice: v.priceAtSale,
+        },
+      ];
     });
   }
 
@@ -145,6 +188,7 @@ export function InvoiceForm({
     setError(null);
     if (!customer) return setError("Choose the company");
     if (rows.length === 0) return setError("Add what you are selling");
+    if (rows.some((r) => r.needsPrice && r.unitPriceCents === 0)) return setError("Type the price of every item marked “Enter price” (no fixed price)");
     if (rows.some((r) => r.unitPriceCents === 0) && !window.confirm("Some items have no price (free of charge). Issue the invoice anyway?")) return;
     if (paidNow > total) return setError("More is paid than the invoice total");
     if (overLimit > 0 && !window.confirm(`${customer.name} will be ${money(overLimit)} over their credit limit. Issue the invoice anyway?`)) return;
@@ -393,7 +437,15 @@ export function InvoiceForm({
                         )}
                       </td>
                       <td className="px-4 py-2 text-right">
-                        <MoneyInput className="ml-auto w-32" value={r.unitPriceCents} onChange={(c) => update(r.key, { unitPriceCents: c })} ariaLabel={`Price of ${r.label}`} />
+                        <MoneyInput
+                          className="ml-auto w-32"
+                          value={r.unitPriceCents}
+                          onChange={(c) => update(r.key, { unitPriceCents: c })}
+                          ariaLabel={`Price of ${r.label}`}
+                          blankZero={r.needsPrice}
+                          placeholder={r.needsPrice ? "Enter price" : undefined}
+                          invalid={r.needsPrice && r.unitPriceCents === 0}
+                        />
                       </td>
                       <td className="px-4 py-2 text-right tabular-nums">{money(qty * r.unitPriceCents)}</td>
                       <td className="px-4 py-2 text-right">

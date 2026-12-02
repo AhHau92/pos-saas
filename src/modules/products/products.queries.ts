@@ -114,6 +114,10 @@ export type ProductDetail = {
   categoryName: string | null;
   description: string | null;
   isActive: boolean;
+  /** Own warranty in days (null = the shop's default for the condition) */
+  warrantyDays: number | null;
+  /** No fixed price: typed at the POS */
+  priceAtSale: boolean;
   variants: VariantDTO[];
 };
 
@@ -133,6 +137,8 @@ export async function getProductDetail(db: TenantTx, id: string): Promise<Produc
     categoryName: p.category?.name ?? null,
     description: p.description,
     isActive: p.isActive,
+    warrantyDays: p.warrantyDays,
+    priceAtSale: p.priceAtSale,
     variants: p.variants.map((v) => ({
       id: v.id,
       sku: v.sku,
@@ -162,6 +168,8 @@ export type VariantSearchResult = {
   condition: ConditionValue;
   priceCents: number;
   costCents: number;
+  /** No fixed price: typed when it is sold (priceCents is only a guide) */
+  priceAtSale: boolean;
   /** Sellable quantity at the requested outlet (null for services / when no outlet given) */
   onHand: number | null;
 };
@@ -197,6 +205,7 @@ export async function searchVariants(
     condition: v.condition,
     priceCents: v.priceCents,
     costCents: v.costCents,
+    priceAtSale: v.product.priceAtSale,
     onHand:
       options.outletId && v.product.type !== "SERVICE"
         ? v.stockLevels.reduce((s, l) => s + l.quantity, 0)

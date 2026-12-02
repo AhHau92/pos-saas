@@ -1,9 +1,9 @@
 /**
  * About a month of shop activity for the DEMO shop, so the dashboard, reports (incl. "By type"), lists and stock
  * history have something to show: deliveries, sales at every outlet (new / refurbished / used phones, accessories,
- * services) credited to the outlet's salespeople, buy-backs, repairs (collected and still open), a few refunds, supplier
- * returns (a DOA phone replaced, faulty accessories credited, one still waiting), shop expenses (PayNow / card) and an open
- * reservation and pre-order today.
+ * services) credited to the outlet's salespeople, buy-backs, repairs (collected and still open), a few refunds and
+ * warranty exchanges (a faulty accessory swapped for a new one), supplier returns (a DOA phone replaced, faulty
+ * accessories credited, one still waiting), shop expenses (PayNow / card) and an open reservation and pre-order today.
  *
  * Every document is made through the module services, so stock, ledger, IMEI history and documents stay consistent
  * (`npm run inventory:check` passes). Then — demo tool only, real code never does this — the dates of what was just
@@ -31,6 +31,8 @@ import {
   addRepairLine,
   changeRepairStatus,
   checkout,
+  refundAmountForLine,
+  warrantyUntil,
   createInvoice,
   receiveCustomerPayment,
   saveCompanyCustomer,
@@ -124,6 +126,7 @@ export type DemoActivitySummary = {
   repairs: number;
   repairsCollected: number;
   refunds: number;
+  exchanges: number;
   supplierReturns: number;
   expenses: number;
   expensesCents: number;
@@ -205,6 +208,7 @@ export async function addDemoActivity(
     repairs: 0,
     repairsCollected: 0,
     refunds: 0,
+    exchanges: 0,
     supplierReturns: 0,
     expenses: 0,
     expensesCents: 0,
@@ -288,6 +292,11 @@ export async function addDemoActivity(
     await db.payment.updateMany({ where: { saleId }, data: { createdAt: at } });
     await moveLedger("SALE", saleId, at);
     await moveCustomer(sale.customerId, at);
+    // the warranty runs from the (new) date of the sale
+    const covered = await db.saleItem.findMany({ where: { saleId, warrantyDays: { not: null } }, select: { id: true, warrantyDays: true } });
+    for (const item of covered) {
+      await db.saleItem.update({ where: { id: item.id }, data: { warrantyUntil: warrantyUntil(at, item.warrantyDays!) } });
+    }
   };
 
   // ───────────── the stock this run owns ─────────────
@@ -592,6 +601,45 @@ export async function addDemoActivity(
     summary.refunds += 1;
   };
 
+  // ───────────── now and then a faulty accessory is swapped for a new one (exchange: one sale, the old one comes back defective) ─────────────
+  const exchangeOne = async (outletId: string, at: Date, dayIndex: number) => {
+    const candidates = accessorySales.filter((s) => s.outletId === outletId && s.dayIndex < dayIndex && s.dayIndex >= dayIndex - 14);
+    if (candidates.length === 0) return;
+    const chosen = pick(candidates);
+    const item = await db.saleItem.findUnique({ where: { id: chosen.saleItemId } });
+    const v = accessories.find((a) => a.id === item?.variantId);
+    if (!item || !v || item.refundedQuantity >= item.quantity || qtyOf(outletId, v.id) < 1) return;
+    // an exchange needs both: refunds and selling
+    const cashier = staffAt(outletId, "sales.refund");
+    if (!can(cashier.access, "pos.sell")) return;
+    accessorySales.splice(accessorySales.indexOf(chosen), 1);
+    addQty(outletId, v.id, -1);
+    // the same accessory again at today's price: what they paid for the faulty one pays for it, the difference either way
+    const creditCents = refundAmountForLine(item, 1);
+    const lines: SaleLine[] = [{ variantId: v.id, quantity: 1, unitPriceCents: v.priceCents }];
+    const totalCents = totalOf(outletId, lines);
+    const sale = await checkout(ctxFor(outletId, cashier), {
+      lines: lines.map((l) => ({ ...l, salespersonId: cashier.user.id })),
+      payments: totalCents > creditCents ? [{ paymentMethodId: chosen.methodId, amountCents: totalCents - creditCents }] : [],
+      exchange: {
+        saleId: chosen.saleId,
+        items: [{ saleItemId: item.id, quantity: 1, disposition: "DEFECTIVE" }],
+        reason: pick(["Not charging (warranty)", "Cracked out of the box", "Stopped working after a week"]),
+        refundMethodId: creditCents > totalCents ? chosen.methodId : null,
+      },
+      notes: DEMO_ACTIVITY_NOTE,
+    });
+    await moveSale(sale.id, at);
+    const refund = await db.refund.findFirst({ where: { exchangeSaleId: sale.id }, select: { id: true } });
+    if (refund) {
+      await db.refund.update({ where: { id: refund.id }, data: { createdAt: at } });
+      await moveLedger("REFUND", refund.id, at);
+    }
+    summary.sales += 1;
+    summary.salesCents += totalCents;
+    summary.exchanges += 1;
+  };
+
   // ───────────── supplier returns: a DOA phone (replaced), faulty accessories (credit note), one still waiting ─────────────
   const returnPlan: { dayIndex: number; run: (at: Date) => Promise<void> }[] = [];
   const settleLater = (returnId: string, outletId: string, dayIndex: number, answer: "REPLACEMENT" | "CREDIT", replacement: OwnUnit | null) => {
@@ -779,6 +827,7 @@ export async function addDemoActivity(
       if (chance(0.28)) events.push({ at: timeOn(index), run: (at) => buyBack(outlet.id, at) });
       if (chance(0.35)) events.push({ at: timeOn(index, 660, 1140), run: (at) => takeInRepair(outlet.id, at, index) });
       if (chance(0.07)) events.push({ at: timeOn(index), run: (at) => refundOne(outlet.id, at, index) });
+      if (chance(0.05)) events.push({ at: timeOn(index), run: (at) => exchangeOne(outlet.id, at, index) });
       if (chance(0.3)) events.push({ at: timeOn(index), run: (at) => recordExpense(outlet.id, at) });
     }
     for (const c of collections.filter((c) => c.dayIndex === index)) events.push({ at: c.at, run: (at) => collectRepair(c.jobId, c.outletId, at) });

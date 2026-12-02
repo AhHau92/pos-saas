@@ -1,5 +1,8 @@
 export { checkout, backfillSalespeople } from "./checkout.service";
 export { refundSale } from "./refund.service";
+export { findExchangeSale, getUnitWarranty, type ExchangeSaleView, type ExchangeLine, type UnitWarranty } from "./exchange.queries";
+export type { CheckoutResult } from "./checkout.service";
+export * from "./warranty";
 export {
   listPaymentMethods,
   createPaymentMethod,
@@ -17,8 +20,7 @@ export {
   getSaleOutletId,
   type SaleListItem,
   type SaleDetail,
-  type SaleStatusValue,
-} from "./sales.queries";
+  type SaleStatusValue, lastSoldPrice, type LastSoldPrice } from "./sales.queries";
 export {
   priceLines,
   allocatePayments,
@@ -209,4 +211,4 @@ export {
   type CustomerPaymentDetail,
 } from "./invoices.queries";
 export * from "./invoices";
-export { ensureCreditPaymentMethod } from "./payment-methods.service";
+export { ensureCreditPaymentMethod, ensureExchangePaymentMethod, EXCHANGE_METHOD_NAME } from "./payment-methods.service";

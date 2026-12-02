@@ -20,6 +20,8 @@ export default async function PosPage({ searchParams }: { searchParams: SearchPa
   const sp = await searchParams;
   const orderId = firstParam(sp.order);
   const repairId = firstParam(sp.repair);
+  // ?exchange=<receipt no. or IMEI> : start an exchange ("Exchange at the POS" on a sale)
+  const exchangeQuery = firstParam(sp.exchange)?.trim() || null;
   if (!can(ctx.access, "pos.sell")) return <NoAccess />;
   const [profile, methods, drawer, staff] = await Promise.all([
     getBusinessProfile(ctx.db),
@@ -66,7 +68,7 @@ export default async function PosPage({ searchParams }: { searchParams: SearchPa
       {collecting?.problem ? <Alert tone="amber">{collecting.problem}</Alert> : null}
       {collectingRepair?.problem ? <Alert tone="amber">{collectingRepair.problem}</Alert> : null}
       <PosTerminal
-        key={`${ctx.outletId}-${collecting?.order?.id ?? ""}-${collectingRepair?.repair?.id ?? ""}`}
+        key={`${ctx.outletId}-${collecting?.order?.id ?? ""}-${collectingRepair?.repair?.id ?? ""}-${exchangeQuery ?? ""}`}
         currency={profile.currency}
         taxName={profile.taxName}
         taxRateBps={tax.taxRateBps}
@@ -80,6 +82,8 @@ export default async function PosPage({ searchParams }: { searchParams: SearchPa
         order={collecting?.order ?? null}
         repair={collectingRepair?.repair ?? null}
         salespeople={salespeople}
+        canExchange={can(ctx.access, "sales.refund")}
+        initialExchangeQuery={exchangeQuery}
       />
     </div>
   );

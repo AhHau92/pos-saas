@@ -471,9 +471,18 @@ function sampleReceipt(overrides: Partial<ReceiptData> = {}): ReceiptData {
     taxInclusive: true,
     customer: { name: "Jason", phone: "+6591234567", email: "jason@example.com" },
     items: [
-      { description: "iPhone 16 Pro 256GB Black", imei: "359900000005007", quantity: 1, unitPriceCents: 174900, discountCents: 5000, totalCents: 169900 },
-      { description: "Screen protector", imei: null, quantity: 2, unitPriceCents: 2500, discountCents: 0, totalCents: 5000 },
+      {
+        description: "iPhone 16 Pro 256GB Black",
+        imei: "359900000005007",
+        quantity: 1,
+        unitPriceCents: 174900,
+        discountCents: 5000,
+        totalCents: 169900,
+        warrantyUntil: "2027-11-19T16:00:00.000Z",
+      },
+      { description: "Screen protector", imei: null, quantity: 2, unitPriceCents: 2500, discountCents: 0, totalCents: 5000, warrantyUntil: null },
     ],
+    exchange: null,
     subtotalCents: 174900,
     discountCents: 5000,
     taxCents: 14441,
@@ -536,8 +545,23 @@ test("WhatsApp receipt text and link", () => {
   const text = receiptText(sampleReceipt(), { link });
   assert.match(text, /ORC-2026-000123/);
   assert.match(text, /IMEI\/SN: 359900000005007/);
+  assert.match(text, /Warranty until 20 Nov 2027/);
   assert.match(text, /Total: \$1,749\.00/);
   assert.ok(text.includes(link));
+  const exchanged = receiptText(
+    sampleReceipt({
+      exchange: {
+        refundNumber: "RF-2026-00012",
+        fromSaleNumber: "ORC-2026-000100",
+        items: [{ description: "iPhone 15 128GB", imei: "359900000000123", quantity: 1 }],
+        creditCents: 180000,
+        paidBackCents: 5100,
+        paidBackMethod: "Cash",
+      },
+    }),
+  );
+  assert.match(exchanged, /Exchange: brought back iPhone 15 128GB \(359900000000123\) from ORC-2026-000100 — \$1,800\.00/);
+  assert.match(exchanged, /Paid back to you \(Cash\): \$51\.00/);
   assert.equal(whatsappNumber("9123 4567"), "6591234567");
   assert.equal(whatsappNumber("+65 9123 4567"), "6591234567");
   assert.equal(whatsappNumber("0065 9123 4567"), "6591234567");

@@ -32,6 +32,8 @@ export type OrderLineDraft = {
   state?: string;
   /** Existing item that is still waiting for stock (pre-order) */
   waiting?: boolean;
+  /** No fixed price (product setting): the price must be typed */
+  needsPrice?: boolean;
 };
 
 let seq = 0;
@@ -39,6 +41,11 @@ const newKey = () => `l${Date.now()}-${++seq}`;
 
 export function orderLinesTotal(lines: OrderLineDraft[]): number {
   return lines.reduce((s, l) => s + l.quantity * l.unitPriceCents, 0);
+}
+
+/** A new item without a fixed price still has no price typed. */
+export function orderLinesMissingPrice(lines: OrderLineDraft[]): boolean {
+  return lines.some((l) => l.needsPrice && l.unitPriceCents <= 0);
 }
 
 /**
@@ -112,17 +119,37 @@ export function OrderItemsEditor({
     clearSearch();
   }
 
-  function addUnit(unit: { identifier: string; variantId: string; label: string; sku: string; priceCents: number }) {
+  function addUnit(unit: { identifier: string; variantId: string; label: string; sku: string; priceCents: number; priceAtSale: boolean }) {
     if (taken.has(unit.identifier)) {
       setNotice(`${unit.identifier} is already on this reservation`);
       return;
     }
-    add({ identifier: unit.identifier, variantId: unit.variantId, description: unit.label, sku: unit.sku, serialized: true, quantity: 1, unitPriceCents: unit.priceCents, onHand: null });
+    add({
+      identifier: unit.identifier,
+      variantId: unit.variantId,
+      description: unit.label,
+      sku: unit.sku,
+      serialized: true,
+      quantity: 1,
+      // no fixed price: the price is agreed with the customer and typed
+      unitPriceCents: unit.priceAtSale ? 0 : unit.priceCents,
+      onHand: null,
+      needsPrice: unit.priceAtSale,
+    });
   }
 
   async function chooseVariant(v: VariantSearchResult) {
     setNotice(null);
-    const line = { identifier: null, variantId: v.variantId, description: v.label, sku: v.sku, quantity: 1, unitPriceCents: v.priceCents, onHand: v.onHand };
+    const line = {
+      identifier: null,
+      variantId: v.variantId,
+      description: v.label,
+      sku: v.sku,
+      quantity: 1,
+      unitPriceCents: v.priceAtSale ? 0 : v.priceCents,
+      onHand: v.onHand,
+      needsPrice: v.priceAtSale,
+    };
     if (!reserve) {
       add({ ...line, serialized: v.productType === "SERIALIZED" });
       return;
@@ -174,7 +201,7 @@ export function OrderItemsEditor({
             e.preventDefault();
             // scanner: Enter on a phone that can be reserved adds it at once
             if (reserve && unitResult && unitResult.available) {
-              addUnit({ identifier: unitId, variantId: unitResult.variantId, label: unitResult.label, sku: unitResult.sku, priceCents: unitResult.priceCents });
+              addUnit({ identifier: unitId, variantId: unitResult.variantId, label: unitResult.label, sku: unitResult.sku, priceCents: unitResult.priceCents, priceAtSale: unitResult.priceAtSale });
             }
           }}
           placeholder={reserve ? "Scan IMEI / serial, or search product name / SKU…" : "Search the model to pre-order — name / SKU…"}
@@ -193,12 +220,17 @@ export function OrderItemsEditor({
             <div>
               <div className="font-medium">{unitResult.label}</div>
               <div className="text-slate-600">
-                <span className="font-mono">{unitId}</span> · {money(unitResult.priceCents)}
+                <span className="font-mono">{unitId}</span> · {unitResult.priceAtSale ? "price at sale" : money(unitResult.priceCents)}
               </div>
               {unitResult.message ? <div className="mt-0.5 text-rose-700">{unitResult.message}</div> : null}
             </div>
             {unitResult.available ? (
-              <Button size="sm" onClick={() => addUnit({ identifier: unitId, variantId: unitResult.variantId, label: unitResult.label, sku: unitResult.sku, priceCents: unitResult.priceCents })}>
+              <Button
+                size="sm"
+                onClick={() =>
+                  addUnit({ identifier: unitId, variantId: unitResult.variantId, label: unitResult.label, sku: unitResult.sku, priceCents: unitResult.priceCents, priceAtSale: unitResult.priceAtSale })
+                }
+              >
                 Reserve this one
               </Button>
             ) : null}
@@ -224,7 +256,11 @@ export function OrderItemsEditor({
                   </span>
                 </span>
                 <span className="shrink-0 text-right">
-                  <span className="block text-sm font-semibold tabular-nums">{money(v.priceCents)}</span>
+                  {v.priceAtSale ? (
+                    <span className="block text-xs font-medium text-amber-700">Price at sale</span>
+                  ) : (
+                    <span className="block text-sm font-semibold tabular-nums">{money(v.priceCents)}</span>
+                  )}
                   {v.onHand !== null ? <span className={`text-xs ${v.onHand > 0 ? "text-emerald-600" : "text-slate-500"}`}>{v.onHand} here</span> : null}
                 </span>
               </button>
@@ -257,10 +293,17 @@ export function OrderItemsEditor({
                       size="sm"
                       variant="secondary"
                       onClick={() =>
-                        addUnit({ identifier: u.imei ?? u.serialNumber ?? "", variantId: picker.variant.variantId, label: picker.variant.label, sku: picker.variant.sku, priceCents: u.priceCents })
+                        addUnit({
+                          identifier: u.imei ?? u.serialNumber ?? "",
+                          variantId: picker.variant.variantId,
+                          label: picker.variant.label,
+                          sku: picker.variant.sku,
+                          priceCents: u.priceCents,
+                          priceAtSale: picker.variant.priceAtSale && !u.ownPrice,
+                        })
                       }
                     >
-                      Reserve · {money(u.priceCents)}
+                      Reserve{picker.variant.priceAtSale && !u.ownPrice ? "" : ` · ${money(u.priceCents)}`}
                     </Button>
                   </li>
                 ))}
@@ -317,7 +360,14 @@ export function OrderItemsEditor({
                 )}
               </div>
               <div className="col-span-5 sm:col-span-2">
-                <MoneyInput value={l.unitPriceCents} onChange={(c) => update(l.key, { unitPriceCents: c })} ariaLabel="Price" />
+                <MoneyInput
+                  value={l.unitPriceCents}
+                  onChange={(c) => update(l.key, { unitPriceCents: c })}
+                  ariaLabel="Price"
+                  blankZero={l.needsPrice}
+                  placeholder={l.needsPrice ? "Enter price" : undefined}
+                  invalid={Boolean(l.needsPrice && l.unitPriceCents <= 0)}
+                />
               </div>
               <div className="col-span-3 text-right text-sm tabular-nums sm:col-span-1">{money(l.unitPriceCents * l.quantity)}</div>
               <div className="col-span-1 text-right">

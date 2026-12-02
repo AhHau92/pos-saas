@@ -32,14 +32,16 @@ function buildNav(access: Access): NavItem[] {
       ],
     });
   }
-  if (can(access, "inventory.view")) {
-    const children = [
-      { href: "/inventory", label: "Stock by outlet" },
-      { href: "/inventory/units", label: "IMEI / Serial" },
-      { href: "/inventory/movements", label: "Stock ledger" },
-    ];
+  if (can(access, "inventory.view") || can(access, "inventory.count")) {
+    const children: { href: string; label: string }[] = [];
+    if (can(access, "inventory.view")) {
+      children.push({ href: "/inventory", label: "Stock by outlet" });
+      children.push({ href: "/inventory/units", label: "IMEI / Serial" });
+      children.push({ href: "/inventory/movements", label: "Stock ledger" });
+    }
+    if (can(access, "inventory.count") || can(access, "inventory.adjust")) children.push({ href: "/inventory/stocktakes", label: "Stocktakes" });
     if (can(access, "inventory.adjust")) children.push({ href: "/inventory/adjustments", label: "Adjustments" });
-    nav.push({ href: "/inventory", label: "Inventory", icon: "layers", children });
+    nav.push({ href: children[0].href, label: "Inventory", icon: "layers", children });
   }
   if (can(access, "purchasing.view")) {
     nav.push({

@@ -135,6 +135,12 @@ const CHECKS: { name: string; sql: string }[] = [
           GROUP BY cp.id, cp.number, cp."amountCents"
           HAVING cp."amountCents" <> COALESCE(SUM(a."amountCents"), 0)`,
   },
+  {
+    name: "Stocktakes: a count in progress holds its outlet, a closed one does not",
+    sql: `SELECT number, status, "outletId", "countingOutletId" FROM "Stocktake"
+          WHERE (status = 'COUNTING' AND ("countingOutletId" IS NULL OR "countingOutletId" <> "outletId"))
+             OR (status <> 'COUNTING' AND "countingOutletId" IS NOT NULL)`,
+  },
 ];
 
 runCli(async () => {

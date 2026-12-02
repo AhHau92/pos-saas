@@ -65,7 +65,7 @@ src/
 | outlets | `Outlet`、`Company`（法律实体 / GST 登记，见 04 §8） | – |
 | users | `User`、`Role`、`UserOutlet` | – |
 | products | `Brand`、`Category`、`Product`、`ProductVariant` | – |
-| inventory | `StockLevel`、`StockUnit`、`StockUnitEvent`、`InventoryMovement`、`StockAdjustment` | products |
+| inventory | `StockLevel`、`StockUnit`、`StockUnitEvent`、`InventoryMovement`、`StockAdjustment`、`Stocktake`、`StocktakeScan`、`StocktakeCount`、`StocktakeLine`（盘点，见 04 §22） | products |
 | purchasing | `Supplier`、`PurchaseOrder(+Item)`、`GoodsReceipt(+Item)` | inventory、products |
 | transfers | `StockTransfer(+Item)`、`IntercompanyInvoice(+Line)`（公司之间的调货发票，见 04 §21） | inventory、products、outlets、settings |
 | sales | `Customer`、`PaymentMethod`、`Sale`、`SaleItem`、`Payment`、`Refund`、`RefundItem`、`ReceiptEmail`、`TradeIn`、`TradeInItem`、`CashSession`、`CashMovement`、`CashSettlementLine`（钱箱 / 每日结算，见 04 §7）、`CustomerOrder`、`CustomerOrderItem`、`OrderPayment`、`OrderChange`（订金，见 04 §12）、`RepairJob`、`RepairLine`、`RepairUpdate`（维修单，见 04 §13）、`CustomerPayment`、`PaymentAllocation`（公司发票收款，见 04 §20；公司发票本身是 `Sale` kind INVOICE） | inventory、products、settings、outlets |
@@ -164,6 +164,6 @@ npm run tenants:sync      # 所有 Tenant DB
 - **税**：`BusinessProfile.taxRateBps`（900 = 9%）+ `taxInclusive`（新加坡零售价含 GST，默认 `true`）。税额按每一行计算后加总，方便部分退款。
 - **单号**：`DocumentSequence` 表 + `INSERT … ON CONFLICT DO UPDATE … RETURNING`，并发安全。格式：
   - 销售：`<门店代码>-<年>-<6位>`，例：`HQ-2026-000123`
-  - 退款 `RF-2026-00001`、采购 `PO-2026-00001`、收货 `GRN-2026-00001`、调货 `TR-2026-00001`、调整 `ADJ-2026-00001`
+  - 退款 `RF-2026-00001`、采购 `PO-2026-00001`、收货 `GRN-2026-00001`、调货 `TR-2026-00001`、调整 `ADJ-2026-00001`、盘点 `ST-2026-00001`
 - **时区**：环境变量 `TZ=Asia/Singapore`，"今天的销售"按此计算。
 - **ID**：`cuid()`。

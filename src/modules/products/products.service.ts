@@ -36,6 +36,10 @@ const productSchema = z.object({
   categoryName: optionalText(60),
   description: optionalText(1000),
   isActive: z.boolean().optional(),
+  /** Warranty days for this product (null = the shop's default for the condition; 0 = none) */
+  warrantyDays: z.number().int().min(0).max(3650).optional().nullable(),
+  /** No fixed price: typed at the POS when it is sold */
+  priceAtSale: z.boolean().optional(),
   variants: z.array(variantSchema).min(1, "Add at least one variant (SKU)").max(200),
 });
 
@@ -46,6 +50,8 @@ export type NewProductInput = {
   brandName: string | null;
   categoryName: string | null;
   description?: string | null;
+  warrantyDays?: number | null;
+  priceAtSale?: boolean;
   variants: VariantInput[];
 };
 
@@ -139,6 +145,8 @@ export async function createProduct(ctx: ServiceContext, input: unknown): Promis
       brandName,
       categoryName,
       description: emptyToNull(data.description),
+      warrantyDays: data.warrantyDays ?? null,
+      priceAtSale: data.priceAtSale ?? false,
       variants: data.variants,
       isActive: data.isActive,
     });
@@ -159,6 +167,8 @@ export async function createProductTx(
       categoryId: await findOrCreateCategory(tx, data.categoryName),
       description: data.description ?? null,
       isActive: data.isActive ?? true,
+      warrantyDays: data.warrantyDays ?? null,
+      priceAtSale: data.priceAtSale ?? false,
     },
   });
   const variantIds = await addVariantsTx(tx, product.id, data.variants, { productName: data.name, brandName: data.brandName });
@@ -225,6 +235,8 @@ export async function updateProduct(ctx: ServiceContext, id: string, input: unkn
         categoryId: await findOrCreateCategory(tx, categoryName),
         description: emptyToNull(data.description),
         isActive: data.isActive ?? true,
+        ...(data.warrantyDays === undefined ? {} : { warrantyDays: data.warrantyDays }),
+        ...(data.priceAtSale === undefined ? {} : { priceAtSale: data.priceAtSale }),
       },
     });
 

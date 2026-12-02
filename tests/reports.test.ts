@@ -36,6 +36,7 @@ const fakeDb = {
         createdAt: new Date("2026-12-02T02:00:00Z"),
         methodName: "Cash",
         totalCents: 3500,
+        exchangeCents: 0,
         sale: { cashier: { name: "Alice" } },
         items: [{ quantity: 1, amountCents: 3500, disposition: "RESTOCK", saleItem: chargerLine }],
       },

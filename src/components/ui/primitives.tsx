@@ -84,6 +84,8 @@ const STATUS_TONES: Record<string, BadgeTone> = {
   CANCELLED: "red",
   // transfers
   CLOSED: "purple",
+  // stocktakes
+  COUNTING: "blue",
   // sales
   COMPLETED: "green",
   PARTIALLY_REFUNDED: "amber",

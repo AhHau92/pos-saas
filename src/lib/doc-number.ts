@@ -18,7 +18,7 @@ export async function nextSequenceValue(tx: TenantTx, key: string): Promise<numb
 }
 
 /** ORD = older customer orders; RSV = reservation; PRE = pre-order; RJ = repair job */
-export type DocumentPrefix = "PO" | "GRN" | "TR" | "RF" | "ADJ" | "TI" | "CS" | "IMP" | "ORD" | "RSV" | "PRE" | "RJ" | "SR" | "EXP" | "INV" | "PR" | "ICI";
+export type DocumentPrefix = "PO" | "GRN" | "TR" | "RF" | "ADJ" | "TI" | "CS" | "IMP" | "ORD" | "RSV" | "PRE" | "RJ" | "SR" | "EXP" | "INV" | "PR" | "ICI" | "ST";
 
 /** PO-2026-00001, GRN-2026-00001, TR-..., RF-..., ADJ-..., TI-... (trade-in), CS-... (cash drawer) (yearly sequence) */
 export async function nextDocumentNumber(tx: TenantTx, prefix: DocumentPrefix, now: Date = new Date()): Promise<string> {

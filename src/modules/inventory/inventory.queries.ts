@@ -201,6 +201,8 @@ export type AvailableUnit = {
   grade: string | null;
   batteryHealth: number | null;
   priceCents: number;
+  /** The unit has its own selling price (used phones); otherwise the SKU's price */
+  ownPrice: boolean;
   costCents: number;
 };
 
@@ -221,6 +223,7 @@ export async function listAvailableUnits(
     grade: u.grade,
     batteryHealth: u.batteryHealth,
     priceCents: u.priceCents ?? u.variant.priceCents,
+    ownPrice: u.priceCents !== null,
     costCents: u.costCents,
   }));
 }
@@ -241,12 +244,41 @@ export type UnitHistoryEvent = {
 export type UnitDetail = UnitListItem & {
   variantId: string;
   productId: string;
+  outletId: string;
   notes: string | null;
   supplierName: string | null;
   receivedAt: string | null;
   events: UnitHistoryEvent[];
   sales: { saleId: string; number: string; at: string; customer: string | null; totalCents: number }[];
 };
+
+export type UnitCostChange = {
+  id: string;
+  at: string;
+  refNo: string;
+  /** "1200.00 → 1150.00 · supplier price protection" */
+  note: string | null;
+  costCents: number;
+  user: string | null;
+};
+
+/** Cost corrections of one IMEI unit (COST_CHANGE ledger lines) — for users who may see costs. */
+export async function listUnitCostChanges(db: TenantTx, stockUnitId: string): Promise<UnitCostChange[]> {
+  const rows = await db.inventoryMovement.findMany({
+    where: { stockUnitId, type: "COST_CHANGE" },
+    include: { user: { select: { name: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+  });
+  return rows.map((m) => ({
+    id: m.id,
+    at: m.createdAt.toISOString(),
+    refNo: m.refNo,
+    note: m.note,
+    costCents: m.unitCostCents,
+    user: m.user?.name ?? null,
+  }));
+}
 
 /** Full IMEI lifecycle: purchase → transfers → sale → refund → ... */
 export async function getUnitDetail(db: TenantTx, id: string): Promise<UnitDetail> {
@@ -280,6 +312,7 @@ export async function getUnitDetail(db: TenantTx, id: string): Promise<UnitDetai
     updatedAt: u.updatedAt.toISOString(),
     variantId: u.variantId,
     productId: u.variant.productId,
+    outletId: u.outletId,
     notes: u.notes,
     supplierName: receipt?.supplier.name ?? null,
     receivedAt: receipt ? receipt.receivedAt.toISOString() : null,

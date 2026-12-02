@@ -7,7 +7,7 @@ export type { PricingLine, PricedLine, SaleTotals } from "./pricing";
 export type { PosLookupResult, PosUnit } from "./pos-lookup";
 export type { CustomerDTO } from "./customers.service";
 export type { PaymentMethodDTO } from "./payment-methods.service";
-export type { SaleDetail, SaleListItem, SaleStatusValue } from "./sales.queries";
+export type { SaleDetail, SaleListItem, SaleStatusValue, LastSoldPrice } from "./sales.queries";
 export { receiptTitle, receiptText, formatTaxRate, maskPhone, maskEmail } from "./receipt";
 export type { ReceiptData, ReceiptHeader } from "./receipt";
 export type { ReceiptShare } from "./receipt.service";
@@ -76,4 +76,7 @@ export {
 export type { RepairStatusValue, RepairCondition, RepairConditionKey, RepairConditionValue, RepairLineKindValue } from "./repairs";
 export type { RepairListItem, RepairDetail, RepairLineView, PosRepair } from "./repairs.queries";
 export * from "./invoices";
+export * from "./warranty";
+export type { ExchangeSaleView, ExchangeLine, UnitWarranty } from "./exchange.queries";
+export type { CheckoutResult } from "./checkout.service";
 export type { CompanyCustomer, InvoiceListItem, ReceivablesRow, StatementEntry, InvoiceInfo, CustomerPaymentDetail } from "./invoices.queries";

@@ -9,7 +9,7 @@
  * current settings (ReceiptData.headerSnapshot = false).
  */
 import { formatMoney } from "@/lib/money";
-import { formatDateTime } from "@/lib/time";
+import { formatDate, formatDateTime } from "@/lib/time";
 
 export type ReceiptHeader = {
   /** Brand / trading name */
@@ -111,7 +111,19 @@ export type ReceiptData = {
     unitPriceCents: number;
     discountCents: number;
     totalCents: number;
+    /** Last day of the warranty (ISO), null = none */
+    warrantyUntil: string | null;
   }[];
+  /** Exchange: what the customer brought back (its value paid for this sale) */
+  exchange: {
+    refundNumber: string;
+    fromSaleNumber: string;
+    items: { description: string; imei: string | null; quantity: number }[];
+    creditCents: number;
+    /** The replacement cost less: paid back to the customer */
+    paidBackCents: number;
+    paidBackMethod: string | null;
+  } | null;
   subtotalCents: number;
   discountCents: number;
   taxCents: number;
@@ -163,6 +175,7 @@ export function receiptText(receipt: ReceiptData, options: { link?: string | nul
   for (const item of receipt.items) {
     lines.push(`${item.quantity} x ${item.description} — ${money(item.totalCents)}`);
     if (item.imei) lines.push(`  IMEI/SN: ${item.imei}`);
+    if (item.warrantyUntil) lines.push(`  Warranty until ${formatDate(item.warrantyUntil)}`);
     if (item.discountCents > 0) lines.push(`  (discount ${money(item.discountCents)})`);
   }
   lines.push("");
@@ -171,6 +184,11 @@ export function receiptText(receipt: ReceiptData, options: { link?: string | nul
     lines.push(
       `${receipt.taxInclusive ? "Incl." : "Plus"} ${receipt.taxName} ${formatTaxRate(receipt.taxRateBps)}%: ${money(receipt.taxCents)}`,
     );
+  }
+  if (receipt.exchange) {
+    const x = receipt.exchange;
+    lines.push(`Exchange: brought back ${x.items.map((i) => `${i.description}${i.imei ? ` (${i.imei})` : ""}`).join(", ")} from ${x.fromSaleNumber} — ${money(x.creditCents)}`);
+    if (x.paidBackCents > 0) lines.push(`Paid back to you${x.paidBackMethod ? ` (${x.paidBackMethod})` : ""}: ${money(x.paidBackCents)}`);
   }
   if (receipt.payments.length > 0) lines.push(`Paid by: ${receipt.payments.map((p) => p.methodName).join(", ")}`);
   if (receipt.refundedCents > 0) lines.push(`Refunded: ${money(receipt.refundedCents)}`);

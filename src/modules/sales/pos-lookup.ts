@@ -12,6 +12,8 @@ export type PosUnit = {
   grade: string | null;
   batteryHealth: number | null;
   priceCents: number;
+  /** No price yet: the product has no fixed price and this unit no own price — type it at the POS */
+  priceAtSale: boolean;
   /** Sellable here, right now */
   available: boolean;
   message: string | null;
@@ -50,6 +52,7 @@ export async function posLookup(db: TenantTx, outletId: string, rawQuery: string
           grade: unit.grade,
           batteryHealth: unit.batteryHealth,
           priceCents: unit.priceCents ?? unit.variant.priceCents,
+          priceAtSale: unit.variant.product.priceAtSale && unit.priceCents === null,
           available: message === null,
           message,
         },

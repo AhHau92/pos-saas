@@ -12,7 +12,7 @@ import {
   type TradeInRules,
 } from "@/components/tradein/tradein-editor";
 import { Button, buttonClass } from "@/components/ui/button";
-import { inputClass } from "@/components/ui/form";
+import { inputClass, selectClass } from "@/components/ui/form";
 import { Icon } from "@/components/ui/icons";
 import { Modal } from "@/components/ui/modal";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -20,9 +20,21 @@ import { Alert, Badge } from "@/components/ui/primitives";
 import { apiRequest, errorMessage } from "@/lib/client-api";
 import { isValidEmail } from "@/lib/contact";
 import { centsToInput, formatMoney, parseMoneyToCents } from "@/lib/money";
+import { formatDate } from "@/lib/time";
 import type { AvailableUnit } from "@/modules/inventory/client";
 import type { ProductTypeValue, VariantSearchResult } from "@/modules/products/client";
-import { priceLines, type CustomerDTO, type PosLookupResult, type PosOrder, type PosRepair, type PosUnit, type ReceiptShare } from "@/modules/sales/client";
+import {
+  priceLines,
+  type CheckoutResult,
+  type CustomerDTO,
+  type LastSoldPrice,
+  type PosLookupResult,
+  type PosOrder,
+  type PosRepair,
+  type PosUnit,
+  type ReceiptShare,
+} from "@/modules/sales/client";
+import { ExchangeDialog, type PosExchange } from "./exchange-dialog";
 
 type PaymentMethodOption = { id: string; name: string; isCash: boolean };
 
@@ -46,6 +58,10 @@ type Props = {
   repair: PosRepair | null;
   /** Staff of this outlet a line can be credited to ("Sold by"); the first is the signed-in user (default) */
   salespeople: { id: string; name: string }[];
+  /** The user may exchange an item the customer brings back (needs the refund permission) */
+  canExchange: boolean;
+  /** Start an exchange for this receipt / IMEI ("Exchange at the POS" on a sale) */
+  initialExchangeQuery: string | null;
 };
 
 type CartLine = {
@@ -67,6 +83,10 @@ type CartLine = {
   repairLine?: boolean;
   /** Who gets the credit for this line */
   salespersonId: string;
+  /** No fixed price (product setting): the cashier types it — the line cannot be sold at 0 */
+  needsPrice?: boolean;
+  /** The product's price as a guide when there is no fixed price (0 = none) */
+  guidePriceCents?: number;
 };
 
 type PaymentLine = {
@@ -81,7 +101,13 @@ type PaymentLine = {
 type CustomerState = { id: string | null; name: string; phone: string; email: string };
 type Notice = { tone: "red" | "amber" | "green"; text: string } | null;
 type EmailStatus = { state: "sending" | "sent" | "failed"; to: string; error?: string } | null;
-type CompletedSale = { id: string; number: string; changeCents: number; tradeIn: { id: string; number: string } | null };
+type CompletedSale = {
+  id: string;
+  number: string;
+  changeCents: number;
+  tradeIn: { id: string; number: string } | null;
+  exchange: CheckoutResult["exchange"];
+};
 
 let keySeq = 0;
 const nextKey = () => `line-${++keySeq}`;
@@ -100,6 +126,8 @@ export function PosTerminal({
   order: initialOrder,
   repair: initialRepair,
   salespeople,
+  canExchange,
+  initialExchangeQuery,
 }: Props) {
   const money = (cents: number) => formatMoney(cents, currency);
   const me = salespeople[0]?.id ?? "";
@@ -171,6 +199,16 @@ export function PosTerminal({
   const [tradeInWork, setTradeInWork] = useState<TradeInDraft | null>(null);
   const [tradeInOpen, setTradeInOpen] = useState(false);
   const [tradeInError, setTradeInError] = useState<string | null>(null);
+  /** Exchange: what the customer brings back pays for this sale */
+  const [exchange, setExchange] = useState<PosExchange | null>(null);
+  const [exchangeOpen, setExchangeOpen] = useState(Boolean(canExchange && initialExchangeQuery?.trim()));
+  /** Receipt no. / IMEI from the link, looked up once when the dialog first opens */
+  const [startExchangeQuery, setStartExchangeQuery] = useState(canExchange ? initialExchangeQuery : null);
+  /** How the difference is paid back when the replacement costs less */
+  const [payBackMethodId, setPayBackMethodId] = useState(() => paymentMethods.find((m) => m.isCash)?.id ?? paymentMethods[0]?.id ?? "");
+  /** What the latest one sold for (products without a fixed price), by variant */
+  const [lastPrices, setLastPrices] = useState<Record<string, LastSoldPrice | null>>({});
+  const askedLastPrice = useRef(new Set<string>());
   const [share, setShare] = useState<ReceiptShare | null>(null);
   const [emailStatus, setEmailStatus] = useState<EmailStatus>(null);
   const [emailDraft, setEmailDraft] = useState("");
@@ -236,7 +274,13 @@ export function PosTerminal({
   const tradeInCreditCents = tradeIn ? draftTotal(tradeIn) : 0;
   const depositCreditCents = order?.depositCents ?? 0;
   const tradeInTooHigh = tradeInCreditCents + depositCreditCents > totalCents;
-  const dueCents = Math.max(0, totalCents - tradeInCreditCents - depositCreditCents);
+  // Exchange: what is brought back pays for the sale; a cheaper replacement → the rest is paid back to the customer
+  const exchangeCreditCents = exchange?.creditCents ?? 0;
+  const beforeExchangeCents = Math.max(0, totalCents - tradeInCreditCents - depositCreditCents);
+  const payBackCents = exchange ? Math.max(0, exchangeCreditCents - beforeExchangeCents) : 0;
+  const dueCents = Math.max(0, beforeExchangeCents - exchangeCreditCents);
+  const missingPrice = cart.some((l) => l.needsPrice && l.unitPriceCents <= 0);
+  const exchangeClash = exchange ? cart.some((l) => l.stockUnitId && exchange.stockUnitIds.includes(l.stockUnitId)) : false;
   const paymentCents = payments.map((p) => parseMoneyToCents(p.amount));
   const paidCents = paymentCents.reduce<number>((s, c) => s + (c ?? 0), 0);
   const nonCashCents = payments.reduce((s, p, i) => s + (p.isCash ? 0 : (paymentCents[i] ?? 0)), 0);
@@ -254,16 +298,29 @@ export function PosTerminal({
     !pricing.error &&
     !paymentError &&
     !tradeInTooHigh &&
+    !missingPrice &&
+    !exchangeClash &&
+    (payBackCents === 0 || Boolean(payBackMethodId)) &&
     paidCents >= dueCents &&
     !submitting &&
     (dueCents > 0 || payments.length === 0);
 
+  /** Guide for products without a fixed price: what the latest one sold for */
+  function loadLastPrice(variantId: string) {
+    if (askedLastPrice.current.has(variantId)) return;
+    askedLastPrice.current.add(variantId);
+    apiRequest<{ last: LastSoldPrice | null }>(`/api/pos/last-price?variantId=${encodeURIComponent(variantId)}`)
+      .then((r) => setLastPrices((m) => ({ ...m, [variantId]: r.last })))
+      .catch(() => askedLastPrice.current.delete(variantId));
+  }
+
   // ── adding items ──
-  function addUnit(unit: Pick<PosUnit, "stockUnitId" | "variantId" | "sku" | "label" | "imei" | "serialNumber" | "priceCents">) {
+  function addUnit(unit: Pick<PosUnit, "stockUnitId" | "variantId" | "sku" | "label" | "imei" | "serialNumber" | "priceCents" | "priceAtSale">) {
     if (cart.some((l) => l.stockUnitId === unit.stockUnitId)) {
       setNotice({ tone: "amber", text: `${unit.imei ?? unit.serialNumber} is already in the cart` });
       return;
     }
+    if (unit.priceAtSale) loadLastPrice(unit.variantId);
     setCart((c) => [
       ...c,
       {
@@ -275,10 +332,13 @@ export function PosTerminal({
         sku: unit.sku,
         productType: "SERIALIZED",
         quantity: 1,
-        unitPriceCents: unit.priceCents,
+        // no fixed price: the box starts empty and must be filled
+        unitPriceCents: unit.priceAtSale ? 0 : unit.priceCents,
         discountCents: 0,
         maxQuantity: 1,
         salespersonId: soldBy,
+        needsPrice: unit.priceAtSale,
+        guidePriceCents: unit.priceAtSale ? unit.priceCents : 0,
       },
     ]);
     setNotice(null);
@@ -310,6 +370,7 @@ export function PosTerminal({
     if (existing) {
       setCart((c) => c.map((l) => (l.key === existing.key ? { ...l, quantity: l.quantity + 1 } : l)));
     } else {
+      if (variant.priceAtSale) loadLastPrice(variant.variantId);
       setCart((c) => [
         ...c,
         {
@@ -321,10 +382,12 @@ export function PosTerminal({
           sku: variant.sku,
           productType: variant.productType,
           quantity: 1,
-          unitPriceCents: variant.priceCents,
+          unitPriceCents: variant.priceAtSale ? 0 : variant.priceCents,
           discountCents: 0,
           maxQuantity: limit,
           salespersonId: soldBy,
+          needsPrice: variant.priceAtSale,
+          guidePriceCents: variant.priceAtSale ? variant.priceCents : 0,
         },
       ]);
     }
@@ -413,6 +476,27 @@ export function PosTerminal({
     setTradeInOpen(false);
   }
 
+  // ── exchange (what the customer brings back pays for this sale) ──
+  function applyExchange(value: PosExchange) {
+    setExchange(value);
+    setExchangeOpen(false);
+    setStartExchangeQuery(null);
+    // the replacement goes to the same customer unless the cashier entered someone else
+    const buyer = value.sale.customer;
+    if (buyer && !customer.id && !customer.name.trim() && !customer.phone.trim()) {
+      setCustomer({ id: buyer.id, name: buyer.name, phone: buyer.phone ?? "", email: customer.email.trim() || (buyer.email ?? "") });
+    }
+    setNotice(null);
+    focusSearch();
+  }
+
+  function removeExchange() {
+    setExchange(null);
+    setExchangeOpen(false);
+    setStartExchangeQuery(null);
+    if (typeof window !== "undefined" && window.location.search.includes("exchange=")) window.history.replaceState(null, "", "/pos");
+  }
+
   async function sendEmailReceipt(saleId: string, to: string, explicit: boolean) {
     setEmailStatus({ state: "sending", to });
     try {
@@ -447,11 +531,15 @@ export function PosTerminal({
         return;
       }
     }
+    if (payBackCents > 0) {
+      const method = paymentMethods.find((m) => m.id === payBackMethodId);
+      if (!window.confirm(`Pay ${money(payBackCents)} back to the customer${method ? ` by ${method.name}` : ""}?`)) return;
+    }
     setSubmitting(true);
     setNotice(null);
     try {
       const hasCustomer = Boolean(customer.id || customer.phone.trim() || customer.name.trim());
-      const sale = await apiRequest<{ id: string; number: string; tradeIn: { id: string; number: string } | null }>("/api/sales", {
+      const sale = await apiRequest<CheckoutResult>("/api/sales", {
         body: {
           lines: cart.map((l) => ({
             variantId: l.variantId,
@@ -474,13 +562,21 @@ export function PosTerminal({
           tradeIn: tradeIn ? tradeInPayload(tradeIn) : null,
           orderId: order?.id ?? null,
           repairId: repair?.id ?? null,
+          exchange: exchange
+            ? {
+                saleId: exchange.sale.saleId,
+                items: exchange.items,
+                reason: exchange.reason || null,
+                refundMethodId: payBackCents > 0 ? payBackMethodId : null,
+              }
+            : null,
         },
       });
       currentSale.current = sale.id;
       setShare(null);
       setEmailStatus(null);
       setEmailDraft(receiptEmail);
-      setCompleted({ id: sale.id, number: sale.number, changeCents, tradeIn: sale.tradeIn });
+      setCompleted({ id: sale.id, number: sale.number, changeCents, tradeIn: sale.tradeIn, exchange: sale.exchange });
       void loadShare(sale.id);
       if (receiptEmail && mailEnabled) void sendEmailReceipt(sale.id, receiptEmail, false);
     } catch (error) {
@@ -507,6 +603,7 @@ export function PosTerminal({
   function newSale() {
     if (order) dropOrder();
     if (repair) dropRepair();
+    if (exchange || exchangeOpen) removeExchange();
     currentSale.current = null;
     setShare(null);
     setEmailStatus(null);
@@ -582,7 +679,11 @@ export function PosTerminal({
                       </div>
                     </div>
                     <div className="shrink-0 text-right">
-                      <div className="text-sm font-semibold tabular-nums">{money(v.priceCents)}</div>
+                      {v.priceAtSale ? (
+                        <div className="text-xs font-medium text-amber-700">Price at sale</div>
+                      ) : (
+                        <div className="text-sm font-semibold tabular-nums">{money(v.priceCents)}</div>
+                      )}
                       {v.onHand !== null ? (
                         <div className={`text-xs ${v.onHand > 0 ? "text-emerald-600" : "text-rose-600"}`}>{v.onHand} in stock</div>
                       ) : null}
@@ -613,6 +714,22 @@ export function PosTerminal({
             <button type="button" className="text-xs text-emerald-700 underline" onClick={dropRepair}>
               Not now
             </button>
+          </div>
+        ) : null}
+        {exchange ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900">
+            <span>
+              Exchange · brought back from <strong>{exchange.sale.number}</strong>: {exchange.summary} — {money(exchange.creditCents)} goes to
+              the new item. {cart.length === 0 ? "Now scan the replacement." : ""}
+            </span>
+            <span className="flex gap-3">
+              <button type="button" className="text-xs text-violet-700 underline" onClick={() => setExchangeOpen(true)}>
+                Change
+              </button>
+              <button type="button" className="text-xs text-violet-700 underline" onClick={removeExchange}>
+                Not now
+              </button>
+            </span>
           </div>
         ) : null}
         <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
@@ -699,6 +816,9 @@ export function PosTerminal({
                         onChange={(c) => updateLine(line.key, { unitPriceCents: c })}
                         ariaLabel="Unit price"
                         disabled={line.orderLine || line.repairLine}
+                        blankZero={line.needsPrice}
+                        placeholder={line.needsPrice ? "Enter price" : undefined}
+                        invalid={Boolean(line.needsPrice && line.unitPriceCents <= 0)}
                       />
                     </div>
                     <div className="col-span-3 md:col-span-2">
@@ -717,25 +837,34 @@ export function PosTerminal({
                       </button>
                     </div>
                     <div className="col-span-12 -mt-1 flex items-center justify-between gap-2 text-xs text-slate-500">
-                      {chooseSeller && cart.length > 1 ? (
-                        <label className="flex items-center gap-1">
-                          by
-                          <select
-                            className="rounded border border-slate-200 bg-white px-1 py-0.5 text-xs text-slate-700"
-                            value={line.salespersonId}
-                            onChange={(e) => updateLine(line.key, { salespersonId: e.target.value })}
-                            aria-label="Sold by"
-                          >
-                            {salespeople.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      ) : (
-                        <span />
-                      )}
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                        {chooseSeller && cart.length > 1 ? (
+                          <label className="flex items-center gap-1">
+                            by
+                            <select
+                              className="rounded border border-slate-200 bg-white px-1 py-0.5 text-xs text-slate-700"
+                              value={line.salespersonId}
+                              onChange={(e) => updateLine(line.key, { salespersonId: e.target.value })}
+                              aria-label="Sold by"
+                            >
+                              {salespeople.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ) : null}
+                        {line.needsPrice ? (
+                          <PriceGuide
+                            last={lastPrices[line.variantId]}
+                            guideCents={line.guidePriceCents ?? 0}
+                            missing={line.unitPriceCents <= 0}
+                            money={money}
+                            onUse={(cents) => updateLine(line.key, { unitPriceCents: cents })}
+                          />
+                        ) : null}
+                      </div>
                       <span>
                         Line total: <span className="font-medium text-slate-800">{priced ? money(priced.totalCents) : "—"}</span>
                       </span>
@@ -843,23 +972,67 @@ export function PosTerminal({
                 <dd className="tabular-nums">−{money(tradeInCreditCents)}</dd>
               </div>
             ) : null}
-            {tradeIn || (order && depositCreditCents > 0) ? (
+            {exchange ? (
+              <div className="flex justify-between gap-2 text-slate-600">
+                <dt className="min-w-0 truncate">
+                  Exchange · {exchange.summary} ({exchange.sale.number})
+                </dt>
+                <dd className="tabular-nums">−{money(exchangeCreditCents)}</dd>
+              </div>
+            ) : null}
+            {tradeIn || exchange || (order && depositCreditCents > 0) ? (
               <div className="flex justify-between text-base font-semibold text-slate-900">
                 <dt>Amount due</dt>
                 <dd className="tabular-nums">{money(dueCents)}</dd>
               </div>
             ) : null}
+            {payBackCents > 0 ? (
+              <div className="flex justify-between text-base font-semibold text-emerald-700">
+                <dt>Pay back to customer</dt>
+                <dd className="tabular-nums">{money(payBackCents)}</dd>
+              </div>
+            ) : null}
           </dl>
-          {canTradeIn ? (
-            <div className="mt-3 flex items-center gap-2">
-              <Button variant="secondary" size="sm" disabled={cart.length === 0} onClick={openTradeIn}>
-                <Icon name="phone" className="h-4 w-4" /> {tradeIn ? "Edit trade-in" : "Trade-in"}
-              </Button>
-              {tradeIn ? (
-                <button type="button" className="text-xs text-rose-600 hover:underline" onClick={removeTradeIn}>
-                  Remove trade-in
-                </button>
+          {canTradeIn || canExchange ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {canTradeIn ? (
+                <>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={cart.length === 0 || Boolean(exchange)}
+                    onClick={openTradeIn}
+                    title={exchange ? "Not together with an exchange — do the trade-in on its own sale" : undefined}
+                  >
+                    <Icon name="phone" className="h-4 w-4" /> {tradeIn ? "Edit trade-in" : "Trade-in"}
+                  </Button>
+                  {tradeIn ? (
+                    <button type="button" className="text-xs text-rose-600 hover:underline" onClick={removeTradeIn}>
+                      Remove trade-in
+                    </button>
+                  ) : null}
+                </>
               ) : null}
+              {canExchange ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={Boolean(tradeIn || order || repair)}
+                  onClick={() => setExchangeOpen(true)}
+                  title={
+                    tradeIn || order || repair
+                      ? "An exchange is done on its own sale (without a trade-in, order or repair)"
+                      : "The customer brings back an item (warranty / change of mind) and takes another"
+                  }
+                >
+                  <Icon name="transfer" className="h-4 w-4" /> {exchange ? "Edit exchange" : "Exchange"}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+          {exchangeClash ? (
+            <div className="mt-2">
+              <Alert tone="amber">A phone the customer brings back cannot be the replacement — remove it from the cart.</Alert>
             </div>
           ) : null}
           {tradeInTooHigh && cart.length > 0 ? (
@@ -880,19 +1053,38 @@ export function PosTerminal({
 
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
           <h2 className="mb-2 text-sm font-semibold">Payment</h2>
-          <div className="grid grid-cols-2 gap-2">
-            {paymentMethods.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                disabled={cart.length === 0}
-                onClick={() => addPayment(m)}
-                className="rounded-md border border-slate-200 px-2 py-2 text-sm font-medium text-slate-700 hover:border-indigo-300 hover:bg-indigo-50 disabled:opacity-40"
-              >
-                {m.name}
-              </button>
-            ))}
-          </div>
+          {payBackCents > 0 ? (
+            <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+              <p>
+                The new item costs less than what is brought back: pay <strong className="tabular-nums">{money(payBackCents)}</strong> back to
+                the customer.
+              </p>
+              <label className="mt-2 block text-xs font-medium">
+                Paid back by
+                <select className={`${selectClass} mt-1`} value={payBackMethodId} onChange={(e) => setPayBackMethodId(e.target.value)}>
+                  {paymentMethods.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              {paymentMethods.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  disabled={cart.length === 0}
+                  onClick={() => addPayment(m)}
+                  className="rounded-md border border-slate-200 px-2 py-2 text-sm font-medium text-slate-700 hover:border-indigo-300 hover:bg-indigo-50 disabled:opacity-40"
+                >
+                  {m.name}
+                </button>
+              ))}
+            </div>
+          )}
           {payments.length > 0 ? (
             <ul className="mt-3 space-y-2">
               {payments.map((p) => (
@@ -958,6 +1150,16 @@ export function PosTerminal({
               <Alert tone="amber">{paymentError}</Alert>
             </div>
           ) : null}
+          {payBackCents > 0 && payments.length > 0 ? (
+            <div className="mt-2">
+              <Alert tone="amber">Nothing is due — remove the payments above.</Alert>
+            </div>
+          ) : null}
+          {missingPrice ? (
+            <div className="mt-2">
+              <Alert tone="amber">Type the price of every item marked “Enter price”.</Alert>
+            </div>
+          ) : null}
 
           <textarea
             className={`${inputClass} mt-3`}
@@ -967,7 +1169,12 @@ export function PosTerminal({
             onChange={(e) => setNotes(e.target.value)}
           />
           <Button size="lg" variant="success" className="mt-3 w-full" disabled={!canComplete} loading={submitting} onClick={completeSale}>
-            <Icon name="check" className="h-5 w-5" /> Complete sale · {money(dueCents)}
+            <Icon name="check" className="h-5 w-5" />{" "}
+            {exchange
+              ? payBackCents > 0
+                ? `Complete exchange · pay back ${money(payBackCents)}`
+                : `Complete exchange · ${money(dueCents)}`
+              : `Complete sale · ${money(dueCents)}`}
           </Button>
         </div>
       </div>
@@ -1002,6 +1209,7 @@ export function PosTerminal({
                         imei: u.imei,
                         serialNumber: u.serialNumber,
                         priceCents: u.priceCents,
+                        priceAtSale: picker.variant.priceAtSale && !u.ownPrice,
                       });
                       setPicker(null);
                       focusSearch();
@@ -1015,7 +1223,11 @@ export function PosTerminal({
                           .join(" · ") || "—"}
                       </div>
                     </div>
-                    <div className="text-sm font-semibold tabular-nums">{money(u.priceCents)}</div>
+                    {picker.variant.priceAtSale && !u.ownPrice ? (
+                      <div className="text-xs font-medium text-amber-700">Price at sale</div>
+                    ) : (
+                      <div className="text-sm font-semibold tabular-nums">{money(u.priceCents)}</div>
+                    )}
                   </button>
                 </li>
               ))}
@@ -1058,10 +1270,25 @@ export function PosTerminal({
         ) : null}
       </Modal>
 
+      {/* Exchange (what the customer brings back) */}
+      {exchangeOpen ? (
+        <ExchangeDialog
+          currency={currency}
+          initialQuery={exchange ? null : startExchangeQuery}
+          value={exchange}
+          onApply={applyExchange}
+          onRemove={removeExchange}
+          onClose={() => {
+            setExchangeOpen(false);
+            setStartExchangeQuery(null);
+          }}
+        />
+      ) : null}
+
       {/* Sale completed */}
       <Modal
         open={completed !== null}
-        title="Sale completed"
+        title={completed?.exchange ? "Exchange completed" : "Sale completed"}
         onClose={newSale}
         footer={
           <>
@@ -1099,6 +1326,20 @@ export function PosTerminal({
               <p className="mt-3 text-sm text-slate-600">
                 Trade-in <span className="font-medium">{completed.tradeIn.number}</span> recorded — print the slip for the customer to sign.
               </p>
+            ) : null}
+            {completed.exchange ? (
+              <>
+                {completed.exchange.paidBackCents > 0 ? (
+                  <p className="mt-3 text-2xl font-bold text-emerald-700">
+                    Pay back {money(completed.exchange.paidBackCents)}
+                    {completed.exchange.paidBackMethod ? ` · ${completed.exchange.paidBackMethod}` : ""}
+                  </p>
+                ) : null}
+                <p className="mt-3 text-sm text-slate-600">
+                  Exchange recorded: refund <span className="font-medium">{completed.exchange.refundNumber}</span> of{" "}
+                  {money(completed.exchange.creditCents)} for what was brought back.
+                </p>
+              </>
             ) : null}
 
             <div className="mt-5 border-t border-slate-100 pt-4 text-left">
@@ -1142,5 +1383,38 @@ export function PosTerminal({
         ) : null}
       </Modal>
     </div>
+  );
+}
+
+/** Products without a fixed price: what the latest one sold for (and the product's guide price). */
+function PriceGuide({
+  last,
+  guideCents,
+  missing,
+  money,
+  onUse,
+}: {
+  /** undefined = still loading */
+  last: LastSoldPrice | null | undefined;
+  guideCents: number;
+  missing: boolean;
+  money: (cents: number) => string;
+  onUse: (cents: number) => void;
+}) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-2">
+      {missing ? <span className="font-medium text-rose-600">Enter price</span> : null}
+      {last ? (
+        <span>
+          Last sold {money(last.unitPriceCents)} · {formatDate(last.soldAt)} ({last.outletCode}){" "}
+          <button type="button" className="text-indigo-600 hover:underline" onClick={() => onUse(last.unitPriceCents)}>
+            use
+          </button>
+        </span>
+      ) : last === null ? (
+        <span>Not sold before</span>
+      ) : null}
+      {guideCents > 0 ? <span>· Guide {money(guideCents)}</span> : null}
+    </span>
   );
 }

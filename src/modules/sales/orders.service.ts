@@ -183,6 +183,7 @@ async function resolveItems(tx: TenantTx, outletId: string, kind: OrderKindValue
       }
       if (unit.outletId !== outletId) throw new ConflictError(`${name} is at ${unit.outlet.code} — reserve it there, or transfer it first`);
       if (!unit.variant.isActive || !unit.variant.product.isActive) throw new ValidationError(`${name}: this product is inactive`);
+      if (unit.variant.product.priceAtSale && input.unitPriceCents === 0) throw new ValidationError(`${name}: enter its price (no fixed price)`);
       taken.add(unit.id);
       out.push({
         variantId: unit.variantId,
@@ -200,6 +201,7 @@ async function resolveItems(tx: TenantTx, outletId: string, kind: OrderKindValue
     if (!variant || !variant.isActive || !variant.product.isActive) throw new ValidationError("Choose an active product");
     if (variant.product.type === "SERVICE" || variant.product.isSystem) throw new ValidationError(`${variant.product.name}: services cannot be ordered with a deposit`);
     const description = variantLabel(variant.product.name, variant);
+    if (variant.product.priceAtSale && input.unitPriceCents === 0) throw new ValidationError(`${description}: enter its price (no fixed price)`);
     if (variant.product.type === "SERIALIZED") {
       if (kind === "RESERVE") throw new ValidationError(`${description}: scan or choose the phone (IMEI) to reserve — or make a pre-order`);
       // one line per phone — each gets its IMEI when it arrives

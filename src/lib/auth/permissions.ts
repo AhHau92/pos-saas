@@ -60,6 +60,8 @@ export const PERMISSION_DEFS = {
   "products.manage": { group: "Products & stock", label: "Add and edit products, brands and categories", starts: "managers" },
   "inventory.view": { group: "Products & stock", label: "See stock (every outlet) and IMEI history", starts: "everyone" },
   "inventory.adjust": { group: "Products & stock", label: "Stock adjustments and IMEI status changes", starts: "managers" },
+  /** Stocktake: start a count, scan IMEIs, count accessories (completing it needs inventory.adjust) */
+  "inventory.count": { group: "Products & stock", label: "Count stock (stocktake: scan IMEIs, count accessories)", starts: "everyone", like: "inventory.view" },
   "purchasing.view": { group: "Purchasing & transfers", label: "See purchase orders and suppliers", starts: "managers" },
   "purchasing.manage": { group: "Purchasing & transfers", label: "Order and receive stock", starts: "managers" },
   "transfers.view": { group: "Purchasing & transfers", label: "See transfers", starts: "everyone" },

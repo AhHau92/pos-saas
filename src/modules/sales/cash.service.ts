@@ -53,8 +53,9 @@ export async function cashSessionTotals(db: TenantTx, sessionId: string, opening
       _sum: { amountCents: true },
       where: { sale: { cashSessionId: sessionId }, paymentMethod: { isCash: true } },
     }),
+    // an exchange refund pays back only what was not used for the replacement
     db.refund.aggregate({
-      _sum: { totalCents: true },
+      _sum: { totalCents: true, exchangeCents: true },
       where: { cashSessionId: sessionId, paymentMethod: { isCash: true } },
     }),
     db.tradeIn.aggregate({
@@ -80,7 +81,7 @@ export async function cashSessionTotals(db: TenantTx, sessionId: string, opening
   return {
     openingCents,
     cashSalesCents: n(sales._sum.amountCents),
-    cashRefundsCents: n(refunds._sum.totalCents),
+    cashRefundsCents: n(refunds._sum.totalCents) - n(refunds._sum.exchangeCents),
     cashPayoutsCents: n(payouts._sum.totalCents),
     cashDepositsCents: n(deposits._sum.amountCents),
     cashDepositRefundsCents: n(depositRefunds._sum.amountCents),
@@ -99,12 +100,12 @@ export async function cashSessionTotals(db: TenantTx, sessionId: string, opening
 export async function settlementLinesFor(db: TenantTx, sessionId: string): Promise<SettlementLine[]> {
   const [methods, payments, deposits, refunds, invoicePayments] = await Promise.all([
     db.paymentMethod.findMany({
-      where: { isCash: false, isTradeIn: false, isDeposit: false, isCredit: false },
+      where: { isCash: false, isTradeIn: false, isDeposit: false, isCredit: false, isExchange: false },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     }),
     db.payment.findMany({ where: { sale: { cashSessionId: sessionId } }, select: { paymentMethodId: true, amountCents: true } }),
     db.orderPayment.findMany({ where: { cashSessionId: sessionId }, select: { paymentMethodId: true, amountCents: true, kind: true } }),
-    db.refund.findMany({ where: { cashSessionId: sessionId }, select: { paymentMethodId: true, totalCents: true } }),
+    db.refund.findMany({ where: { cashSessionId: sessionId }, select: { paymentMethodId: true, totalCents: true, exchangeCents: true } }),
     db.customerPayment.findMany({ where: { cashSessionId: sessionId, voidedAt: null }, select: { paymentMethodId: true, amountCents: true } }),
   ]);
   const totals = new Map<string, { expectedCents: number; count: number }>();
@@ -116,7 +117,7 @@ export async function settlementLinesFor(db: TenantTx, sessionId: string): Promi
   };
   for (const p of payments) add(p.paymentMethodId, p.amountCents);
   for (const d of deposits) add(d.paymentMethodId, d.kind === "REFUND" ? -d.amountCents : d.amountCents);
-  for (const r of refunds) add(r.paymentMethodId, -r.totalCents);
+  for (const r of refunds) add(r.paymentMethodId, -(r.totalCents - r.exchangeCents));
   for (const p of invoicePayments) add(p.paymentMethodId, p.amountCents);
   return methods
     .filter((m) => (m.isActive && m.settleAtClose) || totals.has(m.id))

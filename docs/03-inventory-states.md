@@ -59,6 +59,8 @@ stateDiagram-v2
 - `RESERVED` 不能手动改，只由订金 / 订单功能（订单取消 → 回到库存；顾客取货 → 先释放再卖出）改变。
 - `RETURNED` 也不能手动改，只由「退货给供应商」单（Purchasing → Supplier returns，SR-…）改变：寄出时变 `RETURNED`
   （`statusNote` = 供应商 · 单号）；供应商拒收或取消退货 → 回到寄出前的状态（暂扣 / 故障的原因也一起恢复）。
+- **改成本**（IMEI 页面 → Change cost，04 §25）：`IN_STOCK` / `RESERVED` / `IN_REPAIR` / `ON_HOLD` / `DEFECTIVE`（`COST_CHANGEABLE`）
+  可以改；状态不变，写一条 `StockUnitEvent`（不写金额）和一条 `COST_CHANGE` 流水（数量 0）。
 - **改型号 / 成色**（Inventory → Adjustments → Change model / condition，或 IMEI 页面的按钮）：`IN_STOCK` / `ON_HOLD` /
   `DEFECTIVE` / `IN_REPAIR` 的 IMEI 可以改到另一个 IMEI SKU（例：新机被激活 → 二手 SKU；收错颜色 / 容量）。状态不变，
   成本和历史跟着这台机；`IN_STOCK` 的会写两条 `SKU_CHANGE` 流水（旧 SKU −1、新 SKU +1）。`RESERVED`、`SOLD`、在途、已退的不能改。
@@ -90,6 +92,7 @@ stateDiagram-v2
 | `SUPPLIER_RETURN_CANCEL` | + | 供应商拒收 / 取消退货，货回到库存 | `SUPPLIER_RETURN` |
 | `SUPPLIER_REPLACEMENT` | + | 供应商换货：新货入库，成本 = 退回那件的成本 | `SUPPLIER_RETURN` |
 | `SKU_CHANGE` | −/+ | 改型号 / 成色：旧 SKU −1、新 SKU +1（同一台机，成本不变） | `ADJUSTMENT` |
+| `COST_CHANGE` | 0 | 改成本（04 §25）：数量 0，`unitCostCents` = 新成本，备注「旧 → 新 · 原因」；状态和数量都不变 | `ADJUSTMENT` |
 
 - IMEI 商品：**每台一条**流水（`stockUnitId` 有值，数量 ±1）。
 - 配件：每张单据每个 SKU 一条流水（数量 ±N）。
@@ -110,8 +113,9 @@ stateDiagram-v2
 3. `StockLevel.quantity ≥ 0`（v1 不允许负库存）
 4. 在途数量 = 未完成调货单（`IN_TRANSIT` / `PARTIALLY_RECEIVED`）明细的 `quantity − receivedQuantity − lostQuantity − returnedQuantity` 之和；每条明细的已收 + 遗失 + 退回 ≤ 发出数量
 5. 状态为 `IN_TRANSIT` 的 IMEI 一定在一张未完成的调货单上，而且那一行还没收货 / 处理
-6. 每一次 `StockUnit.status` 变化都有一条 `StockUnitEvent`（改型号也有一条，状态前后相同）
+6. 每一次 `StockUnit.status` 变化都有一条 `StockUnitEvent`（改型号、改成本也有一条，状态前后相同）
 7. 状态为 `RETURNED` 的 IMEI 一定在一张退货单上：还在等供应商（`SENT`），或已结算且那一行是退款 / 换货
+8. 进行中的盘点（`COUNTING`）占着它的门店（`countingOutletId = outletId`），完成 / 取消的不占（`countingOutletId` 为空）
 
 `npm run inventory:check -- --tenant <店铺代码>` 会自动检查以上全部。
 
@@ -146,6 +150,7 @@ HAVING sl.quantity <> COUNT(u.id);
 ## 5. 成本（毛利计算用）
 
 - **IMEI 商品**：每台的真实进货成本存在 `StockUnit.costCents`，卖出时复制到 `SaleItem.unitCostCents`。
+  还在手上的（不是已卖 / 报损 / 已退 / 在途）可以在 IMEI 页改成本（`setUnitCost`，04 §25）；已卖出的成本不再改。
 - **配件**：移动加权平均成本，存在 `ProductVariant.costCents`，每次采购收货时更新：
   `新平均成本 = (原总数量 × 原平均成本 + 本次数量 × 本次成本) ÷ (原总数量 + 本次数量)`
 - 调货不改变成本。

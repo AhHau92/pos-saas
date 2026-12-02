@@ -171,6 +171,8 @@ export function ProductForm({
   const brandName = brands.find((b) => b.id === brandId)?.name ?? "";
   const [description, setDescription] = useState(product?.description ?? "");
   const [isActive, setIsActive] = useState(product?.isActive ?? true);
+  const [warrantyDays, setWarrantyDays] = useState(product?.warrantyDays === null || product?.warrantyDays === undefined ? "" : String(product.warrantyDays));
+  const [priceAtSale, setPriceAtSale] = useState(product?.priceAtSale ?? false);
   const [rows, setRows] = useState<VariantRow[]>(
     product
       ? product.variants.map((v) => ({
@@ -224,6 +226,8 @@ export function ProductForm({
       categoryId: categoryId || null,
       description: description || null,
       isActive,
+      warrantyDays: warrantyDays.trim() === "" ? null : Math.max(0, Math.floor(Number(warrantyDays) || 0)),
+      priceAtSale: type === "SERVICE" ? false : priceAtSale,
       variants: rows.map((r) => ({
         id: r.id,
         sku: r.sku || null,
@@ -291,6 +295,20 @@ export function ProductForm({
           <Field label="Description" className="md:col-span-2">
             <textarea className={inputClass} rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
           </Field>
+          {type !== "SERVICE" ? (
+            <>
+              <Field label="Warranty (days)" hint="Blank = the shop's default for the condition (Settings → Business) · 0 = none">
+                <input type="number" min={0} max={3650} className={inputClass} value={warrantyDays} onChange={(e) => setWarrantyDays(e.target.value)} placeholder="Shop default" />
+              </Field>
+              <label className="flex items-start gap-2 self-end pb-2 text-sm">
+                <input type="checkbox" className={`${checkboxClass} mt-0.5`} checked={priceAtSale} onChange={(e) => setPriceAtSale(e.target.checked)} />
+                <span>
+                  Price at sale — no fixed price; the price is typed at the POS each time
+                  <span className="block text-xs text-slate-500">For phones whose price keeps changing. The prices below are then only a guide.</span>
+                </span>
+              </label>
+            </>
+          ) : null}
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" className={checkboxClass} checked={isActive} onChange={(e) => setIsActive(e.target.checked)} /> Active
           </label>

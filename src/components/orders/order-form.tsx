@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { CustomerFields, type CustomerValue } from "@/components/customers/customer-fields";
-import { OrderItemsEditor, orderLinesPayload, orderLinesTotal, type OrderLineDraft } from "@/components/orders/order-items-editor";
+import { OrderItemsEditor, orderLinesMissingPrice, orderLinesPayload, orderLinesTotal, type OrderLineDraft } from "@/components/orders/order-items-editor";
 import { Button } from "@/components/ui/button";
 import { Field, inputClass, selectClass } from "@/components/ui/form";
 import { Icon } from "@/components/ui/icons";
@@ -44,6 +44,7 @@ export function OrderForm({
     setError(null);
     if (!customer.phone.trim() || !customer.name.trim()) return setError("Enter the customer's phone number and name");
     if (lines.length === 0) return setError(reserve ? "Add the items to reserve" : "Add the models to pre-order");
+    if (orderLinesMissingPrice(lines)) return setError("Type the price of every item marked “Enter price”");
     if (depositCents <= 0) return setError("Enter the deposit amount");
     if (depositCents > totalCents) return setError("The deposit is more than the total");
     if (!paymentMethodId) return setError("Choose how the deposit is paid");

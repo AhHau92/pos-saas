@@ -12,6 +12,7 @@ function findSaleForReceipt(db: TenantTx, where: { id: string } | { receiptToken
       customer: true,
       items: { orderBy: { id: "asc" } },
       payments: { orderBy: { createdAt: "asc" } },
+      exchangeRefund: { include: { sale: { select: { number: true } }, items: { include: { saleItem: true } }, paymentMethod: true } },
     },
   });
 }
@@ -57,8 +58,18 @@ type SaleWithReceiptRelations = {
     unitPriceCents: number;
     discountCents: number;
     totalCents: number;
+    warrantyUntil: Date | null;
   }[];
   payments: { methodName: string; amountCents: number; tenderedCents: number | null }[];
+  exchangeRefund: {
+    number: string;
+    totalCents: number;
+    exchangeCents: number;
+    methodName: string;
+    paymentMethod: { isExchange: boolean };
+    sale: { number: string };
+    items: { quantity: number; saleItem: { description: string; imei: string | null } }[];
+  } | null;
 };
 
 async function toReceiptData(db: TenantTx, sale: SaleWithReceiptRelations): Promise<ReceiptData> {
@@ -85,7 +96,18 @@ async function toReceiptData(db: TenantTx, sale: SaleWithReceiptRelations): Prom
       unitPriceCents: i.unitPriceCents,
       discountCents: i.discountCents,
       totalCents: i.totalCents,
+      warrantyUntil: i.warrantyUntil?.toISOString() ?? null,
     })),
+    exchange: sale.exchangeRefund
+      ? {
+          refundNumber: sale.exchangeRefund.number,
+          fromSaleNumber: sale.exchangeRefund.sale.number,
+          items: sale.exchangeRefund.items.map((x) => ({ description: x.saleItem.description, imei: x.saleItem.imei, quantity: x.quantity })),
+          creditCents: sale.exchangeRefund.totalCents,
+          paidBackCents: sale.exchangeRefund.totalCents - sale.exchangeRefund.exchangeCents,
+          paidBackMethod: sale.exchangeRefund.paymentMethod.isExchange ? null : sale.exchangeRefund.methodName,
+        }
+      : null,
     subtotalCents: sale.subtotalCents,
     discountCents: sale.discountCents,
     taxCents: sale.taxCents,

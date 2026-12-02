@@ -110,6 +110,8 @@ export type SaleDetail = {
     refundedCents: number;
     /** Who got the credit for the line (older sales: the cashier) */
     salesperson: string;
+    /** Last day of the warranty given with this line (null = none / sold before warranties were recorded) */
+    warrantyUntil: string | null;
   }[];
   payments: { id: string; methodName: string; amountCents: number; tenderedCents: number | null; reference: string | null }[];
   refunds: {
@@ -118,10 +120,15 @@ export type SaleDetail = {
     createdAt: string;
     methodName: string;
     totalCents: number;
+    /** Exchange: the part that paid for the replacement (no money moved for it), and that sale */
+    exchangeCents: number;
+    exchangeSale: { id: string; number: string } | null;
     reason: string | null;
     createdBy: string;
     items: { description: string; quantity: number; amountCents: number; disposition: string }[];
   }[];
+  /** This sale is a replacement: the refund of what was brought back, and its sale */
+  exchangeFrom: { refundNumber: string; saleId: string; saleNumber: string; creditCents: number; paidBackCents: number; paidBackMethod: string | null } | null;
   /** Trade-in taken as part payment (换购), if any */
   tradeIn: { id: string; number: string; creditCents: number } | null;
   /** E-receipt history, newest first */
@@ -139,8 +146,9 @@ export async function getSaleDetail(db: TenantTx, id: string): Promise<SaleDetai
       payments: { orderBy: { createdAt: "asc" } },
       refunds: {
         orderBy: { createdAt: "asc" },
-        include: { createdBy: true, items: { include: { saleItem: true } } },
+        include: { createdBy: true, items: { include: { saleItem: true } }, exchangeSale: { select: { id: true, number: true } } },
       },
+      exchangeRefund: { include: { sale: { select: { id: true, number: true } }, paymentMethod: true } },
       receiptEmails: { orderBy: { createdAt: "desc" }, take: 20, include: { sentBy: true } },
       tradeIn: { select: { id: true, number: true, totalCents: true } },
     },
@@ -185,6 +193,7 @@ export async function getSaleDetail(db: TenantTx, id: string): Promise<SaleDetai
       refundedQuantity: i.refundedQuantity,
       refundedCents: i.refundedCents,
       salesperson: i.salesperson?.name ?? s.cashier.name,
+      warrantyUntil: i.warrantyUntil?.toISOString() ?? null,
     })),
     payments: s.payments.map((p) => ({
       id: p.id,
@@ -199,6 +208,8 @@ export async function getSaleDetail(db: TenantTx, id: string): Promise<SaleDetai
       createdAt: r.createdAt.toISOString(),
       methodName: r.methodName,
       totalCents: r.totalCents,
+      exchangeCents: r.exchangeCents,
+      exchangeSale: r.exchangeSale ? { id: r.exchangeSale.id, number: r.exchangeSale.number } : null,
       reason: r.reason,
       createdBy: r.createdBy.name,
       items: r.items.map((ri) => ({
@@ -209,6 +220,16 @@ export async function getSaleDetail(db: TenantTx, id: string): Promise<SaleDetai
       })),
     })),
     tradeIn: s.tradeIn ? { id: s.tradeIn.id, number: s.tradeIn.number, creditCents: s.tradeIn.totalCents } : null,
+    exchangeFrom: s.exchangeRefund
+      ? {
+          refundNumber: s.exchangeRefund.number,
+          saleId: s.exchangeRefund.sale.id,
+          saleNumber: s.exchangeRefund.sale.number,
+          creditCents: s.exchangeRefund.totalCents,
+          paidBackCents: s.exchangeRefund.totalCents - s.exchangeRefund.exchangeCents,
+          paidBackMethod: s.exchangeRefund.paymentMethod.isExchange ? null : s.exchangeRefund.methodName,
+        }
+      : null,
     receiptEmails: s.receiptEmails.map((e) => ({
       id: e.id,
       toEmail: e.toEmail,
@@ -224,4 +245,22 @@ export async function getSaleDetail(db: TenantTx, id: string): Promise<SaleDetai
 export async function getSaleOutletId(db: TenantTx, id: string): Promise<string | null> {
   const sale = await db.sale.findUnique({ where: { id }, select: { outletId: true } });
   return sale?.outletId ?? null;
+}
+
+export type LastSoldPrice = { unitPriceCents: number; soldAt: string; outletCode: string; number: string };
+
+/** POS guide for products without a fixed price: what the latest one sold for (after discount). */
+export async function lastSoldPrice(db: TenantTx, variantId: string): Promise<LastSoldPrice | null> {
+  const item = await db.saleItem.findFirst({
+    where: { variantId, quantity: { gt: 0 }, sale: { kind: "RETAIL" } },
+    include: { sale: { include: { outlet: true } } },
+    orderBy: { sale: { createdAt: "desc" } },
+  });
+  if (!item) return null;
+  return {
+    unitPriceCents: Math.round(item.totalCents / item.quantity),
+    soldAt: item.sale.createdAt.toISOString(),
+    outletCode: item.sale.outlet.code,
+    number: item.sale.number,
+  };
 }

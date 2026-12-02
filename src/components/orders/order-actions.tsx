@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { OrderItemsEditor, orderLinesPayload, orderLinesTotal, type OrderLineDraft } from "@/components/orders/order-items-editor";
+import { OrderItemsEditor, orderLinesMissingPrice, orderLinesPayload, orderLinesTotal, type OrderLineDraft } from "@/components/orders/order-items-editor";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Field, inputClass, selectClass } from "@/components/ui/form";
 import { Icon } from "@/components/ui/icons";
@@ -105,6 +105,7 @@ export function OrderActions({
   async function saveChange() {
     setError(null);
     if (lines.length === 0) return setError(`A ${label.toLowerCase()} needs at least one item — cancel it instead`);
+    if (orderLinesMissingPrice(lines)) return setError("Type the price of every item marked “Enter price”");
     const total = orderLinesTotal(lines);
     if (total < depositCents) return setError(`The deposit paid (${money(depositCents)}) is more than the new total (${money(total)})`);
     setBusy(true);

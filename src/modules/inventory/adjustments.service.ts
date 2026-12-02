@@ -6,10 +6,11 @@ import { assertCan, assertWorksAt, type ServiceContext } from "@/lib/service-con
 import { centsSchema, emptyToNull, idSchema, optionalText, parseInput } from "@/lib/validation";
 import { parseIdentifierInput } from "./imei";
 import { findUnitByIdentifier } from "./inventory.queries";
-import { changeUnitStatus, changeUnitVariant, getUnitOutletId, issueStock, receiveStock, type DocumentRef } from "./stock.service";
+import { changeUnitStatus, changeUnitVariant, getUnitOutletId, issueStock, receiveStock, setUnitCost, type DocumentRef } from "./stock.service";
 
 export const ADJUSTMENT_REASONS = ["OPENING_STOCK", "STOCK_COUNT", "DAMAGED", "LOST", "FOUND", "REPAIRED", "REPAIR", "HOLD", "SKU_CHANGE", "OTHER"] as const;
-export type AdjustmentReasonValue = (typeof ADJUSTMENT_REASONS)[number];
+/** COST_CHANGE documents are made only by "Change cost" (changeUnitCost) */
+export type AdjustmentReasonValue = (typeof ADJUSTMENT_REASONS)[number] | "COST_CHANGE";
 
 export const ADJUSTMENT_REASON_LABELS: Record<AdjustmentReasonValue, string> = {
   OPENING_STOCK: "Opening stock",
@@ -21,6 +22,7 @@ export const ADJUSTMENT_REASON_LABELS: Record<AdjustmentReasonValue, string> = {
   REPAIR: "Sent to / back from repair",
   HOLD: "On hold / released",
   SKU_CHANGE: "Model / condition changed",
+  COST_CHANGE: "Cost changed",
   OTHER: "Other",
 };
 
@@ -202,4 +204,33 @@ export async function createAdjustment(ctx: ServiceContext, input: unknown): Pro
     },
     { timeout: 30000, maxWait: 10000 },
   );
+}
+
+const unitCostSchema = z.object({
+  stockUnitId: idSchema,
+  costCents: centsSchema,
+  /** Why — kept on the adjustment and the unit's history (e.g. "supplier price protection") */
+  reason: z.string().trim().min(1, "Say why the cost changes").max(200),
+});
+
+/**
+ * Change cost of one IMEI unit we still have (not sold / written off / returned / in transit): an ADJ- document
+ * (reason COST_CHANGE). Needs stock adjustments and cost access (reports.view). See docs/04-business-flows.md §25.
+ */
+export async function changeUnitCost(
+  ctx: ServiceContext,
+  input: unknown,
+): Promise<{ id: string; number: string; fromCents: number; toCents: number }> {
+  assertCan(ctx, "inventory.adjust");
+  assertCan(ctx, "reports.view");
+  const data = parseInput(unitCostSchema, input);
+  return ctx.db.$transaction(async (tx) => {
+    const outletId = await getUnitOutletId(tx, data.stockUnitId);
+    const outlet = await tx.outlet.findUnique({ where: { id: outletId } });
+    if (!outlet) throw new NotFoundError("Outlet not found");
+    assertWorksAt(ctx, outlet.id, outlet.code);
+    const doc = await createAdjustmentDocument(tx, { outletId, reason: "COST_CHANGE", note: data.reason, userId: ctx.userId });
+    const changed = await setUnitCost(tx, { stockUnitId: data.stockUnitId, costCents: data.costCents, ref: doc, userId: ctx.userId, note: data.reason });
+    return { id: doc.id, number: doc.number, ...changed };
+  });
 }

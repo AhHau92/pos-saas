@@ -10,7 +10,16 @@ import { can } from "@/lib/auth/permissions";
 import { formatMoney } from "@/lib/money";
 import { firstParam, type SearchParams } from "@/lib/page";
 import { formatDate, formatDateTime } from "@/lib/time";
-import { findCreditPaymentMethod, getInvoiceInfo, getReceiptShare, getSaleDetail, INVOICE_STATUS_LABELS, listPaymentMethods } from "@/modules/sales";
+import {
+  findCreditPaymentMethod,
+  getInvoiceInfo,
+  getReceiptShare,
+  getSaleDetail,
+  INVOICE_STATUS_LABELS,
+  listPaymentMethods,
+  warrantyState,
+  warrantyText,
+} from "@/modules/sales";
 import { ReceiptPanel } from "./receipt-panel";
 import { RefundPanel } from "./refund-panel";
 import { worksAt } from "@/lib/service-context";
@@ -69,9 +78,16 @@ export default async function SaleDetailPage({ params, searchParams }: { params:
               </a>
             </div>
           ) : (
-            <a href={`/receipt/${sale.id}?print=1`} target="_blank" rel="noreferrer" className={buttonClass("secondary")}>
-              <Icon name="printer" className="h-4 w-4" /> {sale.printCount > 0 ? "Reprint receipt" : "Print receipt"}
-            </a>
+            <div className="flex flex-wrap gap-2">
+              {canRefund && can(ctx.access, "pos.sell") && worksAt(ctx, sale.outlet.id) ? (
+                <Link href={`/pos?exchange=${encodeURIComponent(sale.number)}`} className={buttonClass("secondary")}>
+                  <Icon name="transfer" className="h-4 w-4" /> Exchange at the POS
+                </Link>
+              ) : null}
+              <a href={`/receipt/${sale.id}?print=1`} target="_blank" rel="noreferrer" className={buttonClass("secondary")}>
+                <Icon name="printer" className="h-4 w-4" /> {sale.printCount > 0 ? "Reprint receipt" : "Print receipt"}
+              </a>
+            </div>
           )
         }
       />
@@ -167,6 +183,11 @@ export default async function SaleDetailPage({ params, searchParams }: { params:
                     {i.sku}
                     {soldByOthers ? ` · sold by ${i.salesperson}` : ""}
                   </div>
+                  {i.warrantyUntil ? (
+                    <div className={`text-xs ${warrantyState(i.warrantyUntil).state === "ACTIVE" ? "text-emerald-700" : "text-slate-500"}`}>
+                      Warranty until {formatDate(i.warrantyUntil)} · {warrantyText(warrantyState(i.warrantyUntil))}
+                    </div>
+                  ) : null}
                 </Td>
                 <Td>
                   {i.stockUnitId ? (
@@ -232,6 +253,18 @@ export default async function SaleDetailPage({ params, searchParams }: { params:
               </li>
             ))}
           </ul>
+          {sale.exchangeFrom ? (
+            <div className="border-t border-slate-100 px-5 py-2.5 text-sm">
+              Exchange: brought back from{" "}
+              <Link href={`/sales/${sale.exchangeFrom.saleId}`} className="font-medium text-indigo-600 hover:underline">
+                {sale.exchangeFrom.saleNumber}
+              </Link>{" "}
+              ({sale.exchangeFrom.refundNumber}, {money(sale.exchangeFrom.creditCents)})
+              {sale.exchangeFrom.paidBackCents > 0
+                ? ` · ${money(sale.exchangeFrom.paidBackCents)} paid back${sale.exchangeFrom.paidBackMethod ? ` (${sale.exchangeFrom.paidBackMethod})` : ""}`
+                : ""}
+            </div>
+          ) : null}
           {sale.tradeIn ? (
             <div className="border-t border-slate-100 px-5 py-2.5 text-sm">
               <Link href={`/trade-ins/${sale.tradeIn.id}`} className="font-medium text-indigo-600 hover:underline">
@@ -260,9 +293,19 @@ export default async function SaleDetailPage({ params, searchParams }: { params:
                     <span className="tabular-nums text-rose-600">−{money(r.totalCents)}</span>
                   </div>
                   <div className="text-xs text-slate-500">
-                    {formatDateTime(r.createdAt)} · {r.methodName} · by {r.createdBy}
+                    {formatDateTime(r.createdAt)} · {r.exchangeCents > 0 && r.exchangeCents === r.totalCents ? "Exchange" : r.methodName} · by {r.createdBy}
                     {r.reason ? ` · ${r.reason}` : ""}
                   </div>
+                  {r.exchangeSale ? (
+                    <div className="text-xs text-slate-600">
+                      Exchanged:{" "}
+                      <Link href={`/sales/${r.exchangeSale.id}`} className="text-indigo-600 hover:underline">
+                        {r.exchangeSale.number}
+                      </Link>{" "}
+                      used {money(r.exchangeCents)}
+                      {r.totalCents > r.exchangeCents ? ` · ${money(r.totalCents - r.exchangeCents)} paid back (${r.methodName})` : ""}
+                    </div>
+                  ) : null}
                   <ul className="mt-1 text-xs text-slate-600">
                     {r.items.map((ri, index) => (
                       <li key={index}>

@@ -83,6 +83,8 @@ enum MovementType {
   SUPPLIER_REPLACEMENT
   /// IMEI moved to another model / condition (−1 old SKU, +1 new SKU)
   SKU_CHANGE
+  /// Cost of a unit corrected (quantity 0; unitCostCents = the new cost)
+  COST_CHANGE
 }
 
 enum DocumentType {
@@ -137,6 +139,8 @@ enum AdjustmentReason {
   REPAIR
   /// Put on hold / released
   HOLD
+  /// Cost of an IMEI unit corrected (wrong cost received, supplier price protection)
+  COST_CHANGE
   OTHER
 }
 
@@ -234,6 +238,12 @@ model BusinessProfile {
   repairWarrantyDays        Int     @default(90)
   /// Repairs: terms printed on the repair ticket (empty = the built-in Singapore wording)
   repairTerms               String?
+  /// Warranty on what is sold, in days (0 = none), by condition — a product can have its own
+  warrantyNewDays           Int     @default(365)
+  warrantyUsedDays          Int     @default(30)
+  warrantyRefurbishedDays   Int     @default(90)
+  /// Quantity items (accessories)
+  warrantyAccessoryDays     Int     @default(0)
   updatedAt         DateTime @updatedAt
 }
 
@@ -290,6 +300,7 @@ model Outlet {
   repairLines    RepairLine[]
   expenses       Expense[]
   customerPayments CustomerPayment[]
+  stocktakes     Stocktake[]
 }
 
 /// What a group of staff may do. "Owner" (isOwner) can do everything and cannot be changed; the others are
@@ -366,6 +377,10 @@ model User {
   intercompanyInvoicesCreated IntercompanyInvoice[] @relation("IntercompanyInvoiceCreatedBy")
   intercompanyInvoicesVoided  IntercompanyInvoice[] @relation("IntercompanyInvoiceVoidedBy")
   customerPaymentsVoided  CustomerPayment[] @relation("CustomerPaymentVoidedBy")
+  stocktakesCreated   Stocktake[]         @relation("StocktakeCreatedBy")
+  stocktakesClosed    Stocktake[]         @relation("StocktakeClosedBy")
+  stocktakeScans      StocktakeScan[]     @relation("StocktakeScannedBy")
+  stocktakeCounts     StocktakeCount[]    @relation("StocktakeCountedBy")
   /// Outlets this user works at (ignored when allOutlets)
   outlets             UserOutlet[]
 }
@@ -416,6 +431,10 @@ model Product {
   isActive    Boolean          @default(true)
   /// Created by the system (e.g. "Repair service"): not offered in product search, used only by its feature
   isSystem    Boolean          @default(false)
+  /// Warranty in days for this product (null = the shop's default for its condition; 0 = none)
+  warrantyDays Int?
+  /// No fixed price: the price is typed when it is sold (phone prices keep changing)
+  priceAtSale Boolean          @default(false)
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
   variants    ProductVariant[]
@@ -456,6 +475,7 @@ model ProductVariant {
   orderItems         CustomerOrderItem[]
   repairLines        RepairLine[]
   supplierReturnItems SupplierReturnItem[]
+  stocktakeCounts    StocktakeCount[]
 
   @@index([productId])
 }
@@ -511,6 +531,7 @@ model StockUnit {
   orders        CustomerOrder[]
   orderItems    CustomerOrderItem[]
   supplierReturnItems SupplierReturnItem[]
+  stocktakeScans StocktakeScan[]
 
   @@index([variantId, outletId, status])
   @@index([outletId, status])
@@ -575,6 +596,123 @@ model StockAdjustment {
   createdById String
   createdBy   User             @relation(fields: [createdById], references: [id])
   createdAt   DateTime         @default(now())
+  /// The stocktake whose differences this adjustment records
+  stocktake   Stocktake?
+}
+
+enum StocktakeStatus {
+  COUNTING
+  COMPLETED
+  CANCELLED
+}
+
+enum StocktakeLineKind {
+  /// Expected at the outlet (in stock / reserved / on hold / faulty) but not scanned
+  MISSING
+  /// Scanned but not expected there (not in the system, at another outlet, sold, written off …)
+  EXTRA
+  /// Quantity item counted ≠ system
+  QUANTITY
+}
+
+/// Stock count of one outlet (ST-…): staff scan IMEIs and count accessories; a manager completes it and the
+/// differences become one stock adjustment (reason STOCK_COUNT). Owned by inventory. See docs/04-business-flows.md §22.
+model Stocktake {
+  id               String           @id @default(cuid())
+  number           String           @unique
+  outletId         String
+  outlet           Outlet           @relation(fields: [outletId], references: [id])
+  /// = outletId while counting: one count at a time per outlet
+  countingOutletId String?          @unique
+  status           StocktakeStatus  @default(COUNTING)
+  /// What is counted: IMEI / serial items, quantity items (accessories), or both
+  countSerialized  Boolean          @default(true)
+  countQuantity    Boolean          @default(true)
+  /// Only this category / brand (null = all)
+  categoryId       String?
+  brandId          String?
+  /// Snapshot of what is counted, e.g. "IMEI items · Apple"
+  scopeLabel       String
+  note             String?
+  createdById      String
+  createdBy        User             @relation("StocktakeCreatedBy", fields: [createdById], references: [id])
+  createdAt        DateTime         @default(now())
+  /// Completed or cancelled by / at
+  closedById       String?
+  closedBy         User?            @relation("StocktakeClosedBy", fields: [closedById], references: [id])
+  closedAt         DateTime?
+  closingNote      String?
+  /// The adjustment with the differences (null when nothing changed)
+  adjustmentId     String?          @unique
+  adjustment       StockAdjustment? @relation(fields: [adjustmentId], references: [id])
+  /// Totals when completed (snapshot)
+  summary          Json?
+  scans            StocktakeScan[]
+  counts           StocktakeCount[]
+  lines            StocktakeLine[]
+
+  @@index([outletId, createdAt])
+  @@index([status])
+}
+
+/// One scanned IMEI / serial number (a unit is counted once, whichever of its numbers was scanned)
+model StocktakeScan {
+  id          String     @id @default(cuid())
+  stocktakeId String
+  stocktake   Stocktake  @relation(fields: [stocktakeId], references: [id], onDelete: Cascade)
+  /// As scanned (normalised)
+  identifier  String
+  /// The unit it belongs to (null = not in the system)
+  stockUnitId String?
+  stockUnit   StockUnit? @relation(fields: [stockUnitId], references: [id])
+  /// What the system said when it was scanned (COUNTED, NOT_IN_SYSTEM, OTHER_OUTLET …)
+  result      String
+  scannedById String
+  scannedBy   User       @relation("StocktakeScannedBy", fields: [scannedById], references: [id])
+  createdAt   DateTime   @default(now())
+
+  @@unique([stocktakeId, identifier])
+  @@unique([stocktakeId, stockUnitId])
+}
+
+/// Counted quantity of an accessory (quantity item)
+model StocktakeCount {
+  id          String         @id @default(cuid())
+  stocktakeId String
+  stocktake   Stocktake      @relation(fields: [stocktakeId], references: [id], onDelete: Cascade)
+  variantId   String
+  variant     ProductVariant @relation(fields: [variantId], references: [id])
+  countedQty  Int
+  /// Quantity in the system when it was counted: counted − this is applied to the stock at completion
+  systemQty   Int
+  countedById String
+  countedBy   User           @relation("StocktakeCountedBy", fields: [countedById], references: [id])
+  updatedAt   DateTime       @updatedAt
+
+  @@unique([stocktakeId, variantId])
+}
+
+/// Result of a completed stocktake, one line per missing / extra unit and per accessory difference (snapshot)
+model StocktakeLine {
+  id          String            @id @default(cuid())
+  stocktakeId String
+  stocktake   Stocktake         @relation(fields: [stocktakeId], references: [id], onDelete: Cascade)
+  kind        StocktakeLineKind
+  stockUnitId String?
+  identifier  String?
+  variantId   String?
+  /// Model / SKU (snapshot)
+  description String
+  /// What the system said, e.g. "In stock", "At TPY · In stock", "Not in the system"
+  detail      String?
+  systemQty   Int?
+  countedQty  Int?
+  /// What was done: WRITTEN_OFF, ON_HOLD, KEPT, ADDED, ADDED_BACK, ADJUSTED, NONE
+  action      String
+  /// Stock value of the change (+ added, − written off / removed)
+  valueCents  Int               @default(0)
+
+  @@index([stocktakeId])
 }
 
 // ───────────── ③ Purchasing ─────────────
@@ -887,6 +1025,8 @@ model PaymentMethod {
   isDeposit Boolean   @default(false)
   /// System method "On account": the part of a B2B invoice the company pays later (created automatically)
   isCredit  Boolean   @default(false)
+  /// System method "Exchange": the value of returned goods used to pay for the replacement (created automatically)
+  isExchange Boolean  @default(false)
   isActive  Boolean   @default(true)
   /// Non-cash: check the day's total against the terminal / bank when the drawer is closed (settlement)
   settleAtClose Boolean @default(true)
@@ -955,7 +1095,9 @@ model Sale {
   items         SaleItem[]
   payments      Payment[]
   paymentAllocations PaymentAllocation[]
-  refunds       Refund[]
+  refunds       Refund[]   @relation("SaleRefunds")
+  /// Exchange: the refund of the goods that were brought back for this sale
+  exchangeRefund Refund?   @relation("ExchangeSale")
   receiptEmails ReceiptEmail[]
   /// Trade-in used as part payment (换购)
   tradeIn       TradeIn?
@@ -1039,6 +1181,10 @@ model SaleItem {
   unitCostCents    Int            @default(0)
   refundedQuantity Int            @default(0)
   refundedCents    Int            @default(0)
+  /// Warranty given with this line (snapshot of the product / condition setting at sale time)
+  warrantyDays     Int?
+  /// Last day of the warranty (start of that day in the business time zone)
+  warrantyUntil    DateTime?
   /// Who gets the credit for this line (sales by staff / commission); default the cashier
   salespersonId    String?
   salesperson      User?          @relation("SaleItemSalesperson", fields: [salespersonId], references: [id])
@@ -1070,7 +1216,7 @@ model Refund {
   id              String        @id @default(cuid())
   number          String        @unique
   saleId          String
-  sale            Sale          @relation(fields: [saleId], references: [id])
+  sale            Sale          @relation("SaleRefunds", fields: [saleId], references: [id])
   /// Outlet where the refund happened (returned goods go here)
   outletId        String
   outlet          Outlet        @relation(fields: [outletId], references: [id])
@@ -1086,6 +1232,11 @@ model Refund {
   /// Cash drawer session it was paid from (cash refunds)
   cashSessionId   String?
   cashSession     CashSession?  @relation(fields: [cashSessionId], references: [id])
+  /// Exchange: the sale of the replacement, paid (partly) with this refund
+  exchangeSaleId  String?       @unique
+  exchangeSale    Sale?         @relation("ExchangeSale", fields: [exchangeSaleId], references: [id])
+  /// Exchange: the part of totalCents used for the replacement; the rest is paid back with paymentMethod
+  exchangeCents   Int           @default(0)
 
   @@index([saleId])
   @@index([cashSessionId])

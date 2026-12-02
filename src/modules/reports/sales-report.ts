@@ -10,6 +10,7 @@
 import type { TenantTx } from "@/lib/db/tenant";
 import { REPAIR_SERVICE_SKU } from "@/lib/system-skus";
 import { toDateInputValue } from "@/lib/time";
+import { EXCHANGE_METHOD_NAME } from "@/modules/sales";
 import { SALES_TYPE_LABELS, SALES_TYPES, salesTypeOf, type SalesType } from "./sales-types";
 import { outletWhere, type OutletFilter } from "@/lib/outlet-filter";
 
@@ -165,6 +166,7 @@ export async function getSalesReport(db: TenantTx, filter: ReportFilter): Promis
         createdAt: true,
         methodName: true,
         totalCents: true,
+        exchangeCents: true,
         sale: { select: { cashier: { select: { name: true } } } },
         items: {
           select: {
@@ -294,9 +296,17 @@ export async function getSalesReport(db: TenantTx, filter: ReportFilter): Promis
     methodMap.set(p.methodName, m);
   }
   for (const r of refunds) {
-    const m = methodMap.get(r.methodName) ?? { receivedCents: 0, refundedCents: 0 };
-    m.refundedCents += r.totalCents;
-    methodMap.set(r.methodName, m);
+    // an exchange: the part used for the replacement went back as "Exchange" (it was received as "Exchange" on the new sale)
+    const parts: [string, number][] = [
+      [r.methodName, r.totalCents - r.exchangeCents],
+      [EXCHANGE_METHOD_NAME, r.exchangeCents],
+    ];
+    for (const [name, cents] of parts) {
+      if (cents <= 0) continue;
+      const m = methodMap.get(name) ?? { receivedCents: 0, refundedCents: 0 };
+      m.refundedCents += cents;
+      methodMap.set(name, m);
+    }
   }
 
   const deposits = {

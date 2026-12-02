@@ -12,13 +12,15 @@ import { listSalespeople } from "@/modules/users";
 import { cashSessionFor } from "./cash.service";
 import { resolveSaleCustomer, saleCustomerSchema } from "./customers.service";
 import { completeOrderCollection, prepareOrderCollection } from "./orders.service";
-import { ensureDepositPaymentMethod, ensureTradeInPaymentMethod } from "./payment-methods.service";
+import { exchangeInputSchema, prepareExchange, recordExchangeRefund } from "./exchange.service";
+import { ensureDepositPaymentMethod, ensureExchangePaymentMethod, ensureTradeInPaymentMethod, loadTenderMethod } from "./payment-methods.service";
 import { completeRepairCollection, prepareRepairCollection } from "./repairs.service";
 import { allocatePayments, priceLines } from "./pricing";
 import { buildReceiptHeader } from "./receipt";
 import { newReceiptToken } from "./receipt.service";
 import { tradeInTotal } from "./tradein";
 import { recordTradeIn, tradeInInputSchema } from "./tradein.service";
+import { warrantyDaysFor, warrantyUntil } from "./warranty";
 
 const checkoutSchema = z.object({
   lines: z
@@ -53,20 +55,33 @@ const checkoutSchema = z.object({
   orderId: idSchema.optional().nullable(),
   /** Optional: collect a repair job — its "Repair service" line is sold at the job's charge */
   repairId: idSchema.optional().nullable(),
+  /** Optional: exchange — what the customer brings back pays for this sale (warranty / change of mind) */
+  exchange: exchangeInputSchema.optional().nullable(),
   notes: optionalText(500),
 });
+
+export type CheckoutResult = {
+  id: string;
+  number: string;
+  tradeIn: { id: string; number: string } | null;
+  /** Exchange: the refund of what was brought back, and what was paid back to the customer */
+  exchange: { refundNumber: string; creditCents: number; paidBackCents: number; paidBackMethod: string | null } | null;
+};
 
 /**
  * POS checkout. One transaction: validate → price → allocate payments → number → stock out → save.
  * See docs/04-business-flows.md §3.
  */
-export async function checkout(
-  ctx: ServiceContext,
-  input: unknown,
-): Promise<{ id: string; number: string; tradeIn: { id: string; number: string } | null }> {
+export async function checkout(ctx: ServiceContext, input: unknown): Promise<CheckoutResult> {
   assertCan(ctx, "pos.sell");
   const data = parseInput(checkoutSchema, input);
   if (data.tradeIn) assertCan(ctx, "tradeins.create");
+  if (data.exchange) {
+    assertCan(ctx, "sales.refund");
+    if (data.tradeIn || data.orderId || data.repairId) {
+      throw new ValidationError("Do the exchange on its own sale (without a trade-in, order or repair)");
+    }
+  }
   const tradeInCredit = data.tradeIn ? tradeInTotal(data.tradeIn.devices) : 0;
 
   const unitIds = data.lines.map((l) => l.stockUnitId).filter((id): id is string => Boolean(id));
@@ -92,6 +107,12 @@ export async function checkout(
         }
       }
 
+      // exchange: what is brought back and what it is worth (refund rules), checked before pricing
+      const exchange = data.exchange ? await prepareExchange(tx, ctx, data.exchange) : null;
+      if (exchange && unitIds.some((id) => exchange.stockUnitIds.includes(id))) {
+        throw new ValidationError("A phone that is brought back cannot be the replacement too");
+      }
+
       const variantIds = [...new Set(data.lines.map((l) => l.variantId))];
       const variants = await tx.productVariant.findMany({
         where: { id: { in: variantIds } },
@@ -105,6 +126,10 @@ export async function checkout(
         if (!v || !v.isActive || !v.product.isActive) throw new ValidationError(`Line ${index + 1}: product not available`);
         if (v.product.isSystem && v.id !== repair?.variantId) {
           throw new ValidationError(`Line ${index + 1}: ${v.product.name} is sold only through its repair job (Repairs → Collect at POS)`);
+        }
+        // no fixed price: the cashier must type it (an order being collected keeps its agreed prices)
+        if (v.product.priceAtSale && line.unitPriceCents === 0 && !data.orderId) {
+          throw new ValidationError(`Line ${index + 1}: enter the price of ${v.product.name}`);
         }
         if (v.product.type === "SERIALIZED") {
           if (!line.stockUnitId) throw new ValidationError(`Line ${index + 1}: choose the IMEI / serial number`);
@@ -130,10 +155,17 @@ export async function checkout(
       if (tradeInCredit + depositCredit > totals.totalCents) {
         throw new ValidationError("The deposit and trade-in are more than this sale — check the prices, or cancel the order and refund");
       }
-      const dueCents = totals.totalCents - tradeInCredit - depositCredit;
+      // exchange credit pays what is left; a cheaper replacement → the rest goes back to the customer
+      const beforeExchange = totals.totalCents - tradeInCredit - depositCredit;
+      const exchangeUsed = exchange ? Math.min(exchange.creditCents, beforeExchange) : 0;
+      const exchangePaidBack = exchange ? exchange.creditCents - exchangeUsed : 0;
+      if (exchangePaidBack > 0 && !data.exchange?.refundMethodId) throw new ValidationError("Choose how the difference is paid back to the customer");
+      const payBack = exchangePaidBack > 0 ? await loadTenderMethod(tx, data.exchange!.refundMethodId!) : null;
+      if (exchangePaidBack > 0 && data.payments.length > 0) throw new ValidationError("Nothing is due — the difference goes back to the customer");
+      const dueCents = beforeExchange - exchangeUsed;
 
       const methodIds = [...new Set(data.payments.map((p) => p.paymentMethodId))];
-      const methods = await tx.paymentMethod.findMany({ where: { id: { in: methodIds }, isActive: true, isTradeIn: false, isDeposit: false, isCredit: false } });
+      const methods = await tx.paymentMethod.findMany({ where: { id: { in: methodIds }, isActive: true, isTradeIn: false, isDeposit: false, isCredit: false, isExchange: false } });
       const methodById = new Map(methods.map((m) => [m.id, m]));
       if (methods.length !== methodIds.length) throw new ValidationError("Unknown or inactive payment method");
       const allocation =
@@ -158,6 +190,7 @@ export async function checkout(
         (await resolveSaleCustomer(tx, data.customer, receiptEmail)) ??
         order?.customerId ??
         repair?.customerId ??
+        exchange?.customerId ??
         null;
       const number = await nextSaleNumber(tx, outlet.code);
       const sale = await tx.sale.create({
@@ -172,7 +205,7 @@ export async function checkout(
           discountCents: totals.discountCents,
           taxCents: totals.taxCents,
           totalCents: totals.totalCents,
-          paidCents: allocation.paidCents + tradeInCredit + depositCredit,
+          paidCents: allocation.paidCents + tradeInCredit + depositCredit + exchangeUsed,
           changeCents: allocation.changeCents,
           taxRateBps: tax.taxRateBps,
           taxInclusive: tax.taxInclusive,
@@ -186,6 +219,12 @@ export async function checkout(
         },
       });
       const ref: DocumentRef = { refType: "SALE", refId: sale.id, refNo: number };
+
+      // the goods come back first (an accessory brought back can be sold again in this sale)
+      const exchangeRefund =
+        exchange && data.exchange
+          ? await recordExchangeRefund(tx, ctx, data.exchange, { prepared: exchange, usedCents: exchangeUsed, payBack, newSale: { id: sale.id, number } })
+          : null;
 
       for (let i = 0; i < data.lines.length; i++) {
         const line = data.lines[i];
@@ -202,6 +241,8 @@ export async function checkout(
         });
         // the repair line keeps the job's text and its real cost (parts + outside repairer) for profit reports
         const repairLine = repair !== null && line.variantId === repair.variantId;
+        const variant = variantById.get(line.variantId)!;
+        const warrantyDays = repairLine ? null : warrantyDaysFor(variant.product, variant.condition, profile);
         await tx.saleItem.create({
           data: {
             saleId: sale.id,
@@ -216,6 +257,8 @@ export async function checkout(
             taxCents: priced.taxCents,
             totalCents: priced.totalCents,
             unitCostCents: repairLine ? repair.costCents : issued.unitCostCents,
+            warrantyDays,
+            warrantyUntil: warrantyDays ? warrantyUntil(sale.createdAt, warrantyDays) : null,
             salespersonId: line.salespersonId ?? ctx.userId,
           },
         });
@@ -262,6 +305,20 @@ export async function checkout(
         await completeOrderCollection(tx, order.id, sale.id);
       }
 
+      if (exchange && exchangeRefund && exchangeUsed > 0) {
+        const method = await ensureExchangePaymentMethod(tx);
+        await tx.payment.create({
+          data: {
+            saleId: sale.id,
+            paymentMethodId: method.id,
+            methodName: method.name,
+            amountCents: exchangeUsed,
+            tenderedCents: null,
+            reference: `${exchangeRefund.number} · ${exchange.saleNumber}`,
+          },
+        });
+      }
+
       if (allocation.payments.length > 0) {
         await tx.payment.createMany({
           data: allocation.payments.map((p) => ({
@@ -274,7 +331,15 @@ export async function checkout(
           })),
         });
       }
-      return { id: sale.id, number, tradeIn };
+      return {
+        id: sale.id,
+        number,
+        tradeIn,
+        exchange:
+          exchange && exchangeRefund
+            ? { refundNumber: exchangeRefund.number, creditCents: exchange.creditCents, paidBackCents: exchangeRefund.paidBackCents, paidBackMethod: payBack?.name ?? null }
+            : null,
+      };
     },
     { timeout: 30000, maxWait: 10000 },
   );

@@ -47,6 +47,12 @@ export const UNIT_TRANSITIONS: Record<UnitStatus, readonly UnitStatus[]> = {
 /** Units physically at the outlet and still ours, but not for sale */
 export const NOT_FOR_SALE: readonly UnitStatus[] = ["RESERVED", "IN_REPAIR", "ON_HOLD", "DEFECTIVE"];
 
+/**
+ * Units still ours at an outlet whose cost may be corrected (wrong cost received, supplier price protection).
+ * Not after they are sold / written off / returned to the supplier, and not while in transit (transfers only).
+ */
+export const COST_CHANGEABLE: readonly UnitStatus[] = ["IN_STOCK", ...NOT_FOR_SALE];
+
 /** Why a unit is on hold (StockUnit.statusNote starts with the label) */
 export const HOLD_REASONS = [
   { value: "INSPECTION", label: "Waiting for inspection / testing" },

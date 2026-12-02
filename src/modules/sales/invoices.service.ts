@@ -19,6 +19,7 @@ import { listSalespeople } from "@/modules/users";
 import { cashSessionFor, lockOpenCashSession } from "./cash.service";
 import { normalizePhone } from "./customers.service";
 import { allocateCustomerPayment, type BillTo } from "./invoices";
+import { warrantyDaysFor, warrantyUntil } from "./warranty";
 import { ensureCreditPaymentMethod } from "./payment-methods.service";
 import { priceLines } from "./pricing";
 import { buildReceiptHeader } from "./receipt";
@@ -162,6 +163,7 @@ export async function createInvoice(ctx: ServiceContext, input: unknown): Promis
       data.lines.forEach((line, index) => {
         const v = variantById.get(line.variantId);
         if (!v || !v.isActive || !v.product.isActive || v.product.isSystem) throw new ValidationError(`Line ${index + 1}: product not available`);
+        if (v.product.priceAtSale && line.unitPriceCents === 0) throw new ValidationError(`Line ${index + 1}: enter the price of ${v.product.name}`);
         if (v.product.type === "SERIALIZED") {
           if (!line.stockUnitId) throw new ValidationError(`Line ${index + 1}: scan the IMEI / serial number`);
           if (line.quantity !== 1) throw new ValidationError(`Line ${index + 1}: one line per IMEI`);
@@ -179,7 +181,7 @@ export async function createInvoice(ctx: ServiceContext, input: unknown): Promis
 
       // paid now (no change is given on an invoice); the rest goes on account
       const methodIds = [...new Set(data.payments.map((p) => p.paymentMethodId))];
-      const methods = await tx.paymentMethod.findMany({ where: { id: { in: methodIds }, isActive: true, isTradeIn: false, isDeposit: false, isCredit: false } });
+      const methods = await tx.paymentMethod.findMany({ where: { id: { in: methodIds }, isActive: true, isTradeIn: false, isDeposit: false, isCredit: false, isExchange: false } });
       if (methods.length !== methodIds.length) throw new ValidationError("Unknown or inactive payment method");
       const methodById = new Map(methods.map((m) => [m.id, m]));
       const paidNow = data.payments.reduce((s, p) => s + p.amountCents, 0);
@@ -232,6 +234,8 @@ export async function createInvoice(ctx: ServiceContext, input: unknown): Promis
       for (let i = 0; i < data.lines.length; i++) {
         const line = data.lines[i];
         const priced = totals.lines[i];
+        const variant = variantById.get(line.variantId);
+        const warrantyDays = variant ? warrantyDaysFor(variant.product, variant.condition, profile) : null;
         const issued = await issueStock(tx, {
           outletId: outlet.id,
           variantId: line.variantId,
@@ -256,6 +260,8 @@ export async function createInvoice(ctx: ServiceContext, input: unknown): Promis
             taxCents: priced.taxCents,
             totalCents: priced.totalCents,
             unitCostCents: issued.unitCostCents,
+            warrantyDays,
+            warrantyUntil: warrantyDays ? warrantyUntil(sale.createdAt, warrantyDays) : null,
             salespersonId: line.salespersonId ?? ctx.userId,
           },
         });
@@ -298,7 +304,7 @@ export async function receiveCustomerPayment(ctx: ServiceContext, input: unknown
     const customer = await tx.customer.findUnique({ where: { id: data.customerId } });
     if (!customer) throw new NotFoundError("Customer not found");
     const method = await tx.paymentMethod.findUnique({ where: { id: data.paymentMethodId } });
-    if (!method || !method.isActive || method.isTradeIn || method.isDeposit || method.isCredit) throw new ValidationError("Choose how they paid");
+    if (!method || !method.isActive || method.isTradeIn || method.isDeposit || method.isCredit || method.isExchange) throw new ValidationError("Choose how they paid");
     const open = await tx.sale.findMany({
       where: { customerId: customer.id, kind: "INVOICE", balanceCents: { gt: 0 } },
       select: { id: true, number: true, balanceCents: true, dueDate: true, createdAt: true, outletId: true },
@@ -382,7 +388,17 @@ export async function lookupInvoiceUnits(
   ctx: ServiceContext,
   input: { identifiers: string[]; outletId: string },
 ): Promise<{
-  found: { stockUnitId: string; identifier: string; variantId: string; label: string; sku: string; priceCents: number; costCents: number }[];
+  found: {
+    stockUnitId: string;
+    identifier: string;
+    variantId: string;
+    label: string;
+    sku: string;
+    priceCents: number;
+    costCents: number;
+    /** No fixed price: the invoice cannot have it at 0 */
+    priceAtSale: boolean;
+  }[];
   problems: string[];
 }> {
   assertCan(ctx, "invoices.manage");
@@ -408,6 +424,7 @@ export async function lookupInvoiceUnits(
         sku: v.sku,
         priceCents: unit.priceCents ?? v.priceCents,
         costCents: unit.costCents,
+        priceAtSale: v.product.priceAtSale,
       });
     }
   }

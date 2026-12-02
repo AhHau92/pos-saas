@@ -27,7 +27,18 @@ type Profile = {
   cashBlindClose: boolean;
   repairWarrantyDays: number;
   repairTerms: string | null;
+  warrantyNewDays: number;
+  warrantyUsedDays: number;
+  warrantyRefurbishedDays: number;
+  warrantyAccessoryDays: number;
 };
+
+const SALE_WARRANTY_FIELDS = [
+  { key: "warrantyNew", label: "New", hint: "e.g. 365 (manufacturer warranty)" },
+  { key: "warrantyUsed", label: "Used", hint: "e.g. 30" },
+  { key: "warrantyRefurbished", label: "Refurbished", hint: "e.g. 90" },
+  { key: "warrantyAccessory", label: "Accessories", hint: "0 = none" },
+] as const;
 
 export function ProfileForm({ profile, defaultRepairTerms }: { profile: Profile; defaultRepairTerms: string }) {
   const router = useRouter();
@@ -42,6 +53,10 @@ export function ProfileForm({ profile, defaultRepairTerms }: { profile: Profile;
     invoicePaymentInfo: profile.invoicePaymentInfo ?? "",
     repairTerms: profile.repairTerms ?? "",
     repairWarranty: String(profile.repairWarrantyDays),
+    warrantyNew: String(profile.warrantyNewDays),
+    warrantyUsed: String(profile.warrantyUsedDays),
+    warrantyRefurbished: String(profile.warrantyRefurbishedDays),
+    warrantyAccessory: String(profile.warrantyAccessoryDays),
     taxRate: (profile.taxRateBps / 100).toString(),
   });
   const [busy, setBusy] = useState(false);
@@ -59,6 +74,11 @@ export function ProfileForm({ profile, defaultRepairTerms }: { profile: Profile;
     const warranty = Number(form.repairWarranty || "0");
     if (!Number.isInteger(warranty) || warranty < 0 || warranty > 3650) {
       setMessage({ tone: "red", text: "Repair warranty: enter whole days (0 = no warranty)" });
+      return;
+    }
+    const saleWarranty = SALE_WARRANTY_FIELDS.map((f) => Number(form[f.key] || "0"));
+    if (saleWarranty.some((d) => !Number.isInteger(d) || d < 0 || d > 3650)) {
+      setMessage({ tone: "red", text: "Warranty: enter whole days (0 = no warranty)" });
       return;
     }
     setBusy(true);
@@ -86,6 +106,10 @@ export function ProfileForm({ profile, defaultRepairTerms }: { profile: Profile;
           cashBlindClose: form.cashBlindClose,
           repairWarrantyDays: warranty,
           repairTerms: form.repairTerms.trim() || null,
+          warrantyNewDays: saleWarranty[0],
+          warrantyUsedDays: saleWarranty[1],
+          warrantyRefurbishedDays: saleWarranty[2],
+          warrantyAccessoryDays: saleWarranty[3],
         },
       });
       setMessage({ tone: "green", text: "Saved" });
@@ -229,6 +253,19 @@ export function ProfileForm({ profile, defaultRepairTerms }: { profile: Profile;
               </span>
             </span>
           </label>
+        </div>
+      </Card>
+      <Card>
+        <CardHeader
+          title="Warranty on what you sell"
+          description="Days of warranty by condition, printed on the receipt and checked when a customer comes back. A product can have its own (Products → edit)."
+        />
+        <div className="grid gap-4 px-5 py-4 md:grid-cols-4">
+          {SALE_WARRANTY_FIELDS.map((f) => (
+            <Field key={f.key} label={`${f.label} (days)`} hint={f.hint}>
+              <input type="number" min={0} max={3650} className={inputClass} value={form[f.key]} onChange={(e) => set({ [f.key]: e.target.value })} />
+            </Field>
+          ))}
         </div>
       </Card>
       <Card>

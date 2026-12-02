@@ -77,6 +77,9 @@ erDiagram
     CUSTOMER_PAYMENT ||--|{ PAYMENT_ALLOCATION : ""
     PAYMENT_ALLOCATION }o--|| SALE : "invoice"
     STOCK_TRANSFER ||--o{ INTERCOMPANY_INVOICE : "between companies"
+    STOCKTAKE ||--o{ STOCKTAKE_SCAN : "scanned"
+    STOCKTAKE ||--o| STOCK_ADJUSTMENT : "differences"
+    REFUND |o--o| SALE : "exchange: new sale"
 ```
 
 ### 2.2 ① 商品 Product Management
@@ -95,6 +98,8 @@ erDiagram
         enum type "SERIALIZED / NON_SERIALIZED / SERVICE"
         string brandId FK
         string categoryId FK
+        int warrantyDays "保修天数（空 = 店的预设，0 = 不保修）"
+        bool priceAtSale "卖的时候才定价（价钱只是参考）"
         bool isActive
     }
     PRODUCT_VARIANT {
@@ -172,7 +177,55 @@ erDiagram
         string id PK
         string number UK "ADJ-2026-00001"
         string outletId FK
-        enum reason "OPENING_STOCK / STOCK_COUNT / DAMAGED / LOST / FOUND / REPAIRED / OTHER"
+        enum reason "OPENING_STOCK / STOCK_COUNT / DAMAGED / LOST / FOUND / REPAIRED / REPAIR / HOLD / SKU_CHANGE / COST_CHANGE / OTHER"
+    }
+```
+
+**盘点（Stocktake，见 04 §22）**——只有 inventory 模块写这几张表。
+
+```mermaid
+erDiagram
+    STOCKTAKE ||--o{ STOCKTAKE_SCAN : "扫到的 IMEI"
+    STOCKTAKE ||--o{ STOCKTAKE_COUNT : "配件数量"
+    STOCKTAKE ||--o{ STOCKTAKE_LINE : "完成时的结果"
+    STOCKTAKE |o--o| STOCK_ADJUSTMENT : "差异 = 一张调整单"
+
+    STOCKTAKE {
+        string number UK "ST-2026-00001"
+        string outletId FK
+        string countingOutletId UK "进行中 = outletId（一间店同时一个），完成 / 取消 = null"
+        enum status "COUNTING / COMPLETED / CANCELLED"
+        bool countSerialized "点 IMEI 商品"
+        bool countQuantity "点配件"
+        string categoryId "范围（可选）"
+        string brandId "范围（可选）"
+        string scopeLabel "Everything · Apple …"
+        string adjustmentId UK "完成时的调整单"
+        json summary "完成时的统计（快照）"
+    }
+    STOCKTAKE_SCAN {
+        string stocktakeId FK "UK(stocktakeId, identifier) / UK(stocktakeId, stockUnitId)"
+        string identifier "扫到的 IMEI / 序号"
+        string stockUnitId FK "系统里有这台才有"
+        string result "COUNTED / NOT_IN_SYSTEM / OTHER_OUTLET / SOLD / WRITTEN_OFF …（扫的那一刻）"
+        string scannedById FK
+    }
+    STOCKTAKE_COUNT {
+        string stocktakeId FK "UK(stocktakeId, variantId)"
+        string variantId FK
+        int countedQty "点到的数量"
+        int systemQty "输入那一刻的系统数量"
+    }
+    STOCKTAKE_LINE {
+        enum kind "MISSING / EXTRA / QUANTITY"
+        string stockUnitId
+        string identifier
+        string variantId
+        string description "快照"
+        int systemQty
+        int countedQty
+        string action "WRITTEN_OFF / ON_HOLD / KEPT / ADDED / ADDED_BACK / ADJUSTED / NONE"
+        int valueCents "成本金额（− 少 / + 多）"
     }
 ```
 
@@ -384,6 +437,8 @@ erDiagram
         int unitCostCents "毛利计算"
         string salespersonId FK "Sold by：业绩算给谁（预设收银员）"
         int refundedQuantity
+        int warrantyDays "保修天数快照（null = 不保修）"
+        datetime warrantyUntil "保修最后一天（销售那天 + 天数）"
     }
     PAYMENT {
         string paymentMethodId FK
@@ -398,11 +453,14 @@ erDiagram
         bool isTradeIn "系统的 Trade-in 付款方式（不显示在付款按钮）"
         bool settleAtClose "非现金：关钱箱时对刷卡机 / 银行总数"
         bool isCredit "系统的「On account」（公司发票没付的部分）"
+        bool isExchange "系统的「Exchange」（换机：旧单退回的价值付新单）"
     }
     REFUND {
         string number UK "RF-2026-00001"
         string saleId FK
-        int totalCents
+        int totalCents "拿回的东西值多少"
+        int exchangeCents "换机：用来付新单的部分（退给顾客 = total − exchange）"
+        string exchangeSaleId FK "换机：新的销售单（UK）"
         string reason
     }
     REFUND_ITEM {
@@ -698,6 +756,9 @@ erDiagram
 
 - `Product.isSystem`：系统建立的商品（例如 Repair service，SKU `SVC-REPAIR`）：POS 搜不到、不能编辑，只能通过维修单卖出。
 - `BusinessProfile.repairWarrantyDays`（默认 90）/ `repairTerms`（维修单条款，空白 = 系统默认）。
+- 销售的保修预设（04 §23）：`BusinessProfile.warrantyNewDays`（365）/ `warrantyUsedDays`（30）/ `warrantyRefurbishedDays`（90）/
+  `warrantyAccessoryDays`（0 = 不保修）；商品可以用 `Product.warrantyDays` 覆盖。卖出时存到 `SaleItem.warrantyDays` / `warrantyUntil`。
+- 换机（04 §23）：旧单一张 `Refund`（`exchangeCents`、`exchangeSaleId`），新单一笔 `Payment`（系统付款方式 `isExchange`「Exchange」）。
 
 - `Sale.cashSessionId`、`Refund.cashSessionId`、`TradeIn.cashSessionId`：交易当时这间店开着的钱箱（可为空：旧资料，或关掉「必须先开钱箱」时没开）。
 

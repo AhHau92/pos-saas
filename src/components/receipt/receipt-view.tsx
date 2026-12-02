@@ -1,5 +1,5 @@
 import { formatMoney } from "@/lib/money";
-import { formatDateTime } from "@/lib/time";
+import { formatDate, formatDateTime } from "@/lib/time";
 import { formatTaxRate, maskPhone, receiptTitle, type ReceiptData } from "@/modules/sales";
 
 /**
@@ -60,6 +60,7 @@ export function ReceiptView({
         <div key={index} className="mb-1.5">
           <div>{item.description}</div>
           {item.imei ? <div>IMEI/SN: {item.imei}</div> : null}
+          {item.warrantyUntil ? <div>Warranty until {formatDate(item.warrantyUntil)}</div> : null}
           <div className="flex justify-between">
             <span>
               {item.quantity} x {money(item.unitPriceCents)}
@@ -103,6 +104,24 @@ export function ReceiptView({
         </div>
       ) : null}
 
+      {receipt.exchange ? (
+        <>
+          <div className="my-2 border-t border-dashed border-black" />
+          <div className="font-bold">EXCHANGE</div>
+          <div>Brought back (from {receipt.exchange.fromSaleNumber}):</div>
+          {receipt.exchange.items.map((x, index) => (
+            <div key={index}>
+              {x.quantity} x {x.description}
+              {x.imei ? <div>IMEI/SN: {x.imei}</div> : null}
+            </div>
+          ))}
+          <div className="flex justify-between">
+            <span>Value ({receipt.exchange.refundNumber})</span>
+            <span>{money(receipt.exchange.creditCents)}</span>
+          </div>
+        </>
+      ) : null}
+
       <div className="my-2 border-t border-dashed border-black" />
       {receipt.payments.map((p, index) => (
         <div key={index} className="flex justify-between">
@@ -114,6 +133,12 @@ export function ReceiptView({
         <div className="flex justify-between font-bold">
           <span>Change</span>
           <span>{money(receipt.changeCents)}</span>
+        </div>
+      ) : null}
+      {receipt.exchange && receipt.exchange.paidBackCents > 0 ? (
+        <div className="flex justify-between font-bold">
+          <span>Paid back{receipt.exchange.paidBackMethod ? ` (${receipt.exchange.paidBackMethod})` : ""}</span>
+          <span>{money(receipt.exchange.paidBackCents)}</span>
         </div>
       ) : null}
       {receipt.refundedCents > 0 ? (
