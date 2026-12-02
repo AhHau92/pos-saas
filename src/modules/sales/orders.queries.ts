@@ -313,11 +313,11 @@ export async function getOpenOrderSummary(db: TenantTx, outletIds: string[], now
 
 /** Sidebar: how many reservations / pre-orders are still open at this outlet. */
 export async function getOpenOrderCounts(db: TenantTx, outletId: string): Promise<{ reservations: number; preorders: number }> {
-  const rows = (await db.customerOrder.groupBy({
+  const rows = await db.customerOrder.groupBy({
     by: ["kind"],
     where: { status: "OPEN", outletId },
     _count: { _all: true },
-  })) as { kind: OrderKindValue; _count: { _all: number } }[];
+  });
   const count = (kind: OrderKindValue) => rows.find((r) => r.kind === kind)?._count._all ?? 0;
   return { reservations: count("RESERVE"), preorders: count("PREORDER") };
 }

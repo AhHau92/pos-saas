@@ -167,7 +167,8 @@ export async function addExpenseReceipt(ctx: ServiceContext, expenseId: string, 
       throw new ValidationError(`At most ${MAX_RECEIPTS_PER_EXPENSE} photos per expense`);
     }
     const receipt = await tx.expenseReceipt.create({
-      data: { expenseId, mimeType, sizeBytes: bytes.length, data: bytes, createdById: ctx.userId },
+      // a copy on its own ArrayBuffer (Prisma's Bytes type)
+      data: { expenseId, mimeType, sizeBytes: bytes.length, data: new Uint8Array(bytes), createdById: ctx.userId },
     });
     return { id: receipt.id };
   });

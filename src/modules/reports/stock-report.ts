@@ -4,7 +4,7 @@
  */
 import type { TenantTx } from "@/lib/db/tenant";
 import { daysBetween } from "@/lib/time";
-import { NOT_FOR_SALE, UNIT_STATUS_LABELS, type UnitStatus } from "@/modules/inventory";
+import { NOT_FOR_SALE, UNIT_STATUS_LABELS } from "@/modules/inventory";
 import { variantLabel } from "@/modules/products";
 import { outletWhere, type OutletFilter } from "@/lib/outlet-filter";
 
@@ -68,6 +68,13 @@ export const AGING_BUCKETS: { label: string; minDays: number; maxDays: number | 
 export async function getStockReport(db: TenantTx, options: OutletFilter & { now?: Date } = {}): Promise<StockReport> {
   const now = options.now ?? new Date();
   const outletFilter = outletWhere(options);
+  // phones off sale (reserved / in repair / on hold / defective): count and cost by status
+  const offSaleQuery = db.stockUnit.groupBy({
+    by: ["status"],
+    where: { ...outletFilter, status: { in: [...NOT_FOR_SALE] } },
+    _count: { _all: true },
+    _sum: { costCents: true },
+  });
   const [units, levels, outlets, offSale, heldForOrders] = await Promise.all([
     db.stockUnit.findMany({
       where: { ...outletFilter, status: "IN_STOCK" },
@@ -98,12 +105,7 @@ export async function getStockReport(db: TenantTx, options: OutletFilter & { now
       },
     }),
     db.outlet.findMany({ where: options.outletIds ? { id: { in: [...options.outletIds] } } : undefined, select: { id: true, code: true, name: true }, orderBy: { code: "asc" } }),
-    db.stockUnit.groupBy({
-      by: ["status"],
-      where: { ...outletFilter, status: { in: [...NOT_FOR_SALE] } },
-      _count: { _all: true },
-      _sum: { costCents: true },
-    }) as Promise<{ status: UnitStatus; _count: { _all: number }; _sum: { costCents: number | null } }[]>,
+    offSaleQuery,
     db.customerOrderItem.findMany({
       where: { reservedQuantity: { gt: 0 }, order: { status: "OPEN", ...outletFilter } },
       select: { reservedQuantity: true, variant: { select: { costCents: true } } },
@@ -114,11 +116,11 @@ export async function getStockReport(db: TenantTx, options: OutletFilter & { now
   const acquired = new Map<string, Date>();
   const unitIds = units.map((u) => u.id);
   for (let i = 0; i < unitIds.length; i += 5000) {
-    const rows = (await db.inventoryMovement.groupBy({
+    const rows = await db.inventoryMovement.groupBy({
       by: ["stockUnitId"],
       where: { stockUnitId: { in: unitIds.slice(i, i + 5000) }, type: { in: [...ACQUIRED] } },
       _max: { createdAt: true },
-    })) as { stockUnitId: string | null; _max: { createdAt: Date | null } }[];
+    });
     for (const r of rows) if (r.stockUnitId && r._max.createdAt) acquired.set(r.stockUnitId, new Date(r._max.createdAt));
   }
 

@@ -36,18 +36,13 @@ export async function listCustomers(db: TenantTx, options: { q?: string; take?: 
   const rows = await db.customer.findMany({ where, orderBy: { updatedAt: "desc" }, take: options.take ?? 200 });
   const ids = rows.map((c) => c.id);
   const totals = ids.length
-    ? ((await db.sale.groupBy({
+    ? await db.sale.groupBy({
         by: ["customerId"],
         where: { customerId: { in: ids } },
         _sum: { totalCents: true, refundedCents: true },
         _count: { _all: true },
         _max: { createdAt: true },
-      })) as {
-        customerId: string | null;
-        _sum: { totalCents: number | null; refundedCents: number | null };
-        _count: { _all: number };
-        _max: { createdAt: Date | null };
-      }[])
+      })
     : [];
   const byId = new Map(totals.map((t) => [t.customerId, t]));
   return rows.map((c) => {
