@@ -79,7 +79,7 @@ ${
                    cashier@example.com / demo1234  (Cashier, Toa Payoh)
 `
 }
-  Create your real shop:  npm run tenant:create -- --slug mobilerelation --name "Mobile Relation" \\
+  Create your real shop:  npm run tenant:create -- --slug myshop --name "My Phone Shop" \\
                             --owner-name "Your Name" --owner-email you@example.com --owner-password "********"
 `);
 });

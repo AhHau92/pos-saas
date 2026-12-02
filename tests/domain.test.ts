@@ -365,7 +365,7 @@ test("permissions", () => {
 // ───────────── per-company GST ─────────────
 
 const PROFILE = {
-  name: "Mobile Relation",
+  name: "Demo Phone Shop",
   registrationNo: "201912345K",
   taxRegistrationNo: "M90312345A",
   taxRateBps: 900,
@@ -426,7 +426,7 @@ test("trade-in checklist and totals", () => {
   assert.deepEqual(failedChecks(null), []);
   assert.equal(tradeInTotal([{ priceCents: 30000 }, { priceCents: 12550 }]), 42550);
   assert.equal(tradeInTotal([]), 0);
-  assert.match(sellerDeclaration("Mobile Relation"), /lawful owner.*Mobile Relation/s);
+  assert.match(sellerDeclaration("Demo Phone Shop"), /lawful owner.*Demo Phone Shop/s);
 });
 
 test("trade-in as part payment: GST stays on the full sale price", () => {
@@ -447,7 +447,7 @@ test("trade-in as part payment: GST stays on the full sale price", () => {
 function sampleReceipt(overrides: Partial<ReceiptData> = {}): ReceiptData {
   const header = buildReceiptHeader({
     profile: {
-      name: "Mobile Relation <Pte Ltd>",
+      name: "Demo Phone Shop <Pte Ltd>",
       registrationNo: "201912345K",
       taxRegistrationNo: "M90312345A",
       address: "1 Orchard Road",
@@ -490,7 +490,7 @@ test("receipt header: outlet company's legal name and GST no.", () => {
   const base = sampleReceipt().header;
   assert.equal(base.legalName, null);
   const profile = {
-    name: "Mobile Relation",
+    name: "Demo Phone Shop",
     registrationNo: "201912345K",
     taxRegistrationNo: "M90312345A",
     address: null,
@@ -505,7 +505,7 @@ test("receipt header: outlet company's legal name and GST no.", () => {
     cashierName: "Cathy",
     legal: { legalName: "MR Retail Pte Ltd", registrationNo: "202022222C", taxRegistrationNo: null },
   });
-  assert.equal(withCompany.businessName, "Mobile Relation");
+  assert.equal(withCompany.businessName, "Demo Phone Shop");
   assert.equal(withCompany.legalName, "MR Retail Pte Ltd");
   assert.equal(withCompany.registrationNo, "202022222C");
   assert.equal(withCompany.taxRegistrationNo, null);
@@ -514,7 +514,7 @@ test("receipt header: outlet company's legal name and GST no.", () => {
     profile,
     outlet,
     cashierName: "Cathy",
-    legal: { legalName: "Mobile Relation", registrationNo: "201912345K", taxRegistrationNo: "M90312345A" },
+    legal: { legalName: "Demo Phone Shop", registrationNo: "201912345K", taxRegistrationNo: "M90312345A" },
   });
   assert.equal(sameName.legalName, null);
   assert.deepEqual(parseReceiptHeader(JSON.parse(JSON.stringify(withCompany))), withCompany);
@@ -551,7 +551,7 @@ test("WhatsApp receipt text and link", () => {
 test("e-receipt email: escaped HTML, IMEI, totals, link", () => {
   const receipt = sampleReceipt();
   const html = receiptEmailHtml(receipt, { link: "https://pos.example.com/r/demo/abc?x=1&y=2" });
-  assert.ok(html.includes("Mobile Relation &lt;Pte Ltd&gt;"));
+  assert.ok(html.includes("Demo Phone Shop &lt;Pte Ltd&gt;"));
   assert.ok(!html.includes("<Pte Ltd>"));
   assert.ok(html.includes("359900000005007"));
   assert.ok(html.includes("$1,749.00"));
@@ -560,7 +560,7 @@ test("e-receipt email: escaped HTML, IMEI, totals, link", () => {
   assert.ok(html.includes("7-day exchange<br>Warranty by manufacturer"));
   assert.ok(html.includes("••••4567"));
   assert.ok(!html.includes("91234567"));
-  assert.equal(receiptEmailSubject(receipt), "Your tax invoice from Mobile Relation <Pte Ltd> — ORC-2026-000123");
+  assert.equal(receiptEmailSubject(receipt), "Your tax invoice from Demo Phone Shop <Pte Ltd> — ORC-2026-000123");
   const text = receiptEmailText(receipt);
   assert.match(text, /TOTAL: \$1,749\.00/);
   assert.match(text, /Incl\. GST 9%: \$144\.41/);
@@ -569,7 +569,7 @@ test("e-receipt email: escaped HTML, IMEI, totals, link", () => {
 
 test("email address helpers", () => {
   assert.equal(isValidEmail("jason@example.com"), true);
-  assert.equal(isValidEmail("gene@mobilerelation.com.sg"), true);
+  assert.equal(isValidEmail("owner@example.com"), true);
   assert.equal(isValidEmail("jason@example"), false);
   assert.equal(isValidEmail("jason example.com"), false);
   assert.equal(normalizeEmail("  Jason@Example.COM "), "Jason@example.com");
@@ -695,7 +695,7 @@ test("repairs: sale line text, condition JSON, WhatsApp messages", () => {
   assert.deepEqual(readRepairCondition({ powersOn: "YES", screenCracked: "NO", bogus: "YES", waterDamage: "MAYBE" }), { powersOn: "YES", screenCracked: "NO" });
   assert.deepEqual(readRepairCondition(null), {});
   const money = (c: number) => `$${(c / 100).toFixed(2)}`;
-  const shop = { name: "Mobile Relation", outlet: "Bugis" };
+  const shop = { name: "Demo Phone Shop", outlet: "Bugis" };
   assert.match(repairMessage("quote", { ...job, chargeCents: 21000 }, shop, money), /quote is \$210\.00/);
   assert.match(repairMessage("ready", { ...job, chargeCents: 21000 }, shop, money), /repaired and ready for collection\. Amount: \$210\.00/);
   assert.doesNotMatch(repairMessage("ready", { ...job, outcome: "NOT_REPAIRED", chargeCents: 0 }, shop, money), /Amount/);

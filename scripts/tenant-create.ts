@@ -1,7 +1,7 @@
 /**
  * Provision a new tenant (shop) from the command line:
  *
- *   npm run tenant:create -- --slug mobilerelation --name "Mobile Relation" \
+ *   npm run tenant:create -- --slug myshop --name "My Phone Shop" \
  *     --owner-name "Owner Name" --owner-email owner@example.com --owner-password "secret123" \
  *     [--plan GROWTH] [--outlet "HQ"] [--currency SGD] [--tax 9] [--tax-exclusive]
  */

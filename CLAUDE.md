@@ -1,6 +1,6 @@
 # CLAUDE.md — rules for working on this repository
 
-Multi-tenant POS SaaS for mobile phone shops (first tenant: Mobile Relation, Singapore — SGD, GST 9% inclusive).
+Multi-tenant POS SaaS for mobile phone shops (Singapore defaults: SGD, GST 9% inclusive).
 Read `docs/01-architecture.md` and `docs/03-inventory-states.md` before changing business logic.
 
 ## Stack

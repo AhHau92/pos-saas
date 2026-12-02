@@ -119,7 +119,7 @@ export function ExpenseForm({
               value={description}
               maxLength={300}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="e.g. Lalamove HQ → AK, 3 boxes of phones"
+              placeholder="e.g. Lalamove to another outlet, 3 boxes of phones"
             />
           </Field>
           <Field label="Paid to" hint="Optional">

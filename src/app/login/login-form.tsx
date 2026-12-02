@@ -45,7 +45,7 @@ export function LoginForm() {
   return (
     <form onSubmit={onSubmit} className="space-y-4 rounded-xl bg-white p-6 shadow-xl">
       {error ? <Alert>{error}</Alert> : null}
-      <Field label="Shop code" hint="Given by your administrator, e.g. mobilerelation">
+      <Field label="Shop code" hint="Given by your administrator, e.g. myshop">
         <input
           className={inputClass}
           value={shopCode}

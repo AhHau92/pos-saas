@@ -1,7 +1,7 @@
 /**
  * Verifies the inventory invariants of one tenant (docs/03-inventory-states.md §3).
  *   npm run inventory:check                (tenant "demo")
- *   npm run inventory:check -- --tenant mobilerelation
+ *   npm run inventory:check -- --tenant myshop
  */
 import "dotenv/config";
 import { parseArgs } from "node:util";

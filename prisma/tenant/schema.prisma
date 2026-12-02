@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// Tenant DB: one database per customer (e.g. pos_t_mobilerelation).
+// Tenant DB: one database per customer (e.g. pos_t_myshop).
 // All money fields are integer cents (suffix "Cents").
 // Table ownership by module is documented in docs/01-architecture.md
 // ─────────────────────────────────────────────────────────────
@@ -241,7 +241,7 @@ model BusinessProfile {
 /// and non-registered outlets. Outlets without a company use the business profile's details.
 model Company {
   id                String   @id @default(cuid())
-  /// Legal name, e.g. "Mobile Relation 1 Pte Ltd"
+  /// Legal name, e.g. "ABC Mobile Pte Ltd"
   name              String
   /// UEN in Singapore
   registrationNo    String?

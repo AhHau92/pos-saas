@@ -153,7 +153,7 @@ export function CompanyManager({
         {draft ? (
           <div className="space-y-3">
             {error ? <Alert>{error}</Alert> : null}
-            <Field label="Legal name" hint="As registered, e.g. Mobile Relation 1 Pte Ltd">
+            <Field label="Legal name" hint="As registered, e.g. ABC Mobile Pte Ltd">
               <input className={inputClass} value={draft.name} onChange={(e) => set({ name: e.target.value })} />
             </Field>
             <Field label="UEN">

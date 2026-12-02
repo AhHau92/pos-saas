@@ -84,7 +84,7 @@ flowchart TB
         T[Tenant] --- S[Subscription] --- P[Plan]
         A[PlatformAdmin]
     end
-    Control -->|dbName| TA[("Tenant DB · pos_t_mobilerelation<br/>Outlets · Stock · Sales")]
+    Control -->|dbName| TA[("Tenant DB · pos_t_myshop<br/>Outlets · Stock · Sales")]
     Control -->|dbName| TB[("Tenant DB · pos_t_othershop<br/>Outlets · Stock · Sales")]
 ```
 
@@ -101,7 +101,7 @@ flowchart TB
 3. 签发 Session Cookie（HMAC 签名、HttpOnly、SameSite=Lax），内容是 `{ 租户 slug, 用户 id, 过期时间 }`。
 4. 之后每个请求：验证 Cookie → 查租户（内存缓存 30 秒）→ 从连接池缓存拿到该租户的 Prisma Client → 读取用户（确认仍启用）→ 确定"当前门店"。
 
-> 将来可以加"子域名识别租户"（`mobilerelation.yourpos.com`），只需要改 `src/lib/auth/context.ts` 的租户解析逻辑。
+> 将来可以加"子域名识别租户"（`myshop.yourpos.com`），只需要改 `src/lib/auth/context.ts` 的租户解析逻辑。
 
 ### 3.2 开通新租户（Provisioning）
 

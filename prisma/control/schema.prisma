@@ -42,11 +42,11 @@ model Plan {
 
 model Tenant {
   id             String         @id @default(cuid())
-  /// Shop code used at login, e.g. "mobilerelation"
+  /// Shop code used at login, e.g. "myshop"
   slug           String         @unique
   name           String
   status         TenantStatus   @default(PROVISIONING)
-  /// Physical database name, e.g. "pos_t_mobilerelation"
+  /// Physical database name, e.g. "pos_t_myshop"
   dbName         String         @unique
   ownerEmail     String
   provisionError String?

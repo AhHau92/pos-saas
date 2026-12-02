@@ -1,7 +1,6 @@
 # POS SaaS · 手机店收银与库存系统
 
 多门店手机店 POS（Point of Sale）+ 库存管理系统，设计成 **SaaS**：每家客户（租户）有自己独立的数据库。
-第一个客户：**Mobile Relation（新加坡）**——默认 SGD、GST 9%（价格含税）。
 
 | | |
 | --- | --- |
@@ -208,11 +207,11 @@ SMTP_PASSWORD="邮箱密码"
 - 平台后台：`http://localhost:3000/platform` → **New tenant**
 - 命令行：
   ```bash
-  npm run tenant:create -- --slug mobilerelation --name "Mobile Relation" \
+  npm run tenant:create -- --slug myshop --name "My Phone Shop" \
     --owner-name "你的名字" --owner-email you@example.com --owner-password "至少8位密码"
   ```
 
-之后登录页的「店铺代码」填 `mobilerelation`。开始使用时，先在 **Settings → Outlets** 建门店、**Users** 建员工，再用 **Inventory → Adjustments → Stock in（Opening stock）** 录入现有库存。
+之后登录页的「店铺代码」填 `myshop`。开始使用时，先在 **Settings → Outlets** 建门店、**Users** 建员工，再用 **Inventory → Adjustments → Stock in（Opening stock）** 录入现有库存。
 
 ## 常用命令
 

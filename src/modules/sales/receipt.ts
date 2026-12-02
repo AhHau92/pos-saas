@@ -14,7 +14,7 @@ import { formatDateTime } from "@/lib/time";
 export type ReceiptHeader = {
   /** Brand / trading name */
   businessName: string;
-  /** Legal entity the outlet trades as, when different from the brand (e.g. "Mobile Relation 1 Pte Ltd") */
+  /** Legal entity the outlet trades as, when different from the brand (e.g. "ABC Mobile Pte Ltd") */
   legalName: string | null;
   /** Company registration no. (UEN) */
   registrationNo: string | null;

@@ -28,7 +28,7 @@ const provisionSchema = z.object({
     .string()
     .trim()
     .toLowerCase()
-    .regex(SLUG_PATTERN, "Shop code: 3–32 lowercase letters, numbers or dashes (e.g. mobilerelation)"),
+    .regex(SLUG_PATTERN, "Shop code: 3–32 lowercase letters, numbers or dashes (e.g. myshop)"),
   name: requiredText(120),
   planCode: z.string().trim().toUpperCase().min(1),
   ownerName: requiredText(80),
