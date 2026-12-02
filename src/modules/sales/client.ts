@@ -31,10 +31,19 @@ export {
   denominationTotal,
   expectedCash,
   differenceLabel,
+  settlementDifference,
 } from "./cash";
-export type { CashTotals, CashMovementType } from "./cash";
+export type { CashTotals, CashMovementType, SettlementLine } from "./cash";
 export type { CashCloseResult } from "./cash.service";
-export type { CashDrawerState, OpenCashSession, CashMovementView, CashSessionListItem, CashSessionDetail, DrawerStatus } from "./cash.queries";
+export type {
+  CashDrawerState,
+  OpenCashSession,
+  CashMovementView,
+  CashSessionListItem,
+  CashSessionDetail,
+  DrawerStatus,
+  EndOfDayOutlet,
+} from "./cash.queries";
 export type { CustomerListItem, CustomerDetail } from "./customers.queries";
 export {
   ORDER_STATUS_LABELS,

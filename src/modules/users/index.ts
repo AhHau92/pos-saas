@@ -16,4 +16,4 @@ export {
   type OutletOption,
   type SalespersonOption,
 } from "./users.service";
-export { listRoles, createRole, updateRole, deleteRole, ensureDefaultRoles, type RoleDTO } from "./roles.service";
+export { listRoles, createRole, updateRole, deleteRole, ensureDefaultRoles, grantNewPermissions, type RoleDTO } from "./roles.service";

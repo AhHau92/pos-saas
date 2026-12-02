@@ -9,8 +9,8 @@ import { Modal } from "@/components/ui/modal";
 import { Alert, Badge, Card, Table, Td, Th } from "@/components/ui/primitives";
 import { apiRequest, errorMessage } from "@/lib/client-api";
 
-type Method = { id: string; name: string; isCash: boolean; isActive: boolean; sortOrder: number };
-type Draft = { id: string | null; name: string; isCash: boolean; isActive: boolean; sortOrder: number };
+type Method = { id: string; name: string; isCash: boolean; isActive: boolean; settleAtClose: boolean; sortOrder: number };
+type Draft = { id: string | null; name: string; isCash: boolean; isActive: boolean; settleAtClose: boolean; sortOrder: number };
 
 export function PaymentMethodManager({ methods }: { methods: Method[] }) {
   const router = useRouter();
@@ -23,7 +23,7 @@ export function PaymentMethodManager({ methods }: { methods: Method[] }) {
     if (!draft) return;
     setBusy(true);
     setError(null);
-    const body = { name: draft.name, isCash: draft.isCash, isActive: draft.isActive, sortOrder: draft.sortOrder };
+    const body = { name: draft.name, isCash: draft.isCash, isActive: draft.isActive, settleAtClose: draft.settleAtClose, sortOrder: draft.sortOrder };
     try {
       if (draft.id) await apiRequest(`/api/payment-methods/${draft.id}`, { method: "PUT", body });
       else await apiRequest("/api/payment-methods", { body });
@@ -42,7 +42,7 @@ export function PaymentMethodManager({ methods }: { methods: Method[] }) {
         <Button
           onClick={() => {
             setError(null);
-            setDraft({ id: null, name: "", isCash: false, isActive: true, sortOrder: (methods.length + 1) * 10 });
+            setDraft({ id: null, name: "", isCash: false, isActive: true, settleAtClose: true, sortOrder: (methods.length + 1) * 10 });
           }}
         >
           <Icon name="plus" className="h-4 w-4" /> New method
@@ -63,7 +63,10 @@ export function PaymentMethodManager({ methods }: { methods: Method[] }) {
             {methods.map((m) => (
               <tr key={m.id}>
                 <Td className="font-medium text-slate-900">{m.name}</Td>
-                <Td>{m.isCash ? <Badge tone="green">Cash</Badge> : <Badge>Non-cash</Badge>}</Td>
+                <Td>
+                  {m.isCash ? <Badge tone="green">Cash</Badge> : <Badge>Non-cash</Badge>}
+                  {!m.isCash && m.settleAtClose ? <span className="ml-1 text-xs text-slate-500">· checked at closing</span> : null}
+                </Td>
                 <Td className="text-right tabular-nums">{m.sortOrder}</Td>
                 <Td>{m.isActive ? <Badge tone="green">Active</Badge> : <Badge>Hidden</Badge>}</Td>
                 <Td className="text-right">
@@ -120,6 +123,22 @@ export function PaymentMethodManager({ methods }: { methods: Method[] }) {
               <input type="checkbox" className={checkboxClass} checked={draft.isActive} onChange={(e) => set({ isActive: e.target.checked })} />
               Active (shown on POS)
             </label>
+            {!draft.isCash ? (
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className={`${checkboxClass} mt-0.5`}
+                  checked={draft.settleAtClose}
+                  onChange={(e) => set({ settleAtClose: e.target.checked })}
+                />
+                <span>
+                  Check at closing
+                  <span className="block text-xs text-slate-500">
+                    When the drawer is closed, staff enter this method&apos;s total from the terminal / bank app (end-of-day settlement).
+                  </span>
+                </span>
+              </label>
+            ) : null}
           </div>
         ) : null}
       </Modal>

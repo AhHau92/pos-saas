@@ -12,6 +12,11 @@ type PermissionDef = {
   starts: Who;
   /** Never given to other roles: only owners (users / roles, outlets, settings) */
   ownerOnly?: boolean;
+  /**
+   * Added after shops were already running: existing roles get it once (tenants:sync) when they have this
+   * permission — e.g. a role that can operate the drawer can also record expenses. See grantNewPermissions.
+   */
+  like?: string;
 };
 
 export const PERMISSION_DEFS = {
@@ -38,6 +43,10 @@ export const PERMISSION_DEFS = {
   "cash.view": { group: "Cash drawer", label: "See the drawer and its history", starts: "everyone" },
   /** See the expected cash before counting (others count blind when the setting is on) */
   "cash.viewExpected": { group: "Cash drawer", label: "See the expected cash before counting", starts: "managers" },
+  /** Record shop expenses (Lalamove, stationery …) at their outlets, with receipt photos */
+  "expenses.record": { group: "Expenses", label: "Record shop expenses (with receipt photos)", starts: "everyone", like: "cash.operate" },
+  /** Edit / void expenses, expense categories */
+  "expenses.manage": { group: "Expenses", label: "Edit and void expenses, expense categories", starts: "managers", like: "cash.viewExpected" },
   "products.view": { group: "Products & stock", label: "See products", starts: "everyone" },
   "products.manage": { group: "Products & stock", label: "Add and edit products, brands and categories", starts: "managers" },
   "inventory.view": { group: "Products & stock", label: "See stock (every outlet) and IMEI history", starts: "everyone" },
@@ -61,6 +70,11 @@ export const PERMISSIONS = Object.keys(PERMISSION_DEFS) as Permission[];
 export function isPermission(key: string): key is Permission {
   return Object.prototype.hasOwnProperty.call(PERMISSION_DEFS, key);
 }
+
+/** Permissions added later, with the permission an existing role must have to get them (tenants:sync, once) */
+export const NEW_PERMISSIONS: { permission: Permission; like: Permission }[] = (Object.entries(PERMISSION_DEFS) as [Permission, PermissionDef][])
+  .filter(([, def]) => def.like && isPermission(def.like))
+  .map(([permission, def]) => ({ permission, like: def.like as Permission }));
 
 /** Permissions the owner can give to a role (the owner-only ones never leave the Owner role) */
 export const ASSIGNABLE_PERMISSIONS = PERMISSIONS.filter((p) => !(PERMISSION_DEFS[p] as PermissionDef).ownerOnly);

@@ -9,6 +9,8 @@ export type PaymentMethodDTO = {
   name: string;
   isCash: boolean;
   isActive: boolean;
+  /** Non-cash: checked against the terminal / bank when the drawer is closed */
+  settleAtClose: boolean;
   sortOrder: number;
 };
 
@@ -29,13 +31,14 @@ export async function listPaymentMethods(db: TenantTx, options: { includeInactiv
     where: options.includeInactive ? { isTradeIn: false, isDeposit: false } : { isActive: true, isTradeIn: false, isDeposit: false },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
   });
-  return rows.map((r) => ({ id: r.id, name: r.name, isCash: r.isCash, isActive: r.isActive, sortOrder: r.sortOrder }));
+  return rows.map((r) => ({ id: r.id, name: r.name, isCash: r.isCash, isActive: r.isActive, settleAtClose: r.settleAtClose, sortOrder: r.sortOrder }));
 }
 
 const schema = z.object({
   name: requiredText(40),
   isCash: z.boolean(),
   isActive: z.boolean().optional(),
+  settleAtClose: z.boolean().optional(),
   sortOrder: z.number().int().min(0).max(999).optional(),
 });
 
@@ -44,7 +47,13 @@ export async function createPaymentMethod(ctx: ServiceContext, input: unknown): 
   const data = parseInput(schema, input);
   try {
     const row = await ctx.db.paymentMethod.create({
-      data: { name: data.name, isCash: data.isCash, isActive: data.isActive ?? true, sortOrder: data.sortOrder ?? 100 },
+      data: {
+        name: data.name,
+        isCash: data.isCash,
+        isActive: data.isActive ?? true,
+        settleAtClose: data.settleAtClose ?? true,
+        sortOrder: data.sortOrder ?? 100,
+      },
     });
     return { id: row.id };
   } catch (error) {
@@ -61,7 +70,7 @@ export async function updatePaymentMethod(ctx: ServiceContext, id: string, input
   try {
     await ctx.db.paymentMethod.update({
       where: { id },
-      data: { name: data.name, isCash: data.isCash, isActive: data.isActive, sortOrder: data.sortOrder },
+      data: { name: data.name, isCash: data.isCash, isActive: data.isActive, settleAtClose: data.settleAtClose, sortOrder: data.sortOrder },
     });
     return { id };
   } catch (error) {

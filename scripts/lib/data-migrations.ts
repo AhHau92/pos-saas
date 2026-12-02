@@ -4,7 +4,8 @@
  */
 import type { TenantDb } from "@/lib/db/tenant";
 import { backfillOrderItems, backfillSalespeople, classifyOrderKinds } from "@/modules/sales";
-import { migrateUsersToRoles } from "@/modules/users";
+import { grantNewPermissions, migrateUsersToRoles } from "@/modules/users";
+import { migrateCashExpenses } from "@/modules/expenses";
 
 export async function runTenantDataMigrations(db: TenantDb): Promise<string[]> {
   const done: string[] = [];
@@ -21,5 +22,11 @@ export async function runTenantDataMigrations(db: TenantDb): Promise<string[]> {
   // Dec 2026: "Sold by" per sale line — older lines are credited to the cashier
   const lines = await backfillSalespeople(db);
   if (lines > 0) done.push(`${lines} sale line(s) credited to their cashier`);
+  // Dec 2026: new permissions (expenses) — existing roles get them once, like the similar permission they have
+  const roles = await grantNewPermissions(db);
+  if (roles > 0) done.push(`${roles} role(s) given the new permissions (expenses)`);
+  // Dec 2026: Expenses — older "Cash out · Shop expense / Delivery" become cash expenses
+  const expenses = await migrateCashExpenses(db);
+  if (expenses > 0) done.push(`${expenses} cash-drawer expense(s) moved to Expenses`);
   return done;
 }

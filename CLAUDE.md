@@ -81,6 +81,15 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
   (FOR SHARE lock) and stores `cashSessionId`. Expected cash = `expectedCash(totals)`. Closed sessions are snapshots —
   never recompute or edit them. Blind count: hide expected cash of an OPEN drawer unless `cash.viewExpected` or the
   setting is off.
+  Closing = end-of-day settlement: every non-cash method (`settleAtClose`, or used today) gets the terminal / bank total
+  (`settlementLinesFor` = sales + deposits − refunds in the session), stored as `CashSettlementLine` snapshots. Shop
+  expenses are not a plain Cash out: they go through Expenses.
+- Expenses (`src/modules/expenses`, EXP-): category + method; cash ones come out of the outlet's open drawer in the same
+  transaction (`takeCashForExpenseTx`), void puts it back only while that drawer is open (`putBackExpenseCashTx`).
+  Receipt photos are resized in the browser, uploaded as octet-stream, checked by their bytes (JPEG / PNG / WebP only),
+  stored in `ExpenseReceipt.data` and served only to staff of the expense's outlet.
+- New permissions for shops that already exist: give the `PERMISSION_DEFS` entry a `like` (similar old permission);
+  `grantNewPermissions` (tenants:sync) adds it once per role and records it in `Role.knownPermissions`.
 - Excel import (`src/modules/imports`): check first (nothing saved), then the same file is checked again inside ONE
   transaction and saved all-or-nothing; existing rows are skipped, never updated. Writes go through the owning modules'
   tx functions (`createProductTx`, `addVariantsTx`, `createAdjustmentDocument` + `receiveStock`, `insertCustomerTx`).

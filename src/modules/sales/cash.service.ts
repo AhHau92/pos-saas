@@ -5,7 +5,7 @@ import { ConflictError, isPrismaError, NotFoundError, ValidationError } from "@/
 import { assertCan, type ServiceContext } from "@/lib/service-context";
 import { centsSchema, emptyToNull, idSchema, optionalText, parseInput, requiredText } from "@/lib/validation";
 import { getBusinessProfile } from "@/modules/settings";
-import { denominationTotal, expectedCash, isCategoryFor, type CashTotals } from "./cash";
+import { denominationTotal, expectedCash, isCategoryFor, type CashTotals, type SettlementLine } from "./cash";
 
 /**
  * Cash drawer: open (count the float) → cash in / out with a reason → close (count, blind by default).
@@ -85,6 +85,39 @@ export async function cashSessionTotals(db: TenantTx, sessionId: string, opening
   };
 }
 
+/**
+ * End-of-day settlement: per non-cash payment method, what this drawer session took — sales + deposits − refunds
+ * (buy-back payouts are not on a card terminal, so they are not in it). Methods with "check at closing" are always
+ * listed; others only when used. System methods (trade-in credit, deposit used) are never listed.
+ */
+export async function settlementLinesFor(db: TenantTx, sessionId: string): Promise<SettlementLine[]> {
+  const [methods, payments, deposits, refunds] = await Promise.all([
+    db.paymentMethod.findMany({ where: { isCash: false, isTradeIn: false, isDeposit: false }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
+    db.payment.findMany({ where: { sale: { cashSessionId: sessionId } }, select: { paymentMethodId: true, amountCents: true } }),
+    db.orderPayment.findMany({ where: { cashSessionId: sessionId }, select: { paymentMethodId: true, amountCents: true, kind: true } }),
+    db.refund.findMany({ where: { cashSessionId: sessionId }, select: { paymentMethodId: true, totalCents: true } }),
+  ]);
+  const totals = new Map<string, { expectedCents: number; count: number }>();
+  const add = (methodId: string, cents: number) => {
+    const row = totals.get(methodId) ?? { expectedCents: 0, count: 0 };
+    row.expectedCents += cents;
+    row.count += 1;
+    totals.set(methodId, row);
+  };
+  for (const p of payments) add(p.paymentMethodId, p.amountCents);
+  for (const d of deposits) add(d.paymentMethodId, d.kind === "REFUND" ? -d.amountCents : d.amountCents);
+  for (const r of refunds) add(r.paymentMethodId, -r.totalCents);
+  return methods
+    .filter((m) => (m.isActive && m.settleAtClose) || totals.has(m.id))
+    .map((m) => ({
+      paymentMethodId: m.id,
+      methodName: m.name,
+      expectedCents: totals.get(m.id)?.expectedCents ?? 0,
+      count: totals.get(m.id)?.count ?? 0,
+      reportedCents: null,
+    }));
+}
+
 // ───────────── open ─────────────
 
 const openSchema = z.object({
@@ -159,6 +192,56 @@ export async function recordCashMovement(ctx: ServiceContext, input: unknown): P
   });
 }
 
+// ───────────── expenses paid in cash (called by the expenses module inside its transaction) ─────────────
+
+/** Takes a cash expense out of the outlet's open drawer (CASH_OUT "EXPENSE"). */
+export async function takeCashForExpenseTx(
+  tx: TenantTx,
+  input: { outletId: string; amountCents: number; reason: string; userId: string },
+): Promise<{ movementId: string; sessionId: string }> {
+  const session = await lockOpenCashSession(tx, input.outletId);
+  if (!session) throw new ValidationError("Open the cash drawer first — this expense is paid from the drawer");
+  const movement = await tx.cashMovement.create({
+    data: {
+      sessionId: session.id,
+      type: "CASH_OUT",
+      category: "EXPENSE",
+      amountCents: input.amountCents,
+      reason: input.reason.slice(0, 300),
+      createdById: input.userId,
+    },
+  });
+  return { movementId: movement.id, sessionId: session.id };
+}
+
+/**
+ * A voided cash expense puts the money back into the same drawer (CASH_IN "EXPENSE_VOIDED"). Only while that
+ * drawer is still open: a closed drawer was counted already and is never changed.
+ */
+export async function putBackExpenseCashTx(
+  tx: TenantTx,
+  input: { movementId: string; reason: string; userId: string },
+): Promise<void> {
+  const movement = await tx.cashMovement.findUnique({ where: { id: input.movementId }, include: { session: true } });
+  if (!movement) throw new NotFoundError("Cash movement not found");
+  const open = await lockOpenCashSession(tx, movement.session.outletId);
+  if (!open || open.id !== movement.sessionId) {
+    throw new ConflictError(
+      `It was paid from drawer ${movement.session.number}, which is closed now — if the cash came back, record it as Cash in`,
+    );
+  }
+  await tx.cashMovement.create({
+    data: {
+      sessionId: movement.sessionId,
+      type: "CASH_IN",
+      category: "EXPENSE_VOIDED",
+      amountCents: movement.amountCents,
+      reason: input.reason.slice(0, 300),
+      createdById: input.userId,
+    },
+  });
+}
+
 // ───────────── close ─────────────
 
 const closeSchema = z.object({
@@ -169,6 +252,11 @@ const closeSchema = z.object({
   /** Float left for the next opening; the rest goes to the bank / owner */
   leftInDrawerCents: centsSchema,
   note: optionalText(500),
+  /** Settlement: each non-cash method's total from the terminal / bank app */
+  settlements: z
+    .array(z.object({ paymentMethodId: idSchema, reportedCents: z.number().int().min(-100_000_000).max(100_000_000) }))
+    .max(50)
+    .optional(),
 });
 
 export type CashCloseResult = {
@@ -177,6 +265,8 @@ export type CashCloseResult = {
   expectedCents: number;
   countedCents: number;
   differenceCents: number;
+  /** Non-cash settlement: reported − expected, all methods together */
+  settlementDifferenceCents: number;
 };
 
 export async function closeCashDrawer(ctx: ServiceContext, input: unknown): Promise<CashCloseResult> {
@@ -208,6 +298,30 @@ export async function closeCashDrawer(ctx: ServiceContext, input: unknown): Prom
     const totals = await cashSessionTotals(tx, session.id, session.openingCents);
     const expectedCents = expectedCash(totals);
     const differenceCents = data.countedCents - expectedCents;
+
+    // settlement: every method used today needs the terminal / bank total; unused ones default to 0
+    const reported = new Map((data.settlements ?? []).map((l) => [l.paymentMethodId, l.reportedCents]));
+    const lines = await settlementLinesFor(tx, session.id);
+    let settlementDifferenceCents = 0;
+    for (const line of lines) {
+      const value = reported.get(line.paymentMethodId);
+      if (value === undefined && line.count > 0) {
+        throw new ValidationError(`Enter the ${line.methodName} total from the terminal / bank app`);
+      }
+      const reportedCents = value ?? 0;
+      settlementDifferenceCents += reportedCents - line.expectedCents;
+      await tx.cashSettlementLine.create({
+        data: {
+          sessionId: session.id,
+          paymentMethodId: line.paymentMethodId,
+          methodName: line.methodName,
+          expectedCents: line.expectedCents,
+          count: line.count,
+          reportedCents,
+          differenceCents: reportedCents - line.expectedCents,
+        },
+      });
+    }
     await tx.cashSession.update({
       where: { id: session.id },
       data: {
@@ -226,6 +340,13 @@ export async function closeCashDrawer(ctx: ServiceContext, input: unknown): Prom
         closingNote: emptyToNull(data.note),
       },
     });
-    return { id: session.id, number: session.number, expectedCents, countedCents: data.countedCents, differenceCents };
+    return {
+      id: session.id,
+      number: session.number,
+      expectedCents,
+      countedCents: data.countedCents,
+      differenceCents,
+      settlementDifferenceCents,
+    };
   });
 }

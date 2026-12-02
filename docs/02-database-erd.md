@@ -349,6 +349,7 @@ erDiagram
         string name UK "Cash / NETS / Card / PayNow ..."
         bool isCash "现金才可以找零"
         bool isTradeIn "系统的 Trade-in 付款方式（不显示在付款按钮）"
+        bool settleAtClose "非现金：关钱箱时对刷卡机 / 银行总数"
     }
     REFUND {
         string number UK "RF-2026-00001"
@@ -420,6 +421,8 @@ erDiagram
     CASH_SESSION ||--o{ SALE : "开着时的销售"
     CASH_SESSION ||--o{ REFUND : "现金退款"
     CASH_SESSION ||--o{ TRADE_IN : "现金回收"
+    CASH_SESSION ||--o{ CASH_SETTLEMENT_LINE : "每日结算"
+    CASH_MOVEMENT |o--o| EXPENSE : "现金支出"
 
     CASH_SESSION {
         string number UK "CS-2026-00001"
@@ -446,10 +449,55 @@ erDiagram
     CASH_MOVEMENT {
         string sessionId FK
         enum type "CASH_IN / CASH_OUT"
-        string category "EXPENSE / BANK_DEPOSIT / OWNER_DRAWING ..."
+        string category "EXPENSE（支出）/ EXPENSE_VOIDED / BANK_DEPOSIT / OWNER_DRAWING ..."
         int amountCents
         string reason "必填"
         string createdById FK
+    }
+    CASH_SETTLEMENT_LINE {
+        string sessionId FK
+        string paymentMethodId FK
+        string methodName "快照"
+        int expectedCents "系统：销售 + 订金 − 退款"
+        int count
+        int reportedCents "刷卡机 / 银行 app"
+        int differenceCents "刷卡机 − 系统"
+    }
+```
+
+**支出（Expenses，见 04 §19）**
+
+```mermaid
+erDiagram
+    EXPENSE_CATEGORY ||--o{ EXPENSE : ""
+    OUTLET ||--o{ EXPENSE : ""
+    PAYMENT_METHOD ||--o{ EXPENSE : "怎么付"
+    EXPENSE ||--o{ EXPENSE_RECEIPT : "收据照片"
+
+    EXPENSE_CATEGORY {
+        string name UK "Delivery / Lalamove ..."
+        bool isActive "隐藏 = 不再给新支出用"
+        int sortOrder
+    }
+    EXPENSE {
+        string number UK "EXP-2026-00001"
+        string outletId FK
+        string categoryId FK
+        string description
+        string payee "付给谁"
+        int amountCents
+        string paymentMethodId FK
+        string methodName "快照"
+        string cashMovementId FK "现金：钱箱的 Cash out"
+        datetime spentAt "付钱的日期"
+        datetime voidedAt "作废（不算总数）"
+        string voidReason
+    }
+    EXPENSE_RECEIPT {
+        string expenseId FK
+        string mimeType "image/jpeg / png / webp"
+        int sizeBytes
+        bytes data "照片（手机先缩小）"
     }
 ```
 
@@ -567,7 +615,7 @@ erDiagram
 | `Company` | 法律实体：公司名、UEN、是否 GST 登记、GST 号、地址（见 04 §8） |
 | `Outlet` | 门店，`code` 唯一（例：HQ、TPY、JUR），用于销售单号前缀；`companyId` 可选（没有 = 用 BusinessProfile 的资料） |
 | `User` | 员工：登录 ID `username`（唯一，小写）、email（可选，唯一）、角色 `roleId`、`allOutlets`（所有门店，含以后新开的）、登录后所在门店 `defaultOutletId`、是否启用。`role` 字段（旧的固定角色 OWNER / MANAGER / CASHIER，代码里叫 `legacyRole`）只给升级用，之后不用 |
-| `Role` | 角色：名称（唯一，不分大小写）、说明、`isOwner`（全部权限，不能改 / 删）、`permissions`（权限代码列表，见 `src/lib/auth/permissions.ts`） |
+| `Role` | 角色：名称（唯一，不分大小写）、说明、`isOwner`（全部权限，不能改 / 删）、`permissions`（权限代码列表，见 `src/lib/auth/permissions.ts`）、`knownPermissions`（已经决定过的权限：以后新加的权限只按 `like` 给一次，见 04 §19） |
 | `UserOutlet` | 员工 ↔ 所属门店（`allOutlets` 时不用）。只能在这些门店卖、收货、调整…，也只看到这些门店的单据和报表 |
 | `ImportBatch` | Excel 导入记录：`IMP-` 单号、类型（PRODUCTS / STOCK / CUSTOMERS）、档名、行数、新增 / 跳过笔数、摘要（含库存调整单号）、导入的人和时间 |
 | `DocumentSequence` | 单号流水：`key` → 当前值 |

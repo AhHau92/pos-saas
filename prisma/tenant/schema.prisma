@@ -280,6 +280,7 @@ model Outlet {
   orders         CustomerOrder[]
   repairJobs     RepairJob[]
   repairLines    RepairLine[]
+  expenses       Expense[]
 }
 
 /// What a group of staff may do. "Owner" (isOwner) can do everything and cannot be changed; the others are
@@ -291,6 +292,9 @@ model Role {
   isOwner     Boolean  @default(false)
   /// Permission keys, e.g. ["pos.sell", "sales.refund"]
   permissions String[]
+  /// Keys this role was already decided on. A permission added later gets its starting value once (tenants:sync),
+  /// then the owner's choice is kept. See grantNewPermissions.
+  knownPermissions String[] @default([])
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   users       User[]
@@ -346,6 +350,9 @@ model User {
   supplierReturns     SupplierReturn[]    @relation("SupplierReturnCreatedBy")
   supplierReturnsSettled   SupplierReturn[] @relation("SupplierReturnSettledBy")
   supplierReturnsCancelled SupplierReturn[] @relation("SupplierReturnCancelledBy")
+  expensesCreated     Expense[]           @relation("ExpenseCreatedBy")
+  expensesVoided      Expense[]           @relation("ExpenseVoidedBy")
+  expenseReceipts     ExpenseReceipt[]
   /// Outlets this user works at (ignored when allOutlets)
   outlets             UserOutlet[]
 }
@@ -804,12 +811,16 @@ model PaymentMethod {
   /// System method for a customer's deposit used in a sale (created automatically, hidden from tender buttons)
   isDeposit Boolean   @default(false)
   isActive  Boolean   @default(true)
+  /// Non-cash: check the day's total against the terminal / bank when the drawer is closed (settlement)
+  settleAtClose Boolean @default(true)
   sortOrder Int       @default(0)
   createdAt DateTime  @default(now())
   payments  Payment[]
   refunds   Refund[]
   tradeIns  TradeIn[]
   orderPayments OrderPayment[]
+  expenses  Expense[]
+  settlementLines CashSettlementLine[]
 }
 
 model Sale {
@@ -1088,6 +1099,7 @@ model CashSession {
   closingNote          String?
   createdAt            DateTime          @default(now())
   movements            CashMovement[]
+  settlementLines      CashSettlementLine[]
   orderPayments        OrderPayment[]
   sales                Sale[]
   refunds              Refund[]
@@ -1110,9 +1122,97 @@ model CashMovement {
   createdById String
   createdBy   User             @relation("CashMovementCreatedBy", fields: [createdById], references: [id])
   createdAt   DateTime         @default(now())
+  /// Cash taken out for a shop expense (Expenses)
+  expense     Expense?
 
   @@index([sessionId])
   @@index([createdAt])
+}
+
+/// Closing (end-of-day settlement): each non-cash payment method's total checked against the terminal / bank.
+/// Written when the drawer is closed — a snapshot, never recomputed.
+model CashSettlementLine {
+  id              String        @id @default(cuid())
+  sessionId       String
+  session         CashSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  paymentMethodId String
+  paymentMethod   PaymentMethod @relation(fields: [paymentMethodId], references: [id])
+  /// Snapshot of the method's name
+  methodName      String
+  /// Payments received (sales + deposits) − refunded with this method while the drawer was open
+  expectedCents   Int
+  /// Number of payments / refunds
+  count           Int
+  /// What the terminal / bank app says (entered at closing)
+  reportedCents   Int
+  /// reported − expected (negative = short)
+  differenceCents Int
+
+  @@unique([sessionId, paymentMethodId])
+}
+
+// ───────────────────────── Expenses (owned by expenses) ─────────────────────────
+
+/// Expense categories (Expenses → Categories): Delivery / Lalamove, Stationery …
+model ExpenseCategory {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  isActive  Boolean   @default(true)
+  sortOrder Int       @default(0)
+  createdAt DateTime  @default(now())
+  expenses  Expense[]
+}
+
+/// A shop expense (EXP-2026-00001): Lalamove, stationery … paid in cash (out of the drawer) or PayNow / card / bank.
+model Expense {
+  id              String           @id @default(cuid())
+  number          String           @unique
+  outletId        String
+  outlet          Outlet           @relation(fields: [outletId], references: [id])
+  categoryId      String
+  category        ExpenseCategory  @relation(fields: [categoryId], references: [id])
+  description     String
+  /// Paid to (Lalamove, Popular Bookstore …)
+  payee           String?
+  amountCents     Int
+  paymentMethodId String
+  paymentMethod   PaymentMethod    @relation(fields: [paymentMethodId], references: [id])
+  /// Snapshot of the method's name
+  methodName      String
+  /// Cash: taken out of the outlet's open drawer (a CASH_OUT movement of that session)
+  cashMovementId  String?          @unique
+  cashMovement    CashMovement?    @relation(fields: [cashMovementId], references: [id])
+  /// When it was paid (cash: now; others: can be an earlier day)
+  spentAt         DateTime
+  createdById     String
+  createdBy       User             @relation("ExpenseCreatedBy", fields: [createdById], references: [id])
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  /// Voided (recorded by mistake): kept for the record, left out of totals
+  voidedAt        DateTime?
+  voidedById      String?
+  voidedBy        User?            @relation("ExpenseVoidedBy", fields: [voidedById], references: [id])
+  voidReason      String?
+  receipts        ExpenseReceipt[]
+
+  @@index([outletId, spentAt])
+  @@index([spentAt])
+  @@index([categoryId])
+}
+
+/// Photo of an expense's receipt (stored in the shop's own database; JPEG / PNG / WebP, resized on the phone)
+model ExpenseReceipt {
+  id          String   @id @default(cuid())
+  expenseId   String
+  expense     Expense  @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  mimeType    String
+  sizeBytes   Int
+  data        Bytes
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+
+  @@index([expenseId])
 }
 
 // ───────────────────────── Excel import (owned by imports) ─────────────────────────

@@ -11,9 +11,8 @@ export const CASH_IN_CATEGORIES = [
   { value: "OTHER_IN", label: "Other cash in" },
 ] as const;
 
+/** Shop expenses are recorded in Expenses (cash ones come out of the drawer there), not as a plain cash out. */
 export const CASH_OUT_CATEGORIES = [
-  { value: "EXPENSE", label: "Shop expense (supplies, food …)" },
-  { value: "DELIVERY", label: "Delivery / transport" },
   { value: "SUPPLIER", label: "Paid a supplier" },
   { value: "BANK_DEPOSIT", label: "Bank deposit" },
   { value: "OWNER_DRAWING", label: "Owner took cash" },
@@ -22,8 +21,15 @@ export const CASH_OUT_CATEGORIES = [
 
 export type CashCategory = (typeof CASH_IN_CATEGORIES)[number]["value"] | (typeof CASH_OUT_CATEGORIES)[number]["value"];
 
+/** Written by Expenses (cash expense taken out / voided expense put back) and older rows */
+const SYSTEM_CATEGORIES = [
+  { value: "EXPENSE", label: "Expense" },
+  { value: "DELIVERY", label: "Delivery / transport" },
+  { value: "EXPENSE_VOIDED", label: "Expense voided (cash back)" },
+] as const;
+
 export const CASH_CATEGORY_LABELS: Record<string, string> = Object.fromEntries(
-  [...CASH_IN_CATEGORIES, ...CASH_OUT_CATEGORIES].map((c) => [c.value, c.label]),
+  [...CASH_IN_CATEGORIES, ...CASH_OUT_CATEGORIES, ...SYSTEM_CATEGORIES].map((c) => [c.value, c.label]),
 );
 
 export function isCategoryFor(type: CashMovementType, category: string): boolean {
@@ -94,4 +100,20 @@ export function expectedCash(t: CashTotals): number {
 export function differenceLabel(differenceCents: number, format: (cents: number) => string): string {
   if (differenceCents === 0) return "Balanced";
   return differenceCents > 0 ? `Over ${format(differenceCents)}` : `Short ${format(-differenceCents)}`;
+}
+
+/** One non-cash payment method at closing: what the system took vs what the terminal / bank says. */
+export type SettlementLine = {
+  paymentMethodId: string;
+  methodName: string;
+  /** Sales + deposits − refunds with this method while the drawer was open */
+  expectedCents: number;
+  count: number;
+  /** null until entered */
+  reportedCents: number | null;
+};
+
+/** Total difference (reported − expected) of the lines entered; 0 = all settled. */
+export function settlementDifference(lines: readonly { expectedCents: number; reportedCents: number | null }[]): number {
+  return lines.reduce((sum, l) => sum + (l.reportedCents === null ? 0 : l.reportedCents - l.expectedCents), 0);
 }

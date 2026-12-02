@@ -11,6 +11,7 @@ import { initBusinessProfile } from "@/modules/settings";
 import { bootstrapOutlet } from "@/modules/outlets";
 import { bootstrapOwner } from "@/modules/users";
 import { seedDefaultPaymentMethods } from "@/modules/sales";
+import { ensureExpenseCategories } from "@/modules/expenses";
 import { invalidateTenantCache, normalizeSlug } from "./tenant.service";
 import { runTenantDataFixes } from "./data-fixes";
 import { dataLossWarnings, onlyHarmlessWarnings } from "./push-warnings";
@@ -82,6 +83,7 @@ export async function provisionTenant(input: unknown): Promise<{ tenantId: strin
         outletId: outlet.id,
       });
       await seedDefaultPaymentMethods(db);
+      await ensureExpenseCategories(db);
     } finally {
       await db.$disconnect();
     }

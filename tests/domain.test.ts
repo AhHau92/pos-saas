@@ -20,7 +20,9 @@ import { parseMoneyToCents } from "../src/lib/money";
 import { parseDateInput, startOfDay, timeZoneOffsetMinutes, yearInTimeZone } from "../src/lib/time";
 import { hashPassword, verifyPassword } from "../src/lib/auth/password";
 import { signToken, verifyToken, type TenantSessionPayload } from "../src/lib/auth/session";
-import { accessOf, ASSIGNABLE_PERMISSIONS, can, DEFAULT_ROLES, OWNER_ACCESS } from "../src/lib/auth/permissions";
+import { accessOf, ASSIGNABLE_PERMISSIONS, can, DEFAULT_ROLES, NEW_PERMISSIONS, OWNER_ACCESS } from "../src/lib/auth/permissions";
+import { categoryKey, detectImageType } from "../src/modules/expenses/expenses";
+import { CASH_CATEGORY_LABELS, CASH_OUT_CATEGORIES, settlementDifference } from "../src/modules/sales/cash";
 import { allOutletsLabel, outletCondition, outletScope } from "../src/lib/outlet-filter";
 import { worksAt } from "../src/lib/service-context";
 
@@ -755,4 +757,43 @@ test("tenants:sync: a new unique constraint is confirmed automatically, real dat
   assert.equal(onlyHarmlessWarnings(dataLossWarnings(dropped)), false);
   assert.equal(dataLossWarnings("prisma db push failed: P1001 Can't reach database server"), null);
   assert.equal(onlyHarmlessWarnings(dataLossWarnings("Use the --accept-data-loss flag")), false);
+});
+
+test("expenses: receipt photos are recognised by their bytes, not by what the browser says", () => {
+  assert.equal(detectImageType(new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0, 0])), "image/jpeg");
+  assert.equal(detectImageType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0])), "image/png");
+  assert.equal(detectImageType(new TextEncoder().encode("RIFF\0\0\0\0WEBPVP8 ")), "image/webp");
+  assert.equal(detectImageType(new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'/>")), null);
+  assert.equal(detectImageType(new TextEncoder().encode("GIF89a")), null);
+  assert.equal(detectImageType(new Uint8Array([])), null);
+  assert.equal(categoryKey("  Delivery /   Lalamove "), categoryKey("delivery / lalamove"));
+});
+
+test("expenses: shop expenses are no longer a plain cash out, but old rows keep their labels", () => {
+  assert.ok(!CASH_OUT_CATEGORIES.some((c) => (c.value as string) === "EXPENSE" || (c.value as string) === "DELIVERY"));
+  assert.equal(CASH_CATEGORY_LABELS.DELIVERY, "Delivery / transport");
+  assert.equal(CASH_CATEGORY_LABELS.EXPENSE, "Expense");
+  assert.equal(CASH_CATEGORY_LABELS.EXPENSE_VOIDED, "Expense voided (cash back)");
+});
+
+test("new permissions reach existing roles through a similar permission", () => {
+  const byKey = new Map(NEW_PERMISSIONS.map((n) => [n.permission, n.like]));
+  assert.equal(byKey.get("expenses.record"), "cash.operate");
+  assert.equal(byKey.get("expenses.manage"), "cash.viewExpected");
+  const cashier = DEFAULT_ROLES.find((r) => r.name === "Cashier")!;
+  const manager = DEFAULT_ROLES.find((r) => r.name === "Manager")!;
+  assert.ok(cashier.permissions.includes("expenses.record") && !cashier.permissions.includes("expenses.manage"));
+  assert.ok(manager.permissions.includes("expenses.record") && manager.permissions.includes("expenses.manage"));
+});
+
+test("settlement: difference of the totals entered (blank = not counted)", () => {
+  assert.equal(settlementDifference([]), 0);
+  assert.equal(
+    settlementDifference([
+      { expectedCents: 2900, reportedCents: 2900 },
+      { expectedCents: 2900, reportedCents: 2800 },
+      { expectedCents: 500, reportedCents: null },
+    ]),
+    -100,
+  );
 });

@@ -4,16 +4,18 @@ import { parseDateInput } from "@/lib/time";
 import { assertCan } from "@/lib/service-context";
 import { XLSX_CONTENT_TYPE } from "@/lib/xlsx";
 import {
+  getSalesLines,
   getSalesReport,
   getStockReport,
   getTradeInReport,
+  salesLinesWorkbook,
   salesReportWorkbook,
   stockReportWorkbook,
   tradeInReportWorkbook,
 } from "@/modules/reports";
 import { outletScope } from "@/lib/outlet-filter";
 
-/** GET /api/reports/export?tab=sales|stock|tradeins&from=YYYY-MM-DD&to=YYYY-MM-DD&outlet=<id> → .xlsx */
+/** GET /api/reports/export?tab=sales|lines|stock|tradeins&from=YYYY-MM-DD&to=YYYY-MM-DD&outlet=<id> → .xlsx */
 export const GET = tenantRoute(async ({ req, ctx }) => {
   assertCan(ctx, "reports.view");
   const url = new URL(req.url);
@@ -31,6 +33,9 @@ export const GET = tenantRoute(async ({ req, ctx }) => {
   if (tab === "stock") {
     bytes = stockReportWorkbook(await getStockReport(ctx.db, scope.filter));
     name = `stock-value-${outletCode}-${range.today}`;
+  } else if (tab === "lines") {
+    bytes = salesLinesWorkbook(await getSalesLines(ctx.db, { from, to, ...scope.filter }), `Sales lines ${period.replace("_", " to ")} · ${outletCode}`);
+    name = `sales-lines-${outletCode}-${period}`;
   } else if (tab === "tradeins") {
     bytes = tradeInReportWorkbook(await getTradeInReport(ctx.db, { from, to, ...scope.filter }));
     name = `trade-ins-${outletCode}-${period}`;

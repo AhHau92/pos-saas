@@ -105,6 +105,14 @@ const PATHS = {
   ),
   wrench: <path d="M14.7 6.3a4 4 0 0 0-5.3 5.2L3 17.9V21h3.1l6.4-6.4a4 4 0 0 0 5.2-5.3l-2.7 2.7-2.3-.6-.6-2.3z" />,
   chat: <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />,
+  /** Expenses: a wallet */
+  wallet: (
+    <>
+      <path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3" />
+      <rect x="3.5" y="8" width="17" height="11" rx="2" />
+      <path d="M16 13.5h2.5" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof PATHS;

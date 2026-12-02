@@ -23,7 +23,9 @@
 - **多公司 / GST**：门店可以归属不同公司（有 / 没有 GST 登记）；只有一家公司的店不用设定
 - **Excel 导入**：商品、期初库存（IMEI / 配件数量）、顾客——下载模板、上传先检查（什么都不存）、全部正确才导入、只新增不覆盖
 - **报表**：销售 / 毛利（按日、门店、销售员、商品、分类、品牌、付款方式）、库存价值和在库天数、二手机收购利润，可下载 Excel
-- **钱箱 / 现金管理**：每间店开钱箱（opening balance）才可以卖、Cash in / out 记录开销和存银行、关钱箱按面额盲点、
+- **支出（Expenses）**：Lalamove、文具等开销——现金从钱箱拿、或 PayNow / 卡 / 转账，类别、手机拍收据照片、作废、Excel 给会计
+- **钱箱 / 现金管理**：每间店开钱箱（opening balance）才可以卖、Cash in / out（补零钱、存银行、老板拿钱）、关钱箱按面额盲点、
+  每晚结算（每台刷卡机 / PayNow 的总数对系统、打印 Z-report、各店每日结算一览）、
   自动算应有现金和差额（Over / Short）、历史报告、Dashboard 看各店钱箱
 - **SaaS**：平台管理后台（开通租户、暂停 / 启用）、套餐限制（门店数 / 员工数）
 - **员工与权限**：登录 ID（或 email）登录；角色可以自己改和新增（Settings → Roles）；每个员工只在自己的门店操作、只看到自己门店的单据和报表（库存数量所有门店都看得到）
@@ -151,7 +153,13 @@ npm run dev
 25. **改型号 / 成色**：Inventory → IMEI / Serial → 点一台在库存的 iPhone 16 Pro → **Change model / condition** → 选另一个 SKU
     （同型号另一个颜色 = 收错颜色；或二手 SKU = 激活过）→ 可以勾 Own selling price、成色选 A → **Save adjustment**：IMEI 页面显示
     「Model changed: … → …」，Stock by outlet 新机少 1、二手多 1，成本不变
-26. 终端执行 `npm run inventory:check`，确认库存数据全部一致
+26. **支出**：在手机上打开系统 → 菜单 **Expenses → Record expense** → 类别 Delivery / Lalamove、写「Lalamove HQ → TPY」、金额 $23.50、
+    Paid by 选 **Cash (from the drawer)** → **Take photo** 拍收据 → Save。回到 **Cash drawer**：Cash in / out 多了一笔 Expense，应有现金少了 $23.50。
+    再记一笔 PayNow 的、日期选昨天：不影响钱箱。经理按 **Void**：现金那笔的钱回到钱箱。**Download Excel** 看给会计的表
+27. **每晚结算**：POS 用 NETS 卖一单、Card 卖一单 → **Cash drawer → Close & settle** → 点现金，下面每个付款方式输入「刷卡机的总数」
+    （故意让 Card 少 $1）→ 关掉：报告显示 Card Short $1.00 → 按 **Print settlement (Z-report)**。**End-of-day overview** 看每间店今天的结算
+28. **销售明细**：Reports → Sales & profit → **Sales lines (Excel)**：每一行销售 / 退款，有 Sold by，给会计算佣金
+29. 终端执行 `npm run inventory:check`，确认库存数据全部一致
 
 ## 电子收据（Email）设定
 

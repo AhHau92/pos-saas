@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CashSummary, DifferenceBadge } from "@/components/cash/cash-summary";
 import { NoAccess } from "@/components/no-access";
+import { buttonClass } from "@/components/ui/button";
 import { Alert, Badge, Card, CardHeader, PageHeader, Table, Td, Th } from "@/components/ui/primitives";
 import { requireTenantContext } from "@/lib/auth/context";
 import { can } from "@/lib/auth/permissions";
@@ -51,7 +52,18 @@ export default async function CashSessionPage({
             ← Cash drawer
           </Link>
         }
-        actions={isOpen ? <Badge tone="green">Open</Badge> : <Badge>Closed</Badge>}
+        actions={
+          isOpen ? (
+            <Badge tone="green">Open</Badge>
+          ) : (
+            <div className="flex items-center gap-2">
+              <Badge>Closed</Badge>
+              <Link href={`/cash-report/${session.id}?print=1`} target="_blank" className={buttonClass("secondary")}>
+                Print settlement (Z-report)
+              </Link>
+            </div>
+          )
+        }
       />
 
       {justClosed && session.differenceCents !== null ? (
@@ -59,6 +71,14 @@ export default async function CashSessionPage({
           Drawer closed. Expected {money(session.expectedCents)}, counted {money(session.countedCents ?? 0)} —{" "}
           <strong>{differenceLabel(session.differenceCents, money)}</strong>.
           {session.differenceCents !== 0 ? " The owner / manager can see this on the drawer report." : ""}
+          {session.settlement.some((l) => (l.differenceCents ?? 0) !== 0)
+            ? ` Cards / e-wallets: ${session.settlement
+                .filter((l) => (l.differenceCents ?? 0) !== 0)
+                .map((l) => `${l.methodName} ${differenceLabel(l.differenceCents ?? 0, money)}`)
+                .join(", ")}.`
+            : session.settlement.length > 0
+              ? " Cards / e-wallets match the terminals."
+              : ""}
         </Alert>
       ) : null}
 
@@ -186,20 +206,45 @@ export default async function CashSessionPage({
       {showTotals ? (
         <div className="grid gap-6 lg:grid-cols-2">
           <Card>
-            <CardHeader title="Card / e-wallet takings" description="Check against the NETS / card terminal settlement" />
-            {session.otherPayments.length === 0 ? (
+            <CardHeader
+              title="Card / e-wallet settlement"
+              description={
+                isOpen
+                  ? "So far today: sales + deposits − refunds by each method. Enter the terminal totals when closing."
+                  : "Terminal / bank totals entered at closing"
+              }
+            />
+            {session.settlementMissing ? (
+              <p className="px-5 py-4 text-sm text-slate-500">Closed before the settlement check was added.</p>
+            ) : session.settlement.length === 0 ? (
               <p className="px-5 py-4 text-sm text-slate-500">None.</p>
             ) : (
-              <ul className="divide-y divide-slate-100 text-sm">
-                {session.otherPayments.map((p) => (
-                  <li key={p.methodName} className="flex justify-between px-5 py-2.5">
-                    <span>
-                      {p.methodName} <span className="text-slate-400">· {p.count}</span>
-                    </span>
-                    <span className="font-medium tabular-nums">{money(p.amountCents)}</span>
-                  </li>
-                ))}
-              </ul>
+              <Table>
+                <thead>
+                  <tr>
+                    <Th>Method</Th>
+                    <Th className="text-right">System</Th>
+                    {!isOpen ? <Th className="text-right">Terminal / bank</Th> : null}
+                    {!isOpen ? <Th>Difference</Th> : null}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {session.settlement.map((l) => (
+                    <tr key={l.paymentMethodId}>
+                      <Td>
+                        {l.methodName} {l.count > 0 ? <span className="text-xs text-slate-400">· {l.count}</span> : null}
+                      </Td>
+                      <Td className="text-right tabular-nums">{money(l.expectedCents)}</Td>
+                      {!isOpen ? <Td className="text-right tabular-nums">{money(l.reportedCents ?? 0)}</Td> : null}
+                      {!isOpen ? (
+                        <Td>
+                          <DifferenceBadge differenceCents={l.differenceCents} currency={profile.currency} />
+                        </Td>
+                      ) : null}
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
             )}
           </Card>
           <Card>

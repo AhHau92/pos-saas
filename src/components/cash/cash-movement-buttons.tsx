@@ -73,6 +73,12 @@ export function CashMovementButtons({ currency }: { currency: string }) {
       >
         <div className="space-y-3">
           {error ? <Alert>{error}</Alert> : null}
+          {type === "CASH_OUT" ? (
+            <Alert tone="blue">
+              Shop expenses (Lalamove, stationery, food …) go in <strong>Record expense</strong> — with a receipt photo, and the cash
+              still comes out of this drawer.
+            </Alert>
+          ) : null}
           <Field label="What for">
             <select className={selectClass} value={category} onChange={(e) => setCategory(e.target.value)}>
               {categories.map((c) => (
@@ -90,7 +96,7 @@ export function CashMovementButtons({ currency }: { currency: string }) {
               className={inputClass}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder={type === "CASH_IN" ? "e.g. More $2 coins from HQ" : "e.g. Lunch for 2 staff, receipt #123"}
+              placeholder={type === "CASH_IN" ? "e.g. More $2 coins from HQ" : "e.g. $500 to the bank, slip #123"}
               maxLength={300}
             />
           </Field>

@@ -2,7 +2,8 @@
  * About a month of shop activity for the DEMO shop, so the dashboard, reports (incl. "By type"), lists and stock
  * history have something to show: deliveries, sales at every outlet (new / refurbished / used phones, accessories,
  * services) credited to the outlet's salespeople, buy-backs, repairs (collected and still open), a few refunds, supplier
- * returns (a DOA phone replaced, faulty accessories credited, one still waiting) and an open reservation and pre-order today.
+ * returns (a DOA phone replaced, faulty accessories credited, one still waiting), shop expenses (PayNow / card) and an open
+ * reservation and pre-order today.
  *
  * Every document is made through the module services, so stock, ledger, IMEI history and documents stay consistent
  * (`npm run inventory:check` passes). Then — demo tool only, real code never does this — the dates of what was just
@@ -31,6 +32,7 @@ import {
   changeRepairStatus,
   checkout,
   closeCashDrawer,
+  settlementLinesFor,
   createBuyBack,
   createOrder,
   createRepairJob,
@@ -40,6 +42,7 @@ import {
   refundSale,
   type PaymentMethodDTO,
 } from "@/modules/sales";
+import { createExpense, ensureExpenseCategories, listExpenseCategories } from "@/modules/expenses";
 import { getBusinessProfile } from "@/modules/settings";
 import { loadUserAccess, type UserAccess } from "@/modules/users";
 import { demoImei } from "./demo-imei";
@@ -119,6 +122,8 @@ export type DemoActivitySummary = {
   repairsCollected: number;
   refunds: number;
   supplierReturns: number;
+  expenses: number;
+  expensesCents: number;
   orders: string[];
 };
 
@@ -197,6 +202,8 @@ export async function addDemoActivity(
     repairsCollected: 0,
     refunds: 0,
     supplierReturns: 0,
+    expenses: 0,
+    expensesCents: 0,
     orders: [],
   };
 
@@ -656,6 +663,38 @@ export async function addDemoActivity(
     returnPlan.push({ dayIndex: lastIndex - 1, run: (at) => sendBack(outlets[0].id, at, lastIndex - 1, { kind: "accessory", quantity: 2, answer: null }) });
   }
 
+  // ───────────── shop expenses: Lalamove, stationery, food … paid by PayNow / card (cash ones only come out of today's drawer) ─────────────
+  await ensureExpenseCategories(db);
+  const expenseCategories = await listExpenseCategories(db);
+  const expenseMethods = methods.filter((m) => /paynow|card|bank/i.test(m.name));
+  const EXPENSES: { category: string; what: string; payee: string; from: number; to: number }[] = [
+    { category: "Delivery / Lalamove", what: "Lalamove: stock to the other outlet", payee: "Lalamove", from: 1200, to: 3800 },
+    { category: "Delivery / Lalamove", what: "Lalamove: phone to a customer", payee: "Lalamove", from: 1100, to: 2500 },
+    { category: "Stationery & supplies", what: "Receipt paper and labels", payee: "Popular", from: 800, to: 3500 },
+    { category: "Food & drinks", what: "Drinks for staff", payee: "7-Eleven", from: 500, to: 2000 },
+    { category: "Cleaning", what: "Screen cleaner and cloths", payee: "NTUC", from: 600, to: 2400 },
+    { category: "Transport", what: "Grab to collect stock", payee: "Grab", from: 1200, to: 2800 },
+  ];
+  const recordExpense = async (outletId: string, at: Date) => {
+    const kind = pick(EXPENSES);
+    const category = expenseCategories.find((c) => c.name === kind.category) ?? expenseCategories[0];
+    const method = expenseMethods.length > 0 ? pick(expenseMethods) : null;
+    if (!category || !method) return;
+    const amountCents = Math.round(between(kind.from, kind.to) / 10) * 10;
+    const created = await createExpense(ctxFor(outletId, staffAt(outletId, "expenses.record")), {
+      outletId,
+      categoryId: category.id,
+      description: kind.what,
+      payee: kind.payee,
+      amountCents,
+      paymentMethodId: method.id,
+      date: toDateInputValue(at),
+    });
+    await db.expense.update({ where: { id: created.id }, data: { spentAt: at, createdAt: at } });
+    summary.expenses += 1;
+    summary.expensesCents += amountCents;
+  };
+
   // ───────────── day by day, in time order ─────────────
   for (let index = 0; index < days; index++) {
     const weekend = isWeekend(index);
@@ -671,6 +710,7 @@ export async function addDemoActivity(
       if (chance(0.28)) events.push({ at: timeOn(index), run: (at) => buyBack(outlet.id, at) });
       if (chance(0.35)) events.push({ at: timeOn(index, 660, 1140), run: (at) => takeInRepair(outlet.id, at, index) });
       if (chance(0.07)) events.push({ at: timeOn(index), run: (at) => refundOne(outlet.id, at, index) });
+      if (chance(0.3)) events.push({ at: timeOn(index), run: (at) => recordExpense(outlet.id, at) });
     }
     for (const c of collections.filter((c) => c.dayIndex === index)) events.push({ at: c.at, run: (at) => collectRepair(c.jobId, c.outletId, at) });
     for (const r of returnPlan.filter((r) => r.dayIndex === index)) events.push({ at: timeOn(index, 900, 1080), run: r.run });
@@ -711,16 +751,6 @@ export async function addDemoActivity(
   });
   summary.orders.push(preorder.number);
 
-  // ───────────── drawers opened for this run: close them again (no cash was taken) ─────────────
-  for (const opened of openedHere) {
-    await closeCashDrawer(ctxFor(opened.outletId), {
-      sessionId: opened.sessionId,
-      countedCents: opened.openingCents,
-      leftInDrawerCents: opened.openingCents,
-      note: "Closed after npm run demo:activity (card / NETS / PayNow only)",
-    });
-  }
-
   // ───────────── a sale dated before its drawer was opened does not belong to that drawer (none of it was cash) ─────────────
   await db.$executeRaw`
     UPDATE "Sale" AS s SET "cashSessionId" = NULL FROM "CashSession" AS c
@@ -731,6 +761,18 @@ export async function addDemoActivity(
   await db.$executeRaw`
     UPDATE "TradeIn" AS t SET "cashSessionId" = NULL FROM "CashSession" AS c
     WHERE t."cashSessionId" = c.id AND t."createdAt" < c."openedAt"`;
+
+  // ───────────── drawers opened for this run: close them again (no cash was taken; terminals match) ─────────────
+  for (const opened of openedHere) {
+    const settlement = await settlementLinesFor(db, opened.sessionId);
+    await closeCashDrawer(ctxFor(opened.outletId), {
+      sessionId: opened.sessionId,
+      countedCents: opened.openingCents,
+      leftInDrawerCents: opened.openingCents,
+      note: "Closed after npm run demo:activity (card / NETS / PayNow only)",
+      settlements: settlement.map((l) => ({ paymentMethodId: l.paymentMethodId, reportedCents: l.expectedCents })),
+    });
+  }
 
   // ───────────── stock movements: running balance in date order ─────────────
   await db.$executeRaw`

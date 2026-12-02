@@ -7,6 +7,7 @@ import { OpenDrawerForm } from "@/components/cash/open-drawer-form";
 import { FilterBar, FilterField } from "@/components/filter-bar";
 import { NoAccess } from "@/components/no-access";
 import { inputClass, selectClass } from "@/components/ui/form";
+import { buttonClass } from "@/components/ui/button";
 import { Alert, Badge, Card, CardHeader, EmptyState, PageHeader, Table, Td, Th } from "@/components/ui/primitives";
 import { requireTenantContext } from "@/lib/auth/context";
 import { can } from "@/lib/auth/permissions";
@@ -49,7 +50,15 @@ export default async function CashPage({ searchParams }: { searchParams: SearchP
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Cash drawer" description={`${ctx.outlet.code} · ${ctx.outlet.name}`} />
+      <PageHeader
+        title="Cash drawer"
+        description={`${ctx.outlet.code} · ${ctx.outlet.name}`}
+        actions={
+          <Link href="/cash/end-of-day" className={buttonClass("secondary")}>
+            End-of-day overview
+          </Link>
+        }
+      />
 
       {!session ? (
         <Card>
@@ -85,12 +94,19 @@ export default async function CashPage({ searchParams }: { searchParams: SearchP
             actions={
               canOperate ? (
                 <div className="flex flex-wrap gap-2">
+                  {can(ctx.access, "expenses.record") ? (
+                    <Link href="/expenses/new?cash=1" className={buttonClass("secondary")}>
+                      Record expense
+                    </Link>
+                  ) : null}
                   <CashMovementButtons currency={profile.currency} />
                   <CloseDrawerButton
                     sessionId={session.id}
                     currency={profile.currency}
                     openingCents={session.openingCents}
                     expectedCents={showExpected ? session.expectedCents : null}
+                    // blind count: the system totals stay on the server until the drawer is closed
+                    settlement={session.settlement.map((l) => (showExpected ? l : { ...l, expectedCents: 0 }))}
                   />
                 </div>
               ) : null
@@ -125,7 +141,10 @@ export default async function CashPage({ searchParams }: { searchParams: SearchP
           )}
           <div className="border-t border-slate-100">
             {session.movements.length === 0 ? (
-              <p className="px-5 py-4 text-sm text-slate-500">No cash in / out yet. Record every expense or cash taken out here.</p>
+              <p className="px-5 py-4 text-sm text-slate-500">
+                No cash in / out yet. Shop expenses paid from the drawer: <strong>Record expense</strong>; other cash taken out or
+                put in: <strong>Cash in / out</strong>.
+              </p>
             ) : (
               <Table>
                 <thead>
@@ -184,6 +203,7 @@ export default async function CashPage({ searchParams }: { searchParams: SearchP
                   <Th className="text-right">Expected</Th>
                   <Th className="text-right">Counted</Th>
                   <Th>Difference</Th>
+                  <Th>Cards / e-wallets</Th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -223,6 +243,15 @@ export default async function CashPage({ searchParams }: { searchParams: SearchP
                     <Td className="text-right tabular-nums">{s.countedCents !== null ? money(s.countedCents) : "—"}</Td>
                     <Td>
                       <DifferenceBadge differenceCents={s.differenceCents} currency={profile.currency} />
+                    </Td>
+                    <Td>
+                      {s.status === "OPEN" || s.settlementDifferenceCents === null ? (
+                        <span className="text-xs text-slate-400">—</span>
+                      ) : s.settlementMismatches.length === 0 ? (
+                        <Badge tone="green">Matched</Badge>
+                      ) : (
+                        <Badge tone="amber">Check {s.settlementMismatches.join(", ")}</Badge>
+                      )}
                     </Td>
                   </tr>
                 ))}

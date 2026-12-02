@@ -8,7 +8,8 @@ import { createAdjustment } from "@/modules/inventory";
 import { createOutlet } from "@/modules/outlets";
 import { createProduct } from "@/modules/products";
 import { createPurchaseOrder, createSupplier, receivePurchaseOrder } from "@/modules/purchasing";
-import { checkout, listPaymentMethods, openCashDrawer, recordCashMovement, refundSale } from "@/modules/sales";
+import { checkout, listPaymentMethods, openCashDrawer, refundSale } from "@/modules/sales";
+import { createExpense, ensureExpenseCategories, listExpenseCategories } from "@/modules/expenses";
 import { createTransfer, receiveTransfer } from "@/modules/transfers";
 import { createUser, ensureDefaultRoles } from "@/modules/users";
 import { demoImei } from "./demo-imei";
@@ -205,7 +206,13 @@ export async function seedDemoData(db: TenantDb): Promise<void> {
   // ── cash drawers: the POS sells only after the drawer is opened ──
   await openCashDrawer(ctx, { openingCents: 20000, note: "Demo: first day" });
   await openCashDrawer(ctxAt(toaPayoh.id), { openingCents: 15000, note: "Demo: first day" });
-  await recordCashMovement(ctx, { type: "CASH_OUT", category: "EXPENSE", amountCents: 1250, reason: "Cleaning supplies (demo)" });
+  await ensureExpenseCategories(db);
+  const expenseCategories = await listExpenseCategories(db);
+  const cashMethod = (await listPaymentMethods(db)).find((m) => m.isCash);
+  const cleaning = expenseCategories.find((c) => c.name === "Cleaning") ?? expenseCategories[0];
+  if (cashMethod && cleaning) {
+    await createExpense(ctx, { categoryId: cleaning.id, description: "Cleaning supplies (demo)", payee: "NTUC", amountCents: 1250, paymentMethodId: cashMethod.id });
+  }
 
   // ── sales ──
   const methods = await listPaymentMethods(db);

@@ -79,9 +79,20 @@ export default async function ReportsPage({ searchParams }: { searchParams: Sear
         title="Reports"
         description={tab === "stock" ? `Stock right now · ${outletLabel}` : `${rangeLabel} · ${outletLabel}`}
         actions={
-          <a href={`/api/reports/export?${exportParams.toString()}`} className={buttonClass("secondary")}>
-            <Icon name="download" className="h-4 w-4" /> Download Excel
-          </a>
+          <div className="flex flex-wrap gap-2">
+            {tab === "sales" ? (
+              <a
+                href={`/api/reports/export?${new URLSearchParams({ ...Object.fromEntries(exportParams), tab: "lines" }).toString()}`}
+                className={buttonClass("secondary")}
+                title="Every sale / refund line with who sold it — for the accountant"
+              >
+                <Icon name="download" className="h-4 w-4" /> Sales lines (Excel)
+              </a>
+            ) : null}
+            <a href={`/api/reports/export?${exportParams.toString()}`} className={buttonClass("secondary")}>
+              <Icon name="download" className="h-4 w-4" /> Download Excel
+            </a>
+          </div>
         }
       />
 

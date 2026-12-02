@@ -16,6 +16,7 @@ function buildNav(access: Access): NavItem[] {
   }
   if (can(access, "repairs.manage")) nav.push({ href: "/repairs", label: "Repairs", icon: "wrench" });
   if (can(access, "cash.view")) nav.push({ href: "/cash", label: "Cash drawer", icon: "cash" });
+  if (can(access, "expenses.record") || can(access, "expenses.manage")) nav.push({ href: "/expenses", label: "Expenses", icon: "wallet" });
   if (can(access, "tradeins.view")) nav.push({ href: "/trade-ins", label: "Trade-ins", icon: "phone" });
   if (can(access, "customers.manage")) nav.push({ href: "/customers", label: "Customers", icon: "users" });
   if (can(access, "products.view")) {

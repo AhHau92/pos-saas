@@ -10,17 +10,26 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Alert } from "@/components/ui/primitives";
 import { apiRequest, errorMessage } from "@/lib/client-api";
 import { formatMoney } from "@/lib/money";
-import { denominationLabel, denominationsFor, denominationTotal, differenceLabel, type CashCloseResult } from "@/modules/sales/client";
+import {
+  denominationLabel,
+  denominationsFor,
+  denominationTotal,
+  differenceLabel,
+  type CashCloseResult,
+  type SettlementLine,
+} from "@/modules/sales/client";
 
 /**
- * Close the drawer: count the cash (notes & coins, or the total), choose the float to leave for the next
- * opening, then close. With blind count, `expectedCents` is null and the difference shows after closing.
+ * End-of-day settlement: count the cash (notes & coins, or the total), enter each card / e-wallet total from the
+ * terminal or bank app, choose the float to leave for the next opening, then close. With blind count,
+ * `expectedCents` is null and the differences show after closing.
  */
 export function CloseDrawerButton({
   sessionId,
   currency,
   openingCents,
   expectedCents,
+  settlement,
 }: {
   sessionId: string;
   currency: string;
@@ -28,6 +37,8 @@ export function CloseDrawerButton({
   openingCents: number;
   /** null = blind count */
   expectedCents: number | null;
+  /** Non-cash methods to check against the terminal / bank (expected shown only when not blind) */
+  settlement: SettlementLine[];
 }) {
   const router = useRouter();
   const denominations = denominationsFor(currency);
@@ -37,6 +48,11 @@ export function CloseDrawerButton({
   const [totalCents, setTotalCents] = useState(0);
   const [leftCents, setLeftCents] = useState(openingCents);
   const [note, setNote] = useState("");
+  /** Terminal / bank totals as typed (cents); unused methods start at 0 */
+  const [reported, setReported] = useState<Record<string, number | null>>(() =>
+    Object.fromEntries(settlement.map((l) => [l.paymentMethodId, l.count > 0 ? null : 0])),
+  );
+  const blind = expectedCents === null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const money = (c: number) => formatMoney(c, currency);
@@ -51,6 +67,8 @@ export function CloseDrawerButton({
 
   async function close() {
     if (leftCents > countedCents) return setError("You cannot leave more cash in the drawer than you counted.");
+    const missing = settlement.find((l) => reported[l.paymentMethodId] === null || reported[l.paymentMethodId] === undefined);
+    if (missing) return setError(`Enter the ${missing.methodName} total from the terminal / bank app.`);
     if (!window.confirm(`Close the drawer with ${money(countedCents)} counted? It cannot be changed after closing.`)) return;
     setBusy(true);
     setError(null);
@@ -62,6 +80,7 @@ export function CloseDrawerButton({
           denominations: byNotes ? counts : null,
           leftInDrawerCents: leftCents,
           note: note.trim() || null,
+          settlements: settlement.map((l) => ({ paymentMethodId: l.paymentMethodId, reportedCents: reported[l.paymentMethodId] ?? 0 })),
         },
       });
       router.push(`/cash/${result.id}?closed=1`);
@@ -80,11 +99,11 @@ export function CloseDrawerButton({
           setOpen(true);
         }}
       >
-        <Icon name="check" className="h-4 w-4" /> Close drawer
+        <Icon name="check" className="h-4 w-4" /> Close &amp; settle
       </Button>
       <Modal
         open={open}
-        title="Close drawer · count the cash"
+        title="End-of-day settlement · close the drawer"
         size="lg"
         onClose={() => setOpen(false)}
         footer={
@@ -93,7 +112,7 @@ export function CloseDrawerButton({
               Cancel
             </Button>
             <Button variant="danger" onClick={close} loading={busy}>
-              Close drawer · {money(countedCents)}
+              Close drawer · cash {money(countedCents)}
             </Button>
           </>
         }
@@ -171,6 +190,56 @@ export function CloseDrawerButton({
               </>
             ) : null}
           </div>
+
+          {settlement.length > 0 ? (
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">Card / e-wallet settlement</h3>
+              <p className="mb-2 text-xs text-slate-500">
+                Print the settlement on each terminal (or check the bank app) and enter its total for today.
+              </p>
+              <div className="overflow-hidden rounded-md border border-slate-200">
+                <table className="min-w-full text-sm">
+                  <thead className="bg-slate-50 text-left text-xs text-slate-500">
+                    <tr>
+                      <th className="px-3 py-1.5 font-medium">Method</th>
+                      {!blind ? <th className="px-3 py-1.5 text-right font-medium">System</th> : null}
+                      <th className="px-3 py-1.5 text-right font-medium">Terminal / bank</th>
+                      {!blind ? <th className="px-3 py-1.5 text-right font-medium">Difference</th> : null}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {settlement.map((l) => {
+                      const value = reported[l.paymentMethodId];
+                      const diff = value === null || value === undefined ? null : value - l.expectedCents;
+                      return (
+                        <tr key={l.paymentMethodId}>
+                          <td className="px-3 py-1.5">
+                            {l.methodName}
+                            {!blind && l.count > 0 ? <span className="text-xs text-slate-400"> · {l.count}</span> : null}
+                          </td>
+                          {!blind ? <td className="px-3 py-1.5 text-right tabular-nums text-slate-600">{money(l.expectedCents)}</td> : null}
+                          <td className="px-3 py-1.5">
+                            <MoneyInput
+                              className="ml-auto w-32"
+                              value={value ?? 0}
+                              onChange={(c) => setReported((r) => ({ ...r, [l.paymentMethodId]: c }))}
+                              ariaLabel={`${l.methodName} total from the terminal`}
+                            />
+                            {value === null ? <div className="mt-0.5 text-right text-xs text-amber-700">Enter the total</div> : null}
+                          </td>
+                          {!blind ? (
+                            <td className={`px-3 py-1.5 text-right tabular-nums ${diff === null ? "text-slate-400" : diff === 0 ? "text-emerald-700" : "text-rose-700"}`}>
+                              {diff === null ? "—" : differenceLabel(diff, money)}
+                            </td>
+                          ) : null}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
