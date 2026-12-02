@@ -14,6 +14,7 @@ import { ValidationError } from "@/lib/errors";
 import { assertCan, type ServiceContext, worksAt } from "@/lib/service-context";
 import { readSpreadsheet, SpreadsheetError } from "@/lib/xlsx";
 import {
+  canBeReacquired,
   createAdjustmentDocument,
   normalizeGrade,
   parseIdentifierToken,
@@ -440,7 +441,7 @@ async function checkStock(db: TenantTx, records: ImportRecord[], ctx: Pick<Servi
       if (dup) errors.add(`${id} is also on row ${dup}`);
       else seen.set(id, record.row);
       const k = knownById.get(id);
-      if (k && k.status !== "SOLD" && k.status !== "WRITTEN_OFF") {
+      if (k && !canBeReacquired(k.status)) {
         errors.add(`${id} is already in the system (${UNIT_STATUS_LABELS[k.status]} at ${k.outlet.code})`);
       } else if (k) note = ` · ${UNIT_STATUS_LABELS[k.status]} before — received again`;
     }

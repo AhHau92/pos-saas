@@ -96,6 +96,15 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
   to checkout, which releases every item and adds a payment with the system `isDeposit` method. Cancel = manager decides
   the refund; the rest is `forfeitedCents`. `changeOrder` adds / removes / re-prices items with the deposits kept and
   logs an `OrderChange`. Don't label prices "incl. GST" — show tax only where the outlet charges it.
+- Supplier returns (`src/modules/purchasing/supplier-returns*.ts`, SR-): goods leave stock with `returnToSupplier` (IMEI →
+  `RETURNED`, only IN_STOCK lowers the level; quantity items unless `fromStock` false). An IMEI goes back only to the supplier
+  of its goods receipt. Settle per line: CREDIT (stays out), REPLACEMENT (`receiveStock(movementType: "SUPPLIER_REPLACEMENT")`
+  at the returned item's cost), REJECTED / cancel (`undoReturnToSupplier`: back to the status + note it had). `RETURNED` is
+  changed only by supplier returns; a credited unit can be re-acquired later.
+- "Sold by": `SaleItem.salespersonId` (default the cashier); checkout accepts only active staff of the outlet
+  (`listSalespeople`). Reports → By staff count per line salesperson (refunds come off that person).
+- Model / condition change: adjustment kind `CHANGE_SKU` → `changeUnitVariant` (IMEI units only, same outlet, not RESERVED /
+  SOLD / IN_TRANSIT / RETURNED); SKU_CHANGE movements −1 / +1 at the unit's cost when IN_STOCK; history stays with the unit.
 - Schema changes that need data fixes: add an idempotent step to `scripts/lib/data-migrations.ts` (run by tenants:sync).
 - Repair jobs (`src/modules/sales/repairs*.ts`): the customer's device is NOT stock. Charges are `RepairLine`s; a
   `PART_STOCK` line is deducted with `issueStock(movementType: "REPAIR_PART")` when added and returned with

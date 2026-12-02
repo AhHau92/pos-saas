@@ -46,6 +46,7 @@ function buildNav(access: Access): NavItem[] {
       icon: "truck",
       children: [
         { href: "/purchasing/orders", label: "Purchase orders" },
+        { href: "/purchasing/returns", label: "Supplier returns" },
         { href: "/purchasing/suppliers", label: "Suppliers" },
       ],
     });

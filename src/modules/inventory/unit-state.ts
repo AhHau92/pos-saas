@@ -11,7 +11,8 @@ export type UnitStatus =
   | "WRITTEN_OFF"
   | "RESERVED"
   | "IN_REPAIR"
-  | "ON_HOLD";
+  | "ON_HOLD"
+  | "RETURNED";
 
 export const UNIT_STATUSES: readonly UnitStatus[] = [
   "IN_STOCK",
@@ -21,23 +22,26 @@ export const UNIT_STATUSES: readonly UnitStatus[] = [
   "IN_TRANSIT",
   "DEFECTIVE",
   "SOLD",
+  "RETURNED",
   "WRITTEN_OFF",
 ];
 
 /** Allowed transitions: from → to[] */
 export const UNIT_TRANSITIONS: Record<UnitStatus, readonly UnitStatus[]> = {
-  IN_STOCK: ["IN_TRANSIT", "SOLD", "DEFECTIVE", "WRITTEN_OFF", "RESERVED", "IN_REPAIR", "ON_HOLD"],
+  IN_STOCK: ["IN_TRANSIT", "SOLD", "DEFECTIVE", "WRITTEN_OFF", "RESERVED", "IN_REPAIR", "ON_HOLD", "RETURNED"],
   /** received (or returned to the sender) → IN_STOCK; lost on the way → WRITTEN_OFF */
   IN_TRANSIT: ["IN_STOCK", "WRITTEN_OFF"],
   SOLD: ["IN_STOCK", "DEFECTIVE"],
-  DEFECTIVE: ["IN_STOCK", "WRITTEN_OFF", "IN_REPAIR"],
+  DEFECTIVE: ["IN_STOCK", "WRITTEN_OFF", "IN_REPAIR", "RETURNED"],
   WRITTEN_OFF: ["IN_STOCK"],
   /** released (order cancelled, or released just before the order's sale) */
   RESERVED: ["IN_STOCK"],
   /** repaired → back on sale; cannot be fixed → defective */
   IN_REPAIR: ["IN_STOCK", "DEFECTIVE"],
-  /** released; found faulty; seized / lost */
-  ON_HOLD: ["IN_STOCK", "DEFECTIVE", "WRITTEN_OFF"],
+  /** released; found faulty; seized / lost; sent back to the supplier */
+  ON_HOLD: ["IN_STOCK", "DEFECTIVE", "WRITTEN_OFF", "RETURNED"],
+  /** the supplier rejected the return: back to how it was (re-receiving the same IMEI later also works) */
+  RETURNED: ["IN_STOCK", "DEFECTIVE", "ON_HOLD"],
 };
 
 /** Units physically at the outlet and still ours, but not for sale */
@@ -62,9 +66,9 @@ export function isSellable(status: UnitStatus): boolean {
   return status === "IN_STOCK";
 }
 
-/** Units that may be bought back / re-received under the same IMEI */
+/** Units that may be bought back / re-received under the same IMEI (no longer ours) */
 export function canBeReacquired(status: UnitStatus): boolean {
-  return status === "SOLD" || status === "WRITTEN_OFF";
+  return status === "SOLD" || status === "WRITTEN_OFF" || status === "RETURNED";
 }
 
 export const UNIT_STATUS_LABELS: Record<UnitStatus, string> = {
@@ -76,6 +80,7 @@ export const UNIT_STATUS_LABELS: Record<UnitStatus, string> = {
   RESERVED: "Reserved",
   IN_REPAIR: "In repair",
   ON_HOLD: "On hold",
+  RETURNED: "Returned to supplier",
 };
 
 /** "In repair (Ah Seng Repair)" */

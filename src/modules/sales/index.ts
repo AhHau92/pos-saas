@@ -1,4 +1,4 @@
-export { checkout } from "./checkout.service";
+export { checkout, backfillSalespeople } from "./checkout.service";
 export { refundSale } from "./refund.service";
 export {
   listPaymentMethods,

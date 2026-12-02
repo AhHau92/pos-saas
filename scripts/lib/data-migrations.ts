@@ -3,7 +3,7 @@
  * so `npm run tenants:sync` runs these after each tenant's push. Every step must be safe to run again.
  */
 import type { TenantDb } from "@/lib/db/tenant";
-import { backfillOrderItems, classifyOrderKinds } from "@/modules/sales";
+import { backfillOrderItems, backfillSalespeople, classifyOrderKinds } from "@/modules/sales";
 import { migrateUsersToRoles } from "@/modules/users";
 
 export async function runTenantDataMigrations(db: TenantDb): Promise<string[]> {
@@ -18,5 +18,8 @@ export async function runTenantDataMigrations(db: TenantDb): Promise<string[]> {
   const users = await migrateUsersToRoles(db);
   if (users.roles > 0) done.push(`${users.roles} user(s) given a role and outlets`);
   if (users.usernames > 0) done.push(`${users.usernames} login ID(s) created`);
+  // Dec 2026: "Sold by" per sale line — older lines are credited to the cashier
+  const lines = await backfillSalespeople(db);
+  if (lines > 0) done.push(`${lines} sale line(s) credited to their cashier`);
   return done;
 }

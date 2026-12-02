@@ -12,7 +12,7 @@ import { isValidImei, isValidSerial, normalizeGrade, normalizeIdentifier, parseB
 import { canBeReacquired, canTransition, isSellable, UNIT_STATUS_LABELS, type UnitStatus } from "./unit-state";
 
 export type DocumentRef = {
-  refType: "GOODS_RECEIPT" | "SALE" | "REFUND" | "TRANSFER" | "ADJUSTMENT" | "TRADE_IN" | "RESERVATION" | "REPAIR";
+  refType: "GOODS_RECEIPT" | "SALE" | "REFUND" | "TRANSFER" | "ADJUSTMENT" | "TRADE_IN" | "RESERVATION" | "REPAIR" | "SUPPLIER_RETURN";
   refId: string;
   refNo: string;
 };
@@ -30,7 +30,11 @@ type MovementTypeValue =
   | "HOLD"
   | "RELEASE"
   | "REPAIR_PART"
-  | "REPAIR_PART_RETURN";
+  | "REPAIR_PART_RETURN"
+  | "SUPPLIER_RETURN"
+  | "SUPPLIER_RETURN_CANCEL"
+  | "SUPPLIER_REPLACEMENT"
+  | "SKU_CHANGE";
 
 export type IncomingUnit = {
   imei?: string | null;
@@ -251,7 +255,7 @@ export async function receiveStock(
     unitCostCents: number;
     units?: IncomingUnit[];
     goodsReceiptItemId?: string | null;
-    movementType: "PURCHASE_RECEIPT" | "ADJUSTMENT_IN" | "TRADE_IN";
+    movementType: "PURCHASE_RECEIPT" | "ADJUSTMENT_IN" | "TRADE_IN" | "SUPPLIER_REPLACEMENT";
     ref: DocumentRef;
     userId: string;
     note?: string | null;
@@ -841,6 +845,274 @@ export async function changeUnitStatus(
     userId: input.userId,
     note: input.note ?? `${variant.label} restored`,
   });
+}
+
+// ───────────────────────── supplier returns ─────────────────────────
+
+export type ReturnedToSupplier = {
+  /** Stock value of one piece that left */
+  unitCostCents: number;
+  /** IMEI units: status and its note before (restored if the supplier rejects the return) */
+  statusBefore: UnitStatus | null;
+  statusNoteBefore: string | null;
+  label: string;
+  sku: string;
+  imei: string | null;
+  serialNumber: string | null;
+};
+
+/**
+ * Goods sent back to the supplier (purchasing → supplier return).
+ * IMEI units: IN_STOCK / ON_HOLD / DEFECTIVE → RETURNED; only an IN_STOCK unit lowers the sellable stock
+ * (ON_HOLD / DEFECTIVE were already taken off sale). Quantity items: out of sellable stock, unless `fromStock`
+ * is false (a faulty piece that was never put back into stock — nothing to take out).
+ */
+export async function returnToSupplier(
+  tx: TenantTx,
+  input: {
+    outletId: string;
+    variantId: string;
+    quantity: number;
+    stockUnitId?: string | null;
+    fromStock?: boolean;
+    /** Shown with the RETURNED status, e.g. "Demo Distributor · SR-2026-00001" */
+    statusNote?: string | null;
+    ref: DocumentRef;
+    userId: string;
+    note?: string | null;
+  },
+): Promise<ReturnedToSupplier> {
+  if (!Number.isInteger(input.quantity) || input.quantity <= 0) throw new ValidationError("Quantity must be at least 1");
+  const variant = await loadVariant(tx, input.variantId);
+  const base = { label: variant.label, sku: variant.sku };
+  if (variant.type === "SERVICE") throw new ValidationError(`${variant.label} is a service and cannot be returned`);
+
+  if (variant.type === "NON_SERIALIZED") {
+    if (input.stockUnitId) throw new ValidationError(`${variant.label} is not tracked by IMEI`);
+    if (input.fromStock !== false) {
+      const balanceAfter = await decreaseLevel(tx, input.outletId, variant.id, input.quantity, variant.label);
+      await recordMovement(tx, {
+        outletId: input.outletId,
+        variantId: variant.id,
+        type: "SUPPLIER_RETURN",
+        quantity: -input.quantity,
+        balanceAfter,
+        unitCostCents: variant.costCents,
+        ref: input.ref,
+        userId: input.userId,
+        note: input.note,
+      });
+    }
+    return { ...base, unitCostCents: variant.costCents, statusBefore: null, statusNoteBefore: null, imei: null, serialNumber: null };
+  }
+
+  if (!input.stockUnitId) throw new ValidationError(`${variant.label}: choose the IMEI / serial number`);
+  if (input.quantity !== 1) throw new ValidationError(`${variant.label}: one line per IMEI`);
+  const unit = await loadUnit(tx, input.stockUnitId);
+  if (unit.variantId !== variant.id) throw new ValidationError(`${unitName(unit)} is not a ${variant.label}`);
+  if (unit.outletId !== input.outletId) throw new ConflictError(`${unitName(unit)} is at another outlet`);
+  if (unit.status !== "IN_STOCK" && unit.status !== "ON_HOLD" && unit.status !== "DEFECTIVE") {
+    throw new ConflictError(`${unitName(unit)} is ${UNIT_STATUS_LABELS[unit.status].toLowerCase()} — it cannot be sent back`);
+  }
+  const statusBefore = unit.status;
+  const current = await tx.stockUnit.findUnique({ where: { id: unit.id }, select: { statusNote: true } });
+  await transitionUnit(tx, {
+    unit,
+    to: "RETURNED",
+    changes: { statusNote: input.statusNote?.trim() || null },
+    ref: input.ref,
+    userId: input.userId,
+    note: input.note,
+  });
+  if (statusBefore === "IN_STOCK") {
+    const balanceAfter = await decreaseLevel(tx, input.outletId, variant.id, 1, variant.label);
+    await recordMovement(tx, {
+      outletId: input.outletId,
+      variantId: variant.id,
+      stockUnitId: unit.id,
+      type: "SUPPLIER_RETURN",
+      quantity: -1,
+      balanceAfter,
+      unitCostCents: unit.costCents,
+      ref: input.ref,
+      userId: input.userId,
+      note: input.note,
+    });
+  }
+  return {
+    ...base,
+    unitCostCents: unit.costCents,
+    statusBefore,
+    statusNoteBefore: statusBefore === "IN_STOCK" ? null : (current?.statusNote ?? null),
+    imei: unit.imei,
+    serialNumber: unit.serialNumber,
+  };
+}
+
+/**
+ * The supplier rejected the return (or it was made by mistake): the goods come back as they were —
+ * an IMEI unit to its status before (IN_STOCK puts it back on sale), quantity items back into stock.
+ */
+export async function undoReturnToSupplier(
+  tx: TenantTx,
+  input: {
+    outletId: string;
+    variantId: string;
+    quantity: number;
+    stockUnitId?: string | null;
+    fromStock: boolean;
+    statusBefore: UnitStatus | null;
+    /** The note that went with ON_HOLD / DEFECTIVE before (e.g. why it was on hold) */
+    statusNoteBefore?: string | null;
+    unitCostCents: number;
+    ref: DocumentRef;
+    userId: string;
+    note?: string | null;
+  },
+): Promise<void> {
+  const variant = await loadVariant(tx, input.variantId);
+  if (variant.type === "SERVICE") return;
+  if (variant.type === "NON_SERIALIZED") {
+    if (!input.fromStock) return;
+    const balanceAfter = await increaseLevel(tx, input.outletId, variant.id, input.quantity);
+    await recordMovement(tx, {
+      outletId: input.outletId,
+      variantId: variant.id,
+      type: "SUPPLIER_RETURN_CANCEL",
+      quantity: input.quantity,
+      balanceAfter,
+      unitCostCents: input.unitCostCents,
+      ref: input.ref,
+      userId: input.userId,
+      note: input.note,
+    });
+    return;
+  }
+  if (!input.stockUnitId) throw new ValidationError(`${variant.label}: missing IMEI unit`);
+  const unit = await loadUnit(tx, input.stockUnitId);
+  if (unit.status !== "RETURNED") {
+    throw new ConflictError(`${unitName(unit)} is ${UNIT_STATUS_LABELS[unit.status].toLowerCase()} now — it cannot be taken back`);
+  }
+  const to: UnitStatus = input.statusBefore === "ON_HOLD" || input.statusBefore === "DEFECTIVE" ? input.statusBefore : "IN_STOCK";
+  await transitionUnit(tx, {
+    unit,
+    to,
+    newOutletId: input.outletId,
+    // off-sale units keep their old note (an ON_HOLD unit always has one)
+    changes: { statusNote: to === "IN_STOCK" ? null : input.statusNoteBefore || (to === "ON_HOLD" ? "Return rejected by the supplier" : null) },
+    ref: input.ref,
+    userId: input.userId,
+    note: input.note ?? "Return rejected by the supplier",
+  });
+  if (to === "IN_STOCK") {
+    const balanceAfter = await increaseLevel(tx, input.outletId, unit.variantId, 1);
+    await recordMovement(tx, {
+      outletId: input.outletId,
+      variantId: unit.variantId,
+      stockUnitId: unit.id,
+      type: "SUPPLIER_RETURN_CANCEL",
+      quantity: 1,
+      balanceAfter,
+      unitCostCents: unit.costCents,
+      ref: input.ref,
+      userId: input.userId,
+      note: input.note,
+    });
+  }
+}
+
+// ───────────────────────── model / condition change ─────────────────────────
+
+/**
+ * Moves one IMEI unit to another model / condition (SKU) — e.g. a non-activated phone that was activated, or
+ * received under the wrong model. The unit keeps its IMEI, history and cost. On sale (IN_STOCK): −1 on the old SKU,
+ * +1 on the new one (SKU_CHANGE). Off sale (on hold / defective / in repair): only the unit changes.
+ * The unit's own selling price is replaced (null = the new SKU's price).
+ */
+export async function changeUnitVariant(
+  tx: TenantTx,
+  input: {
+    stockUnitId: string;
+    toVariantId: string;
+    /** The unit must be at this outlet */
+    outletId: string;
+    priceCents?: number | null;
+    grade?: string | null;
+    ref: DocumentRef;
+    userId: string;
+    note?: string | null;
+  },
+): Promise<{ from: string; to: string }> {
+  const unit = await loadUnit(tx, input.stockUnitId);
+  if (unit.outletId !== input.outletId) throw new ConflictError(`${unitName(unit)} is at another outlet`);
+  if (!["IN_STOCK", "ON_HOLD", "DEFECTIVE", "IN_REPAIR"].includes(unit.status)) {
+    throw new ConflictError(
+      unit.status === "RESERVED"
+        ? `${unitName(unit)} is reserved for a customer order — change the order first`
+        : `${unitName(unit)} is ${UNIT_STATUS_LABELS[unit.status].toLowerCase()} — its model cannot be changed`,
+    );
+  }
+  if (unit.variantId === input.toVariantId) throw new ValidationError(`${unitName(unit)} is already that model`);
+  const from = await loadVariant(tx, unit.variantId);
+  const to = await loadVariant(tx, input.toVariantId);
+  if (to.type !== "SERIALIZED") throw new ValidationError(`${to.label} is not tracked by IMEI`);
+  let grade: string | null | undefined;
+  try {
+    grade = input.grade === undefined ? undefined : normalizeGrade(input.grade);
+  } catch (error) {
+    throw new ValidationError(`${unitName(unit)}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  const result = await tx.stockUnit.updateMany({
+    where: { id: unit.id, status: unit.status, outletId: unit.outletId, variantId: unit.variantId },
+    data: { variantId: to.id, priceCents: input.priceCents ?? null, ...(grade !== undefined ? { grade } : {}) },
+  });
+  if (result.count !== 1) {
+    throw new ConflictError(`${unitName(unit)} was just changed by someone else. Please refresh and try again.`);
+  }
+  const note = input.note ? `${from.label} → ${to.label} · ${input.note}` : `${from.label} → ${to.label}`;
+  await tx.stockUnitEvent.create({
+    data: {
+      stockUnitId: unit.id,
+      fromStatus: unit.status,
+      toStatus: unit.status,
+      outletId: unit.outletId,
+      refType: input.ref.refType,
+      refId: input.ref.refId,
+      refNo: input.ref.refNo,
+      note: `Model changed: ${note}`,
+      userId: input.userId,
+    },
+  });
+  if (isSellable(unit.status)) {
+    const outBalance = await decreaseLevel(tx, unit.outletId, from.id, 1, from.label);
+    await recordMovement(tx, {
+      outletId: unit.outletId,
+      variantId: from.id,
+      stockUnitId: unit.id,
+      type: "SKU_CHANGE",
+      quantity: -1,
+      balanceAfter: outBalance,
+      unitCostCents: unit.costCents,
+      ref: input.ref,
+      userId: input.userId,
+      note: `→ ${to.label}`,
+    });
+    const inBalance = await increaseLevel(tx, unit.outletId, to.id, 1);
+    await recordMovement(tx, {
+      outletId: unit.outletId,
+      variantId: to.id,
+      stockUnitId: unit.id,
+      type: "SKU_CHANGE",
+      quantity: 1,
+      balanceAfter: inBalance,
+      unitCostCents: unit.costCents,
+      ref: input.ref,
+      userId: input.userId,
+      note: `${from.label} →`,
+    });
+  }
+  return { from: from.label, to: to.label };
 }
 
 /** Where is this unit? Used by adjustments to stamp the right outlet on the document. */

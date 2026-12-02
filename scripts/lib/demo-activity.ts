@@ -1,7 +1,8 @@
 /**
  * About a month of shop activity for the DEMO shop, so the dashboard, reports (incl. "By type"), lists and stock
  * history have something to show: deliveries, sales at every outlet (new / refurbished / used phones, accessories,
- * services), buy-backs, repairs (collected and still open), a few refunds, and an open reservation and pre-order today.
+ * services) credited to the outlet's salespeople, buy-backs, repairs (collected and still open), a few refunds, supplier
+ * returns (a DOA phone replaced, faulty accessories credited, one still waiting) and an open reservation and pre-order today.
  *
  * Every document is made through the module services, so stock, ledger, IMEI history and documents stay consistent
  * (`npm run inventory:check` passes). Then — demo tool only, real code never does this — the dates of what was just
@@ -18,7 +19,13 @@ import { REPAIR_SERVICE_SKU } from "@/lib/system-skus";
 import { addDays, startOfDay, toDateInputValue } from "@/lib/time";
 import { getOutletTax } from "@/modules/outlets";
 import { createProduct } from "@/modules/products";
-import { createPurchaseOrder, createSupplier, receivePurchaseOrder } from "@/modules/purchasing";
+import {
+  createPurchaseOrder,
+  createSupplier,
+  createSupplierReturn,
+  receivePurchaseOrder,
+  settleSupplierReturn,
+} from "@/modules/purchasing";
 import {
   addRepairLine,
   changeRepairStatus,
@@ -97,7 +104,7 @@ type PhoneKind = "NEW" | "REFURBISHED" | "USED";
 type OwnUnit = { id: string; imei: string; variantId: string; outletId: string; kind: PhoneKind; priceCents: number };
 type SaleLine = { variantId: string; stockUnitId?: string; quantity: number; unitPriceCents: number; discountCents?: number };
 type PlannedEvent = { at: Date; run: (at: Date) => Promise<void> };
-type LedgerRef = "GOODS_RECEIPT" | "SALE" | "REFUND" | "TRADE_IN";
+type LedgerRef = "GOODS_RECEIPT" | "SALE" | "REFUND" | "TRADE_IN" | "SUPPLIER_RETURN";
 
 export type DemoActivitySummary = {
   from: string;
@@ -111,6 +118,7 @@ export type DemoActivitySummary = {
   repairs: number;
   repairsCollected: number;
   refunds: number;
+  supplierReturns: number;
   orders: string[];
 };
 
@@ -145,6 +153,11 @@ export async function addDemoActivity(
     const here = staff.filter((s) => (s.outletIds === null || s.outletIds.includes(outletId)) && can(s.access, permission));
     const own = here.filter((s) => !s.access.owner);
     return pick(own.length > 0 && chance(0.85) ? own : here.length > 0 ? here : [owner]);
+  };
+  /** "Sold by": mostly the cashier; now and then a colleague at the same outlet made the sale */
+  const salespersonFor = (outletId: string, cashier: UserAccess): string => {
+    const colleagues = staff.filter((s) => !s.access.owner && s.user.id !== cashier.user.id && s.outletIds?.includes(outletId));
+    return colleagues.length > 0 && chance(0.3) ? pick(colleagues).user.id : cashier.user.id;
   };
 
   const methods = (await listPaymentMethods(db)).filter((m) => !m.isCash);
@@ -183,6 +196,7 @@ export async function addDemoActivity(
     repairs: 0,
     repairsCollected: 0,
     refunds: 0,
+    supplierReturns: 0,
     orders: [],
   };
 
@@ -413,8 +427,10 @@ export async function addDemoActivity(
     const method = tenderFor(phone);
     const customer = chance(phone ? 0.85 : 0.3) ? pick(CUSTOMERS) : null;
     const totalCents = totalOf(outletId, lines);
-    const sale = await checkout(ctxFor(outletId, staffAt(outletId)), {
-      lines,
+    const cashier = staffAt(outletId);
+    const salespersonId = salespersonFor(outletId, cashier);
+    const sale = await checkout(ctxFor(outletId, cashier), {
+      lines: lines.map((l) => ({ ...l, salespersonId })),
       payments: [{ paymentMethodId: method.id, amountCents: totalCents }],
       customer,
       notes: DEMO_ACTIVITY_NOTE,
@@ -564,6 +580,82 @@ export async function addDemoActivity(
     summary.refunds += 1;
   };
 
+  // ───────────── supplier returns: a DOA phone (replaced), faulty accessories (credit note), one still waiting ─────────────
+  const returnPlan: { dayIndex: number; run: (at: Date) => Promise<void> }[] = [];
+  const settleLater = (returnId: string, outletId: string, dayIndex: number, answer: "REPLACEMENT" | "CREDIT", replacement: OwnUnit | null) => {
+    if (dayIndex > lastIndex) return;
+    returnPlan.push({
+      dayIndex,
+      run: async (at) => {
+        const doc = await db.supplierReturn.findUnique({ where: { id: returnId }, include: { items: true } });
+        if (!doc || doc.status !== "SENT" || doc.createdAt.getTime() >= at.getTime()) return;
+        const imei = replacement ? nextImei() : null;
+        await settleSupplierReturn(ctxFor(outletId, staffAt(outletId, "purchasing.manage")), returnId, {
+          lines: doc.items.map((i) => ({ itemId: i.id, outcome: answer, ...(imei && i.stockUnitId ? { units: [{ imei }] } : {}) })),
+          creditNoteNo: answer === "CREDIT" ? `CN-${between(1000, 9999)}` : null,
+        });
+        await db.supplierReturn.update({ where: { id: returnId }, data: { settledAt: at } });
+        await db.inventoryMovement.updateMany({
+          where: { refType: "SUPPLIER_RETURN", refId: returnId, type: { in: ["SUPPLIER_REPLACEMENT", "SUPPLIER_RETURN_CANCEL"] } },
+          data: { createdAt: at },
+        });
+        await db.stockUnitEvent.updateMany({ where: { refType: "SUPPLIER_RETURN", refId: returnId, toStatus: { not: "RETURNED" } }, data: { createdAt: at } });
+        if (imei && replacement) {
+          const unit = await db.stockUnit.findUnique({ where: { imei }, select: { id: true, variantId: true } });
+          if (unit) {
+            await db.stockUnit.update({ where: { id: unit.id }, data: { createdAt: at } });
+            ownUnits.push({ ...replacement, id: unit.id, imei, variantId: unit.variantId });
+          }
+        }
+      },
+    });
+  };
+  const sendBack = async (
+    outletId: string,
+    at: Date,
+    dayIndex: number,
+    what: { kind: "phone"; answer: "REPLACEMENT" | null } | { kind: "accessory"; quantity: number; answer: "CREDIT" | null },
+  ) => {
+    const ctx = ctxFor(outletId, staffAt(outletId, "purchasing.manage"));
+    let created: { id: string; number: string };
+    let phone: OwnUnit | null = null;
+    if (what.kind === "phone") {
+      phone = takeUnit(outletId, ["NEW"]);
+      if (!phone) return;
+      created = await createSupplierReturn(ctx, {
+        supplierId: phoneSupplier.id,
+        outletId,
+        reason: "DOA",
+        reference: `RMA-${between(10000, 99999)}`,
+        notes: DEMO_ACTIVITY_NOTE,
+        items: [{ identifier: phone.imei, note: pick(["No power out of the box", "Screen flickering", "Face ID not working"]) }],
+      });
+    } else {
+      const v = accessories.find((a) => qtyOf(outletId, a.id) >= what.quantity + 5);
+      if (!v) return;
+      addQty(outletId, v.id, -what.quantity);
+      created = await createSupplierReturn(ctx, {
+        supplierId: accessorySupplier.id,
+        outletId,
+        reason: what.answer ? "DEFECTIVE" : "WRONG_ITEM",
+        notes: DEMO_ACTIVITY_NOTE,
+        items: [{ variantId: v.id, quantity: what.quantity, note: what.answer ? "Not charging" : "Wrong colour delivered" }],
+      });
+    }
+    await db.supplierReturn.update({ where: { id: created.id }, data: { createdAt: at } });
+    await moveLedger("SUPPLIER_RETURN", created.id, at);
+    summary.supplierReturns += 1;
+    if (what.answer) settleLater(created.id, outletId, dayIndex + between(3, 6), what.answer, phone);
+  };
+  if (days >= 10) {
+    const second = outlets[1 % outlets.length];
+    const phoneDay = Math.floor(days * 0.3);
+    const accessoryDay = Math.floor(days * 0.5);
+    returnPlan.push({ dayIndex: phoneDay, run: (at) => sendBack(outlets[0].id, at, phoneDay, { kind: "phone", answer: "REPLACEMENT" }) });
+    returnPlan.push({ dayIndex: accessoryDay, run: (at) => sendBack(second.id, at, accessoryDay, { kind: "accessory", quantity: 3, answer: "CREDIT" }) });
+    returnPlan.push({ dayIndex: lastIndex - 1, run: (at) => sendBack(outlets[0].id, at, lastIndex - 1, { kind: "accessory", quantity: 2, answer: null }) });
+  }
+
   // ───────────── day by day, in time order ─────────────
   for (let index = 0; index < days; index++) {
     const weekend = isWeekend(index);
@@ -581,6 +673,7 @@ export async function addDemoActivity(
       if (chance(0.07)) events.push({ at: timeOn(index), run: (at) => refundOne(outlet.id, at, index) });
     }
     for (const c of collections.filter((c) => c.dayIndex === index)) events.push({ at: c.at, run: (at) => collectRepair(c.jobId, c.outletId, at) });
+    for (const r of returnPlan.filter((r) => r.dayIndex === index)) events.push({ at: timeOn(index, 900, 1080), run: r.run });
     events.sort((a, b) => a.at.getTime() - b.at.getTime());
     const salesBefore = summary.sales;
     for (const event of events) await event.run(event.at);

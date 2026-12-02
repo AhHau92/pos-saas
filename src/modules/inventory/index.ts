@@ -10,7 +10,11 @@ export {
   setUnitStatus,
   holdStock,
   releaseStock,
+  returnToSupplier,
+  undoReturnToSupplier,
+  changeUnitVariant,
   type DocumentRef,
+  type ReturnedToSupplier,
   type IncomingUnit,
   type IssuedStock,
   type UnitAction,
@@ -57,6 +61,7 @@ export {
   type UnitGrade,
 } from "./imei";
 export {
+  canBeReacquired,
   canTransition,
   UNIT_STATUSES,
   UNIT_STATUS_LABELS,

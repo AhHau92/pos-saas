@@ -10,10 +10,18 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Alert, Badge, Card } from "@/components/ui/primitives";
 import { apiRequest, errorMessage } from "@/lib/client-api";
 import { formatMoney } from "@/lib/money";
-import { ADJUSTMENT_REASON_OPTIONS, HOLD_REASONS, unitStatusText, type UnitStatus } from "@/modules/inventory/client";
+import {
+  ADJUSTMENT_REASON_OPTIONS,
+  HOLD_REASONS,
+  identifierKey,
+  parseIdentifierInput,
+  UNIT_GRADES,
+  unitStatusText,
+  type UnitStatus,
+} from "@/modules/inventory/client";
 import type { VariantSearchResult } from "@/modules/products/client";
 
-type Kind = "STOCK_IN" | "STOCK_OUT" | "UNIT_STATUS";
+type Kind = "STOCK_IN" | "STOCK_OUT" | "UNIT_STATUS" | "CHANGE_SKU";
 type Action = "MARK_DEFECTIVE" | "WRITE_OFF" | "RESTORE" | "SEND_TO_REPAIR" | "PUT_ON_HOLD" | "BACK_TO_STOCK";
 
 type UnitInfo = {
@@ -24,7 +32,12 @@ type UnitInfo = {
   statusNote: string | null;
   outletCode: string;
   label: string;
+  sku: string;
+  variantId: string;
 };
+
+/** Statuses whose model / condition can be changed (same as the server's changeUnitVariant) */
+const MODEL_CHANGEABLE: UnitStatus[] = ["IN_STOCK", "ON_HOLD", "DEFECTIVE", "IN_REPAIR"];
 
 const ACTIONS: { value: Action; label: string; from: UnitStatus[]; reason: string }[] = [
   { value: "SEND_TO_REPAIR", label: "Send to repair (not for sale)", from: ["IN_STOCK", "DEFECTIVE"], reason: "REPAIR" },
@@ -40,14 +53,16 @@ export function AdjustmentForm({
   defaultOutletId,
   currency,
   initialIdentifier,
+  initialKind,
 }: {
   outlets: { id: string; code: string; name: string }[];
   defaultOutletId: string;
   currency: string;
-  /** Open on "IMEI status" with this IMEI looked up (from the IMEI page) */
+  /** Open on "IMEI status" (or initialKind) with this IMEI looked up (from the IMEI page) */
   initialIdentifier?: string;
+  initialKind?: Kind;
 }) {
-  const [kind, setKind] = useState<Kind>(initialIdentifier ? "UNIT_STATUS" : "STOCK_IN");
+  const [kind, setKind] = useState<Kind>(initialKind ?? (initialIdentifier ? "UNIT_STATUS" : "STOCK_IN"));
   const [outletId, setOutletId] = useState(defaultOutletId);
   const [reason, setReason] = useState("OPENING_STOCK");
   const [note, setNote] = useState("");
@@ -61,6 +76,14 @@ export function AdjustmentForm({
   /** Repairer (send to repair) / detail (hold) */
   const [statusNote, setStatusNote] = useState("");
   const [holdReason, setHoldReason] = useState<string>(HOLD_REASONS[0].value);
+  /** CHANGE_SKU: units to move to another model / condition */
+  const [changeUnits, setChangeUnits] = useState<UnitInfo[]>([]);
+  const [changeText, setChangeText] = useState("");
+  const [changeMessages, setChangeMessages] = useState<string[]>([]);
+  const [ownPrice, setOwnPrice] = useState(false);
+  const [priceCents, setPriceCents] = useState(0);
+  /** "KEEP" = leave the grade as it is, "" = no grade */
+  const [grade, setGrade] = useState("KEEP");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -73,7 +96,9 @@ export function AdjustmentForm({
     setUnit(null);
     setError(null);
     setSuccess(null);
-    setReason(next === "STOCK_IN" ? "OPENING_STOCK" : next === "STOCK_OUT" ? "DAMAGED" : "DAMAGED");
+    setReason(next === "STOCK_IN" ? "OPENING_STOCK" : next === "CHANGE_SKU" ? "SKU_CHANGE" : "DAMAGED");
+    setChangeUnits([]);
+    setChangeMessages([]);
   }
 
   function chooseVariant(v: VariantSearchResult) {
@@ -84,9 +109,41 @@ export function AdjustmentForm({
   }
 
   useEffect(() => {
-    if (initialIdentifier) void lookupUnit(initialIdentifier);
+    if (!initialIdentifier) return;
+    if (initialKind === "CHANGE_SKU") {
+      setReason("SKU_CHANGE");
+      void addChangeUnits(initialIdentifier);
+    } else void lookupUnit(initialIdentifier);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialIdentifier]);
+
+  async function addChangeUnits(text: string) {
+    const parsed = parseIdentifierInput(text);
+    const messages = [...parsed.errors];
+    const added: UnitInfo[] = [];
+    const known = new Set(changeUnits.map((u) => u.id));
+    for (const id of parsed.identifiers) {
+      const value = identifierKey(id);
+      try {
+        const found = await apiRequest<UnitInfo>(`/api/inventory/units/lookup?identifier=${encodeURIComponent(value)}`);
+        if (known.has(found.id)) {
+          messages.push(`${value} is already in the list`);
+          continue;
+        }
+        if (!MODEL_CHANGEABLE.includes(found.status)) {
+          messages.push(`${value} is ${unitStatusText(found.status).toLowerCase()} — its model cannot be changed`);
+          continue;
+        }
+        known.add(found.id);
+        added.push(found);
+      } catch (err) {
+        messages.push(errorMessage(err));
+      }
+    }
+    if (added.length > 0) setChangeUnits((list) => [...list, ...added]);
+    setChangeMessages(messages);
+    setChangeText(parsed.invalidTokens.join("\n"));
+  }
 
   async function lookupUnit(value?: string) {
     setError(null);
@@ -113,7 +170,21 @@ export function AdjustmentForm({
     setSuccess(null);
     try {
       let body: Record<string, unknown>;
-      if (kind === "UNIT_STATUS") {
+      if (kind === "CHANGE_SKU") {
+        if (changeUnits.length === 0) throw new Error("Scan at least one IMEI / serial number");
+        if (!variant) throw new Error("Choose the new model / condition");
+        const same = changeUnits.find((u) => u.variantId === variant.variantId);
+        if (same) throw new Error(`${same.imei ?? same.serialNumber} is already ${variant.label}`);
+        body = {
+          kind,
+          reason,
+          note: note || null,
+          identifiers: changeUnits.map((u) => u.imei ?? u.serialNumber).join("\n"),
+          toVariantId: variant.variantId,
+          priceCents: ownPrice ? priceCents : null,
+          ...(grade === "KEEP" ? {} : { grade: grade || null }),
+        };
+      } else if (kind === "UNIT_STATUS") {
         if (!unit) throw new Error("Look up the IMEI first");
         let note2: string | null = null;
         if (action === "SEND_TO_REPAIR") {
@@ -154,6 +225,10 @@ export function AdjustmentForm({
       setVariant(null);
       setUnits([]);
       setUnit(null);
+      setChangeUnits([]);
+      setChangeMessages([]);
+      setOwnPrice(false);
+      setGrade("KEEP");
       setIdentifier("");
       setNote("");
       setStatusNote("");
@@ -168,6 +243,7 @@ export function AdjustmentForm({
     { value: "STOCK_IN", label: "Stock in" },
     { value: "STOCK_OUT", label: "Stock out (accessories)" },
     { value: "UNIT_STATUS", label: "IMEI status" },
+    { value: "CHANGE_SKU", label: "Change model / condition" },
   ];
 
   return (
@@ -197,7 +273,135 @@ export function AdjustmentForm({
           </Alert>
         ) : null}
 
-        {kind !== "UNIT_STATUS" ? (
+        {kind === "CHANGE_SKU" ? (
+          <>
+            <p className="text-sm text-slate-600">
+              Move IMEI units to another model or condition — e.g. a new phone that was activated (now “used”), or the wrong
+              model was received. Cost and history stay with the unit.
+            </p>
+            <div>
+              <span className="mb-1 block text-xs font-medium text-slate-700">IMEI / serial numbers</span>
+              <div className="flex items-start gap-2">
+                <textarea
+                  className={`${inputClass} font-mono`}
+                  rows={2}
+                  value={changeText}
+                  spellCheck={false}
+                  placeholder={"Scan here (one by one), or paste a list"}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    if (value.length - changeText.length > 1) void addChangeUnits(value);
+                    else setChangeText(value);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void addChangeUnits(changeText);
+                    }
+                  }}
+                />
+                <Button variant="secondary" onClick={() => void addChangeUnits(changeText)}>
+                  Add
+                </Button>
+              </div>
+              {changeMessages.length > 0 ? (
+                <ul className="mt-1 space-y-0.5 text-xs text-rose-600">
+                  {changeMessages.slice(0, 6).map((m, index) => (
+                    <li key={index}>{m}</li>
+                  ))}
+                </ul>
+              ) : null}
+              {changeUnits.length > 0 ? (
+                <div className="mt-3 overflow-x-auto rounded-md border border-slate-200">
+                  <table className="min-w-full text-sm">
+                    <thead className="bg-slate-50 text-left text-xs text-slate-500">
+                      <tr>
+                        <th className="px-3 py-1.5 font-medium">IMEI / Serial</th>
+                        <th className="px-3 py-1.5 font-medium">Now</th>
+                        <th className="px-3 py-1.5 font-medium">Outlet</th>
+                        <th className="w-10 px-2 py-1.5" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {changeUnits.map((u) => (
+                        <tr key={u.id}>
+                          <td className="px-3 py-1.5 font-mono text-xs">{u.imei ?? u.serialNumber}</td>
+                          <td className="px-3 py-1.5">
+                            <div>{u.label}</div>
+                            <div className="text-xs text-slate-500">
+                              {u.sku}
+                              {u.status !== "IN_STOCK" ? ` · ${unitStatusText(u.status, u.statusNote)}` : ""}
+                            </div>
+                          </td>
+                          <td className="px-3 py-1.5 text-xs">{u.outletCode}</td>
+                          <td className="px-2 py-1.5 text-right">
+                            <button
+                              type="button"
+                              className="text-xs text-slate-400 hover:text-rose-600"
+                              onClick={() => setChangeUnits((list) => list.filter((x) => x.id !== u.id))}
+                              aria-label="Remove"
+                            >
+                              ✕
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
+            </div>
+            <div>
+              <span className="mb-1 block text-xs font-medium text-slate-700">New model / condition</span>
+              {variant ? (
+                <div className="flex items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+                  <span>
+                    <span className="font-medium">{variant.label}</span> <span className="text-slate-500">· {variant.sku}</span>{" "}
+                    <span className="text-slate-500">· price {formatMoney(variant.priceCents, currency)}</span>
+                  </span>
+                  <button type="button" className="text-xs text-indigo-600 hover:underline" onClick={() => setVariant(null)}>
+                    Change
+                  </button>
+                </div>
+              ) : (
+                <VariantPicker currency={currency} types={["SERIALIZED"]} onSelect={setVariant} placeholder="Search the new model / SKU…" />
+              )}
+            </div>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field label="Reason">
+                <select className={selectClass} value={reason} onChange={(e) => setReason(e.target.value)}>
+                  {ADJUSTMENT_REASON_OPTIONS.map((r) => (
+                    <option key={r.value} value={r.value}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Grade">
+                <select className={selectClass} value={grade} onChange={(e) => setGrade(e.target.value)}>
+                  <option value="KEEP">Keep as it is</option>
+                  <option value="">No grade</option>
+                  {UNIT_GRADES.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <div>
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                  <input type="checkbox" className="h-4 w-4 rounded border-slate-300 accent-indigo-600" checked={ownPrice} onChange={(e) => setOwnPrice(e.target.checked)} />
+                  Own selling price
+                </label>
+                {ownPrice ? (
+                  <MoneyInput value={priceCents} onChange={setPriceCents} ariaLabel="Selling price of these units" />
+                ) : (
+                  <p className="text-xs text-slate-500">Uses the new model&apos;s price</p>
+                )}
+              </div>
+            </div>
+          </>
+        ) : kind !== "UNIT_STATUS" ? (
           <>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Outlet">

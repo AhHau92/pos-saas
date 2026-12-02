@@ -241,6 +241,19 @@ export type UserAccess = {
 };
 
 /** Role + outlets of a user — read fresh on every request, so changes take effect on the next page. */
+export type SalespersonOption = { id: string; name: string };
+
+/**
+ * Who a sale line can be credited to at this outlet: active staff who work there (assigned, all outlets, or the
+ * owner). Used by the POS "Sold by" choice and checked again at checkout.
+ */
+export async function listSalespeople(db: TenantTx, outletId: string): Promise<SalespersonOption[]> {
+  const users = await db.user.findMany({ where: { isActive: true }, include: userInclude, orderBy: { name: "asc" } });
+  return users
+    .filter((u) => u.allOutlets || Boolean(u.role?.isOwner) || u.outlets.some((o) => o.outletId === outletId))
+    .map((u) => ({ id: u.id, name: u.name }));
+}
+
 export async function loadUserAccess(db: TenantTx, userId: string): Promise<UserAccess | null> {
   const user = await db.user.findUnique({ where: { id: userId }, include: userInclude });
   if (!user) return null;

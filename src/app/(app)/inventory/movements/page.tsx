@@ -28,6 +28,10 @@ const TYPE_LABELS: Record<string, string> = {
   RELEASE: "Back on sale",
   REPAIR_PART: "Used in repair",
   REPAIR_PART_RETURN: "Repair part returned",
+  SUPPLIER_RETURN: "Returned to supplier",
+  SUPPLIER_RETURN_CANCEL: "Supplier return undone",
+  SUPPLIER_REPLACEMENT: "Supplier replacement",
+  SKU_CHANGE: "Model / condition changed",
 };
 
 export default async function MovementsPage({ searchParams }: { searchParams: SearchParams }) {
@@ -97,6 +101,10 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
                       </Link>
                     ) : m.refType === "RESERVATION" ? (
                       <Link href={`/orders/${m.refId}`} className="text-indigo-600 hover:underline">
+                        {m.refNo}
+                      </Link>
+                    ) : m.refType === "SUPPLIER_RETURN" ? (
+                      <Link href={`/purchasing/returns/${m.refId}`} className="text-indigo-600 hover:underline">
                         {m.refNo}
                       </Link>
                     ) : (

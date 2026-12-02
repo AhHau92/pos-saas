@@ -12,16 +12,17 @@
 ## v1 功能
 
 - **① 商品**：品牌 / 分类 / 型号，SKU = 颜色 × 容量 × RAM × 成色（新机 / 二手 / 翻新）；“颜色 × 容量”一键生成多个 SKU
-- **② 库存**：每台手机按 IMEI / 序列号追踪（完整生命周期）、各门店库存矩阵、库存流水、低库存提醒、库存调整（期初入库 / 盘点 / 报损 / 故障）
-- **③ 采购**：供应商、采购单、分批收货（扫描或一次贴上多个 IMEI，确认前有预览清单；二手机逐台填成色和电池健康）、移动加权平均成本
+- **② 库存**：每台手机按 IMEI / 序列号追踪（完整生命周期）、各门店库存矩阵、库存流水、低库存提醒、库存调整（期初入库 / 盘点 / 报损 / 故障）、改型号 / 成色（新机激活转二手、收错型号）
+- **③ 采购**：供应商、采购单、分批收货（扫描或一次贴上多个 IMEI，确认前有预览清单；二手机逐台填成色和电池健康）、移动加权平均成本、
+  退货给供应商（DOA / 故障 / 送错货 → 供应商回复退款、换货或拒收；Return note 打印）
 - **④ 调货**：草稿 → 发出（在途）→ 目的门店逐台扫描收货（可以分几次收）；没到的货由经理处理（遗失报损 / 退回发出门店）；寄错或坏了可一键开反方向调货单
-- **⑤ POS 收银**：扫 IMEI / 条码 / 搜索、改价与折扣、拆单付款（Cash / NETS / Card / PayNow…）、找零、顾客资料、80mm 热敏收据（结账时快照，补印显示 REPRINT）、部分 / 全额退款
+- **⑤ POS 收银**：扫 IMEI / 条码 / 搜索、改价与折扣、拆单付款（Cash / NETS / Card / PayNow…）、找零、顾客资料、80mm 热敏收据（结账时快照，补印显示 REPRINT）、部分 / 全额退款、「Sold by」业绩算给真正卖的员工（每一行可以不同）
 - **电子收据**：结账时填顾客 email 自动寄出（可重发）、顾客专属收据链接（可存 PDF）、WhatsApp 按钮（免费）
 - **二手机收购（Trade-in）**：POS 换购（旧机抵扣，GST 照全价）、纯回收（现金 / PayNow 付给顾客）、IMEI 查历史、检查清单、
   卖方证件 + 警方查询记录（可在 Settings 关掉）、收购单打印给顾客签名
 - **多公司 / GST**：门店可以归属不同公司（有 / 没有 GST 登记）；只有一家公司的店不用设定
 - **Excel 导入**：商品、期初库存（IMEI / 配件数量）、顾客——下载模板、上传先检查（什么都不存）、全部正确才导入、只新增不覆盖
-- **报表**：销售 / 毛利（按日、门店、员工、商品、分类、品牌、付款方式）、库存价值和在库天数、二手机收购利润，可下载 Excel
+- **报表**：销售 / 毛利（按日、门店、销售员、商品、分类、品牌、付款方式）、库存价值和在库天数、二手机收购利润，可下载 Excel
 - **钱箱 / 现金管理**：每间店开钱箱（opening balance）才可以卖、Cash in / out 记录开销和存银行、关钱箱按面额盲点、
   自动算应有现金和差额（Over / Short）、历史报告、Dashboard 看各店钱箱
 - **SaaS**：平台管理后台（开通租户、暂停 / 启用）、套餐限制（门店数 / 员工数）
@@ -140,7 +141,17 @@ npm run dev
     左上角只有 ORC、Sales / 报表只看到 ORC 的单；Inventory → Stock by outlet 还是看得到每间店的库存。
     再用 `mandy`（只管 HQ）登录 → Purchasing → New purchase order：收货门店只能选 HQ；Sales、Reports 只有 HQ 的资料。
     **Settings → Roles** → New role「Technician」，Start from 不选，只勾 Repairs 那组 → 把 tina 改成 Technician → 她下一个页面就没有 POS 了
-23. 终端执行 `npm run inventory:check`，确认库存数据全部一致
+23. **退货给供应商**：**Purchasing → Supplier returns → New supplier return** → 供应商选 Demo Distributor、门店 HQ、原因 DOA →
+    扫一台 HQ 在库存的 iPhone（例如 `359900000000040`；选错供应商会显示「bought from …」）→ 再搜 `charger` 加 2 个 →
+    **Send back to supplier**：手机变成 Returned to supplier、库存少了。按 **Print return note** 看 A4 退货单。
+    再按 **Record supplier's answer**：手机选 **Replaced**，扫新 IMEI `359900000005056`；充电器选 **Credit note / refund**，
+    填 Credit note 号码 → Save：新手机进库存（成本跟原来那台一样）。再开一张、按 **Cancel return**：货全部回来
+24. **Sold by（销售员）**：用 owner 在 HQ 开 POS → 购物车上方 **Sold by** 选 Mandy Manager（只列出这间店的员工）→
+    加两样东西，第二行下面的 **by** 改回 Owner → 结账。Sales 打开这张单：每一行显示 sold by；**Reports → By staff** 按销售员算业绩
+25. **改型号 / 成色**：Inventory → IMEI / Serial → 点一台在库存的 iPhone 16 Pro → **Change model / condition** → 选另一个 SKU
+    （同型号另一个颜色 = 收错颜色；或二手 SKU = 激活过）→ 可以勾 Own selling price、成色选 A → **Save adjustment**：IMEI 页面显示
+    「Model changed: … → …」，Stock by outlet 新机少 1、二手多 1，成本不变
+26. 终端执行 `npm run inventory:check`，确认库存数据全部一致
 
 ## 电子收据（Email）设定
 

@@ -75,6 +75,7 @@ const STATUS_TONES: Record<string, BadgeTone> = {
   SOLD: "gray",
   DEFECTIVE: "amber",
   WRITTEN_OFF: "red",
+  RETURNED: "gray",
   // purchase orders
   DRAFT: "gray",
   ORDERED: "indigo",

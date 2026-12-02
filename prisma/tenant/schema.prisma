@@ -51,6 +51,8 @@ enum StockUnitStatus {
   IN_REPAIR
   /// Not for sale for another reason (inspection, data wipe, police hold, display unit …)
   ON_HOLD
+  /// Sent back to the supplier (supplier return SR-…): no longer ours unless the supplier rejects the return
+  RETURNED
 }
 
 enum MovementType {
@@ -73,6 +75,14 @@ enum MovementType {
   REPAIR_PART
   /// Part taken back from a repair job (not used after all)
   REPAIR_PART_RETURN
+  /// Sent back to the supplier (defective / DOA / wrong item)
+  SUPPLIER_RETURN
+  /// The supplier rejected the return: back into stock
+  SUPPLIER_RETURN_CANCEL
+  /// Replacement from the supplier for returned goods
+  SUPPLIER_REPLACEMENT
+  /// IMEI moved to another model / condition (−1 old SKU, +1 new SKU)
+  SKU_CHANGE
 }
 
 enum DocumentType {
@@ -84,9 +94,39 @@ enum DocumentType {
   TRADE_IN
   RESERVATION
   REPAIR
+  SUPPLIER_RETURN
+}
+
+enum SupplierReturnStatus {
+  /// Goods have left our stock, waiting for the supplier's credit / replacement
+  SENT
+  /// The supplier's answer is recorded (credit / refund and / or replacement)
+  SETTLED
+  /// The supplier rejected the return (or it was a mistake): goods are back in stock
+  CANCELLED
+}
+
+enum SupplierReturnReason {
+  DEFECTIVE
+  /// Dead on arrival
+  DOA
+  WRONG_ITEM
+  EXCESS
+  OTHER
+}
+
+enum SupplierReturnOutcome {
+  /// Credit note / refund
+  CREDIT
+  /// Supplier sent a replacement (received into stock at the returned item's cost)
+  REPLACEMENT
+  /// Supplier refused it: the goods came back into our stock
+  REJECTED
 }
 
 enum AdjustmentReason {
+  /// IMEI moved to another model / condition (e.g. activated, wrong model received)
+  SKU_CHANGE
   OPENING_STOCK
   STOCK_COUNT
   DAMAGED
@@ -230,6 +270,7 @@ model Outlet {
   adjustments    StockAdjustment[]
   purchaseOrders PurchaseOrder[]
   goodsReceipts  GoodsReceipt[]
+  supplierReturns SupplierReturn[]
   transfersOut   StockTransfer[]     @relation("TransferFrom")
   transfersIn    StockTransfer[]     @relation("TransferTo")
   sales          Sale[]
@@ -300,6 +341,11 @@ model User {
   orderChanges        OrderChange[]       @relation("OrderChangeBy")
   repairsCreated      RepairJob[]         @relation("RepairCreatedBy")
   repairUpdates       RepairUpdate[]      @relation("RepairUpdateBy")
+  /// Sale lines credited to this person (salesperson)
+  salesCredited       SaleItem[]          @relation("SaleItemSalesperson")
+  supplierReturns     SupplierReturn[]    @relation("SupplierReturnCreatedBy")
+  supplierReturnsSettled   SupplierReturn[] @relation("SupplierReturnSettledBy")
+  supplierReturnsCancelled SupplierReturn[] @relation("SupplierReturnCancelledBy")
   /// Outlets this user works at (ignored when allOutlets)
   outlets             UserOutlet[]
 }
@@ -389,6 +435,7 @@ model ProductVariant {
   orders             CustomerOrder[]
   orderItems         CustomerOrderItem[]
   repairLines        RepairLine[]
+  supplierReturnItems SupplierReturnItem[]
 
   @@index([productId])
 }
@@ -443,6 +490,7 @@ model StockUnit {
   tradeInItems  TradeInItem[]
   orders        CustomerOrder[]
   orderItems    CustomerOrderItem[]
+  supplierReturnItems SupplierReturnItem[]
 
   @@index([variantId, outletId, status])
   @@index([outletId, status])
@@ -524,8 +572,83 @@ model Supplier {
   updatedAt      DateTime        @updatedAt
   purchaseOrders PurchaseOrder[]
   goodsReceipts  GoodsReceipt[]
+  returns        SupplierReturn[]
 
   @@index([name])
+}
+
+/// Goods sent back to a supplier (defective / DOA / wrong item / excess) — owned by purchasing.
+/// The goods leave our stock when the return is made (SR-…); the supplier's answer is recorded later:
+/// a credit note / refund and / or replacements (received at the returned items' cost). See docs/04 §16.
+model SupplierReturn {
+  id                  String               @id @default(cuid())
+  number              String               @unique
+  supplierId          String
+  supplier            Supplier             @relation(fields: [supplierId], references: [id])
+  /// The outlet the goods were sent from (replacements come back here)
+  outletId            String
+  outlet              Outlet               @relation(fields: [outletId], references: [id])
+  status              SupplierReturnStatus @default(SENT)
+  reason              SupplierReturnReason
+  /// Supplier's RMA / return authorisation number
+  reference           String?
+  notes               String?
+  /// Stock value sent back (Σ quantity × unit cost)
+  costCents           Int                  @default(0)
+  /// What we expect back (Σ quantity × credit)
+  expectedCreditCents Int                  @default(0)
+  /// Money the supplier credited / refunded (for the lines settled as CREDIT)
+  creditedCents       Int?
+  /// Credit note / refund reference
+  creditNoteNo        String?
+  settleNote          String?
+  settledAt           DateTime?
+  settledById         String?
+  settledBy           User?                @relation("SupplierReturnSettledBy", fields: [settledById], references: [id])
+  cancelNote          String?
+  cancelledAt         DateTime?
+  cancelledById       String?
+  cancelledBy         User?                @relation("SupplierReturnCancelledBy", fields: [cancelledById], references: [id])
+  createdById         String
+  createdBy           User                 @relation("SupplierReturnCreatedBy", fields: [createdById], references: [id])
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  items               SupplierReturnItem[]
+
+  @@index([supplierId, createdAt])
+  @@index([outletId, createdAt])
+  @@index([status])
+}
+
+model SupplierReturnItem {
+  id               String                 @id @default(cuid())
+  returnId         String
+  supplierReturn   SupplierReturn         @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  variantId        String
+  variant          ProductVariant         @relation(fields: [variantId], references: [id])
+  stockUnitId      String?
+  stockUnit        StockUnit?             @relation(fields: [stockUnitId], references: [id])
+  /// Snapshots
+  description      String
+  sku              String
+  imei             String?
+  quantity         Int
+  /// Stock value of one piece (unit / average cost) — what left our books
+  unitCostCents    Int
+  /// What we expect the supplier to give back for one piece
+  creditCents      Int
+  /// Quantity items: false = it was not in sellable stock (e.g. a faulty piece returned by a customer)
+  fromStock        Boolean                @default(true)
+  /// IMEI units: status before it was sent (restored if the supplier rejects the return)
+  unitStatusBefore StockUnitStatus?
+  /// …and the note that went with it (why it was on hold / what is wrong)
+  statusNoteBefore String?
+  note             String?
+  /// The supplier's answer for this line
+  outcome          SupplierReturnOutcome?
+
+  @@index([returnId])
+  @@index([stockUnitId])
 }
 
 model PurchaseOrder {
@@ -765,10 +888,14 @@ model SaleItem {
   unitCostCents    Int            @default(0)
   refundedQuantity Int            @default(0)
   refundedCents    Int            @default(0)
+  /// Who gets the credit for this line (sales by staff / commission); default the cashier
+  salespersonId    String?
+  salesperson      User?          @relation("SaleItemSalesperson", fields: [salespersonId], references: [id])
   refundItems      RefundItem[]
 
   @@index([saleId])
   @@index([stockUnitId])
+  @@index([salespersonId])
 }
 
 model Payment {

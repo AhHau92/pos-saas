@@ -6,6 +6,7 @@ import { formatDate } from "@/lib/time";
 import { assertCan, type ServiceContext } from "@/lib/service-context";
 import { centsSchema, emptyToNull, idSchema, optionalText, parseInput, requiredText } from "@/lib/validation";
 import {
+  canBeReacquired,
   findUnitByIdentifier,
   parseIdentifierToken,
   receiveStock,
@@ -258,7 +259,7 @@ export async function lookupTradeInDevice(ctx: ServiceContext, identifier: strin
   const unit = await findUnitByIdentifier(ctx.db, identifier);
   if (!unit) return { status: "NEW" };
   const label = variantLabel(unit.variant.product.name, unit.variant);
-  if (unit.status !== "SOLD" && unit.status !== "WRITTEN_OFF") {
+  if (!canBeReacquired(unit.status)) {
     return {
       status: "BLOCKED",
       message: `${unit.imei ?? unit.serialNumber} is ${UNIT_STATUS_LABELS[unit.status]} in our system (${unit.outlet.code}) — it cannot be bought in.`,

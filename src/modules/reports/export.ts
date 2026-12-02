@@ -65,7 +65,7 @@ export function salesReportWorkbook(report: SalesReport, title: string): Uint8Ar
       columns: [{ header: "Outlet", width: 8 }, { header: "Name", width: 20 }, ...FIGURE_COLUMNS],
       rows: report.byOutlet.map((o) => [o.outletCode, o.outletName, ...figureCells(o)]),
     },
-    { name: "By staff", columns: [{ header: "Staff", width: 20 }, ...FIGURE_COLUMNS], rows: report.byStaff.map((s) => [s.name, ...figureCells(s)]) },
+    { name: "By staff", columns: [{ header: "Salesperson", width: 20 }, ...FIGURE_COLUMNS], rows: report.byStaff.map((s) => [s.name, ...figureCells(s)]) },
     {
       name: "By product",
       columns: [

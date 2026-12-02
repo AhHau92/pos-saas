@@ -147,6 +147,7 @@ export async function getSalesReport(db: TenantTx, filter: ReportFilter): Promis
             totalCents: true,
             taxCents: true,
             unitCostCents: true,
+            salesperson: { select: { name: true } },
             variant: {
               select: {
                 condition: true,
@@ -179,6 +180,7 @@ export async function getSalesReport(db: TenantTx, filter: ReportFilter): Promis
                 totalCents: true,
                 taxCents: true,
                 unitCostCents: true,
+                salesperson: { select: { name: true } },
                 variant: {
               select: {
                 condition: true,
@@ -244,12 +246,21 @@ export async function getSalesReport(db: TenantTx, filter: ReportFilter): Promis
 
   for (const sale of sales) {
     const day = toDateInputValue(sale.createdAt);
-    const counted = [total, bucket(byDay, day), bucket(byOutlet, sale.outletId), bucket(byStaff, sale.cashier.name)];
+    const counted = [total, bucket(byDay, day), bucket(byOutlet, sale.outletId)];
     for (const f of counted) f.salesCount += 1;
+    // staff: each line counts for its salesperson (older sales: the cashier); a sale counts once per person in it
+    const sellerOf = (line: { salesperson: { name: string } | null }) => line.salesperson?.name ?? sale.cashier.name;
+    for (const name of new Set(sale.items.map(sellerOf))) bucket(byStaff, name).salesCount += 1;
     discountCents += sale.discountCents;
     for (const line of sale.items) {
       const info = remember(line);
-      const groups = [bucket(byProduct, line.variantId), bucket(byType, info.type), bucket(byCategory, info.category), bucket(byBrand, info.brand)];
+      const groups = [
+        bucket(byStaff, sellerOf(line)),
+        bucket(byProduct, line.variantId),
+        bucket(byType, info.type),
+        bucket(byCategory, info.category),
+        bucket(byBrand, info.brand),
+      ];
       for (const f of [...counted, ...groups]) {
         addSale(f, line);
       }
@@ -258,11 +269,18 @@ export async function getSalesReport(db: TenantTx, filter: ReportFilter): Promis
 
   for (const refund of refunds) {
     const day = toDateInputValue(refund.createdAt);
-    const targets = [total, bucket(byDay, day), bucket(byOutlet, refund.outletId), bucket(byStaff, refund.sale.cashier.name)];
+    const targets = [total, bucket(byDay, day), bucket(byOutlet, refund.outletId)];
     for (const item of refund.items) {
       const line = item.saleItem;
       const info = productInfo.get(line.variantId) ?? remember(line);
-      const groups = [bucket(byProduct, line.variantId), bucket(byType, info.type), bucket(byCategory, info.category), bucket(byBrand, info.brand)];
+      const groups = [
+        // a refund comes off the salesperson who got the credit for the line
+        bucket(byStaff, line.salesperson?.name ?? refund.sale.cashier.name),
+        bucket(byProduct, line.variantId),
+        bucket(byType, info.type),
+        bucket(byCategory, info.category),
+        bucket(byBrand, info.brand),
+      ];
       for (const f of [...targets, ...groups]) {
         addRefund(f, item, line);
       }

@@ -133,7 +133,7 @@ erDiagram
         string id PK
         string variantId FK
         string outletId FK "当前所在门店"
-        enum status "IN_STOCK / IN_TRANSIT / SOLD / DEFECTIVE / WRITTEN_OFF"
+        enum status "IN_STOCK / IN_TRANSIT / SOLD / DEFECTIVE / WRITTEN_OFF / RESERVED / IN_REPAIR / ON_HOLD / RETURNED"
         string imei UK
         string imei2
         string serialNumber UK
@@ -217,6 +217,42 @@ erDiagram
 
 一张采购单可以分多次收货（每次一张 GRN），支持"部分到货"。
 
+**退货给供应商**（`SR-2026-00001`，流程见 04 §16）：
+
+```mermaid
+erDiagram
+    SUPPLIER ||--o{ SUPPLIER_RETURN : ""
+    SUPPLIER_RETURN ||--|{ SUPPLIER_RETURN_ITEM : ""
+    SUPPLIER_RETURN_ITEM }o--o| STOCK_UNIT : "退回的 IMEI"
+
+    SUPPLIER_RETURN {
+        string number UK "SR-2026-00001"
+        string supplierId FK
+        string outletId FK "寄出门店（换来的货也进这里）"
+        enum status "SENT / SETTLED / CANCELLED"
+        enum reason "DEFECTIVE / DOA / WRONG_ITEM / EXCESS / OTHER"
+        string reference "供应商 RMA 号"
+        int costCents "寄出的库存成本"
+        int expectedCreditCents "预计退款"
+        int creditedCents "实际退款（CREDIT 的行）"
+        string creditNoteNo
+        datetime settledAt
+    }
+    SUPPLIER_RETURN_ITEM {
+        string variantId FK
+        string stockUnitId FK "IMEI 商品"
+        string description "快照"
+        string imei "快照"
+        int quantity
+        int unitCostCents "每件成本"
+        int creditCents "每件预计退款"
+        bool fromStock "配件：是否从可售库存扣"
+        enum unitStatusBefore "拒收时恢复"
+        string statusNoteBefore "拒收时恢复"
+        enum outcome "CREDIT / REPLACEMENT / REJECTED"
+    }
+```
+
 ### 2.5 ④ 调货 Stock Transfer
 
 ```mermaid
@@ -299,6 +335,7 @@ erDiagram
         int taxCents
         int totalCents
         int unitCostCents "毛利计算"
+        string salespersonId FK "Sold by：业绩算给谁（预设收银员）"
         int refundedQuantity
     }
     PAYMENT {

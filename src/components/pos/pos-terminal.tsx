@@ -44,6 +44,8 @@ type Props = {
   order: PosOrder | null;
   /** Collecting a repair job: one "Repair service" line at the job's charge */
   repair: PosRepair | null;
+  /** Staff of this outlet a line can be credited to ("Sold by"); the first is the signed-in user (default) */
+  salespeople: { id: string; name: string }[];
 };
 
 type CartLine = {
@@ -63,6 +65,8 @@ type CartLine = {
   orderLine?: boolean;
   /** The repair job being collected: price from the job, cannot be changed */
   repairLine?: boolean;
+  /** Who gets the credit for this line */
+  salespersonId: string;
 };
 
 type PaymentLine = {
@@ -95,8 +99,13 @@ export function PosTerminal({
   drawerLabel,
   order: initialOrder,
   repair: initialRepair,
+  salespeople,
 }: Props) {
   const money = (cents: number) => formatMoney(cents, currency);
+  const me = salespeople[0]?.id ?? "";
+  const chooseSeller = salespeople.length > 1;
+  /** "Sold by" for new lines (and all lines when changed at the top) */
+  const [soldBy, setSoldBy] = useState(me);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const latestQuery = useRef("");
 
@@ -123,6 +132,7 @@ export function PosTerminal({
           discountCents: 0,
           maxQuantity: line.quantity,
           orderLine: true,
+          salespersonId: me,
         });
       }
     }
@@ -140,6 +150,7 @@ export function PosTerminal({
         discountCents: 0,
         maxQuantity: 1,
         repairLine: true,
+        salespersonId: me,
       });
     }
     return lines;
@@ -267,6 +278,7 @@ export function PosTerminal({
         unitPriceCents: unit.priceCents,
         discountCents: 0,
         maxQuantity: 1,
+        salespersonId: soldBy,
       },
     ]);
     setNotice(null);
@@ -312,6 +324,7 @@ export function PosTerminal({
           unitPriceCents: variant.priceCents,
           discountCents: 0,
           maxQuantity: limit,
+          salespersonId: soldBy,
         },
       ]);
     }
@@ -446,6 +459,7 @@ export function PosTerminal({
             quantity: l.quantity,
             unitPriceCents: l.unitPriceCents,
             discountCents: l.discountCents,
+            salespersonId: l.salespersonId,
           })),
           payments: payments.map((p, i) => ({
             paymentMethodId: p.paymentMethodId,
@@ -498,6 +512,7 @@ export function PosTerminal({
     setEmailStatus(null);
     setEmailDraft("");
     setCart([]);
+    setSoldBy(me);
     setPayments([]);
     setCustomer({ id: null, name: "", phone: "", email: "" });
     setTradeIn(null);
@@ -604,6 +619,27 @@ export function PosTerminal({
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
             <h2 className="text-sm font-semibold">Cart · {outletLabel}</h2>
             <div className="flex items-center gap-4">
+              {chooseSeller ? (
+                <label className="flex items-center gap-1.5 text-xs text-slate-500">
+                  Sold by
+                  <select
+                    className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
+                    value={soldBy}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setSoldBy(id);
+                      // one salesperson per sale is the usual case: move every line to them
+                      setCart((c) => c.map((l) => ({ ...l, salespersonId: id })));
+                    }}
+                  >
+                    {salespeople.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
               {drawerLabel ? (
                 <Link href="/cash" className="flex items-center gap-1 text-xs text-slate-500 hover:text-indigo-600" title="Cash in / out, close drawer">
                   <Icon name="cash" className="h-4 w-4" /> Drawer {drawerLabel}
@@ -680,8 +716,29 @@ export function PosTerminal({
                         <Icon name="trash" className="h-4 w-4" />
                       </button>
                     </div>
-                    <div className="col-span-12 -mt-1 text-right text-xs text-slate-500">
-                      Line total: <span className="font-medium text-slate-800">{priced ? money(priced.totalCents) : "—"}</span>
+                    <div className="col-span-12 -mt-1 flex items-center justify-between gap-2 text-xs text-slate-500">
+                      {chooseSeller && cart.length > 1 ? (
+                        <label className="flex items-center gap-1">
+                          by
+                          <select
+                            className="rounded border border-slate-200 bg-white px-1 py-0.5 text-xs text-slate-700"
+                            value={line.salespersonId}
+                            onChange={(e) => updateLine(line.key, { salespersonId: e.target.value })}
+                            aria-label="Sold by"
+                          >
+                            {salespeople.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : (
+                        <span />
+                      )}
+                      <span>
+                        Line total: <span className="font-medium text-slate-800">{priced ? money(priced.totalCents) : "—"}</span>
+                      </span>
                     </div>
                   </li>
                 );

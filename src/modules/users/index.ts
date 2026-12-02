@@ -5,6 +5,7 @@ export {
   findUserForLogin,
   recordLogin,
   loadUserAccess,
+  listSalespeople,
   bootstrapOwner,
   migrateUsersToRoles,
   suggestUsername,
@@ -13,5 +14,6 @@ export {
   type LoginUser,
   type UserAccess,
   type OutletOption,
+  type SalespersonOption,
 } from "./users.service";
 export { listRoles, createRole, updateRole, deleteRole, ensureDefaultRoles, type RoleDTO } from "./roles.service";

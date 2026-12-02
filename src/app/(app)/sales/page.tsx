@@ -106,7 +106,10 @@ export default async function SalesPage({ searchParams }: { searchParams: Search
                   </Td>
                   <Td>{formatDateTime(s.createdAt)}</Td>
                   <Td>{s.outletCode}</Td>
-                  <Td>{s.cashier}</Td>
+                  <Td>
+                    {s.cashier}
+                    {s.soldBy.length > 0 ? <div className="text-xs text-slate-500">sold by {s.soldBy.join(", ")}</div> : null}
+                  </Td>
                   <Td>{s.customer ?? <span className="text-slate-400">Walk-in</span>}</Td>
                   <Td>
                     <StatusBadge status={s.status} />

@@ -28,6 +28,9 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
   const money = (c: number) => formatMoney(c, sale.currency);
   const canRefund = can(ctx.access, "sales.refund") && sale.status !== "REFUNDED";
   const showCost = can(ctx.access, "reports.view");
+  // "Sold by" differs from the cashier on some line: show it on every line
+  const soldByOthers = sale.items.some((i) => i.salesperson !== sale.cashier);
+  const sellers = [...new Set(sale.items.map((i) => i.salesperson))];
 
   return (
     <div className="space-y-6">
@@ -42,7 +45,7 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
             {sale.number} <StatusBadge status={sale.status} />
           </span>
         }
-        description={`${formatDateTime(sale.createdAt)} · ${sale.outlet.code} · cashier ${sale.cashier}`}
+        description={`${formatDateTime(sale.createdAt)} · ${sale.outlet.code} · cashier ${sale.cashier}${soldByOthers ? ` · sold by ${sellers.join(", ")}` : ""}`}
         actions={
           <a href={`/receipt/${sale.id}?print=1`} target="_blank" rel="noreferrer" className={buttonClass("secondary")}>
             <Icon name="printer" className="h-4 w-4" /> {sale.printCount > 0 ? "Reprint receipt" : "Print receipt"}
@@ -93,7 +96,10 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
               <tr key={i.id}>
                 <Td>
                   <div className="font-medium text-slate-900">{i.description}</div>
-                  <div className="text-xs text-slate-500">{i.sku}</div>
+                  <div className="text-xs text-slate-500">
+                    {i.sku}
+                    {soldByOthers ? ` · sold by ${i.salesperson}` : ""}
+                  </div>
                 </Td>
                 <Td>
                   {i.stockUnitId ? (

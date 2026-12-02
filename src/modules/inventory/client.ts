@@ -12,7 +12,7 @@ export {
   UNIT_GRADES,
 } from "./imei";
 export type { ParsedIdentifier, UnitGrade } from "./imei";
-export { canTransition, UNIT_STATUSES, UNIT_STATUS_LABELS, UNIT_TRANSITIONS, NOT_FOR_SALE, HOLD_REASONS, unitStatusText } from "./unit-state";
+export { canBeReacquired, canTransition, UNIT_STATUSES, UNIT_STATUS_LABELS, UNIT_TRANSITIONS, NOT_FOR_SALE, HOLD_REASONS, unitStatusText } from "./unit-state";
 export type { UnitStatus } from "./unit-state";
 export type { AvailableUnit, UnitListItem } from "./inventory.queries";
 
@@ -23,5 +23,6 @@ export const ADJUSTMENT_REASON_OPTIONS = [
   { value: "LOST", label: "Lost / stolen" },
   { value: "FOUND", label: "Found" },
   { value: "REPAIRED", label: "Repaired" },
+  { value: "SKU_CHANGE", label: "Model / condition changed" },
   { value: "OTHER", label: "Other" },
 ] as const;

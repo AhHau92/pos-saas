@@ -3,8 +3,16 @@
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 
-/** Close / Print bar above an 80 mm slip (hidden when printing). */
-export function SlipPrintControls({ autoPrint, hint = "Print 2 copies: customer + shop" }: { autoPrint: boolean; hint?: string }) {
+/** Close / Print bar above an 80 mm slip, or an A4 page with `wide` (hidden when printing). */
+export function SlipPrintControls({
+  autoPrint,
+  hint = "Print 2 copies: customer + shop",
+  wide = false,
+}: {
+  autoPrint: boolean;
+  hint?: string;
+  wide?: boolean;
+}) {
   useEffect(() => {
     if (!autoPrint) return;
     const timer = window.setTimeout(() => window.print(), 300);
@@ -12,7 +20,7 @@ export function SlipPrintControls({ autoPrint, hint = "Print 2 copies: customer 
   }, [autoPrint]);
 
   return (
-    <div className="no-print mx-auto mb-4 flex w-[80mm] items-center justify-between">
+    <div className={`no-print mx-auto mb-4 flex items-center justify-between ${wide ? "w-[190mm] max-w-full" : "w-[80mm]"}`}>
       <Button variant="secondary" size="sm" onClick={() => window.close()}>
         Close
       </Button>

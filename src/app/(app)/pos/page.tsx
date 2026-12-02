@@ -11,6 +11,7 @@ import { formatDateTime } from "@/lib/time";
 import { firstParam, type SearchParams } from "@/lib/page";
 import { getCashDrawer, getOrderForPos, getRepairForPos, listPaymentMethods } from "@/modules/sales";
 import { getBusinessProfile } from "@/modules/settings";
+import { listSalespeople } from "@/modules/users";
 
 export const metadata: Metadata = { title: "POS" };
 
@@ -20,11 +21,17 @@ export default async function PosPage({ searchParams }: { searchParams: SearchPa
   const orderId = firstParam(sp.order);
   const repairId = firstParam(sp.repair);
   if (!can(ctx.access, "pos.sell")) return <NoAccess />;
-  const [profile, methods, drawer] = await Promise.all([
+  const [profile, methods, drawer, staff] = await Promise.all([
     getBusinessProfile(ctx.db),
     listPaymentMethods(ctx.db),
     getCashDrawer(ctx.db, ctx.outletId),
+    listSalespeople(ctx.db, ctx.outletId),
   ]);
+  // "Sold by": staff of this outlet (the signed-in user first, as the default)
+  const salespeople = [
+    { id: ctx.userId, name: ctx.user.name },
+    ...staff.filter((p) => p.id !== ctx.userId),
+  ];
   // ?order=… : collect a customer order (its deposit is applied)
   const collecting = orderId && can(ctx.access, "orders.create") ? await getOrderForPos(ctx.db, orderId, ctx.outletId) : null;
   // ?repair=… : collect a repair job (its charge is one line)
@@ -72,6 +79,7 @@ export default async function PosPage({ searchParams }: { searchParams: SearchPa
         drawerLabel={drawer.open ? `${drawer.open.number} · since ${formatDateTime(drawer.open.openedAt)}` : null}
         order={collecting?.order ?? null}
         repair={collectingRepair?.repair ?? null}
+        salespeople={salespeople}
       />
     </div>
   );

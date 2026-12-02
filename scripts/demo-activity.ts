@@ -1,5 +1,5 @@
 /**
- * Adds about a month of made-up shop activity to the DEMO shop (deliveries, sales, buy-backs, repairs, refunds, an open
+ * Adds about a month of made-up shop activity to the DEMO shop (deliveries, sales, buy-backs, repairs, refunds, supplier returns, an open
  * reservation and pre-order) so the dashboard and reports have something to show. See scripts/lib/demo-activity.ts.
  *   npm run demo:activity                    (shop "demo", the last 30 days)
  *   npm run demo:activity -- --days 60
@@ -49,6 +49,7 @@ runCli(async () => {
   if (s.addedProducts.length > 0) console.log(`  new product: ${s.addedProducts.join(", ")}`);
   console.log(`  ${s.deliveries} deliveries · ${s.sales} sales (${formatMoney(s.salesCents, profile?.currency ?? "SGD")}) · ${s.buyBacks} buy-backs`);
   console.log(`  ${s.repairs} repair jobs (${s.repairsCollected} collected and paid, the rest still open) · ${s.refunds} refunds`);
+  if (s.supplierReturns > 0) console.log(`  ${s.supplierReturns} supplier returns (Purchasing → Supplier returns)`);
   if (s.orders.length > 0) console.log(`  open today: ${s.orders.join(", ")}`);
   console.log("\nOpen Reports and choose Last 30 days (or All dates). Check stock with: npm run inventory:check");
 });

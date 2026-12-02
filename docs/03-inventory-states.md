@@ -33,6 +33,12 @@ stateDiagram-v2
     ON_HOLD --> IN_STOCK : 解除
     ON_HOLD --> DEFECTIVE : 检查发现故障
     ON_HOLD --> WRITTEN_OFF : 被扣押 / 遗失
+    IN_STOCK --> RETURNED : 退货给供应商
+    ON_HOLD --> RETURNED : 退货给供应商
+    DEFECTIVE --> RETURNED : 退货给供应商
+    RETURNED --> IN_STOCK : 供应商拒收 / 取消退货（回到原来的状态）
+    RETURNED --> ON_HOLD : 供应商拒收（原来是暂扣）
+    RETURNED --> DEFECTIVE : 供应商拒收（原来是故障）
 ```
 
 | 状态 | 意思 | 算不算"可售库存" | `outletId` 指的是 |
@@ -45,17 +51,23 @@ stateDiagram-v2
 | `RESERVED` | 顾客付了订金，留给他 | ❌（只能由那张订单卖出） | 所在门店 |
 | `IN_REPAIR` | 我们自己的库存机送修中（顾客的机用「维修单」，不进库存） | ❌ | 所属门店 |
 | `ON_HOLD` | 暂扣：待检查、待清资料、展示机、警方要求、纠纷… | ❌ | 所在门店 |
+| `RETURNED` | 已退给供应商（等回复，或已换货 / 退款） | ❌（不在店里） | 寄出的门店 |
 
 - **只有 `IN_STOCK` 卖得出去**：POS 扫到其他状态的 IMEI 会显示「This unit is in repair (Ah Seng Repair) — it cannot be sold」。调货也只能调 `IN_STOCK`。
 - `StockUnit.statusNote`：为什么不能卖（送去哪里修、暂扣原因、留给哪张订单），回到库存时自动清空，IMEI 列表和 IMEI 页面都会显示。
 - 手动改状态：IMEI 页面按 **Change status**（或 Inventory → Adjustments → IMEI status）：送修、暂扣、回到库存、标记故障、报损。会建立一张库存调整单（原因 Repair / Hold），谁改的、什么时候都有记录。经理以上才可以操作。
 - `RESERVED` 不能手动改，只由订金 / 订单功能（订单取消 → 回到库存；顾客取货 → 先释放再卖出）改变。
+- `RETURNED` 也不能手动改，只由「退货给供应商」单（Purchasing → Supplier returns，SR-…）改变：寄出时变 `RETURNED`
+  （`statusNote` = 供应商 · 单号）；供应商拒收或取消退货 → 回到寄出前的状态（暂扣 / 故障的原因也一起恢复）。
+- **改型号 / 成色**（Inventory → Adjustments → Change model / condition，或 IMEI 页面的按钮）：`IN_STOCK` / `ON_HOLD` /
+  `DEFECTIVE` / `IN_REPAIR` 的 IMEI 可以改到另一个 IMEI SKU（例：新机被激活 → 二手 SKU；收错颜色 / 容量）。状态不变，
+  成本和历史跟着这台机；`IN_STOCK` 的会写两条 `SKU_CHANGE` 流水（旧 SKU −1、新 SKU +1）。`RESERVED`、`SOLD`、在途、已退的不能改。
 
 **允许的状态转换**写在 `src/modules/inventory/unit-state.ts`（有单元测试）。代码里任何状态变化都必须经过 `inventory` 模块，不允许直接 `update` StockUnit。
 
 > 在途的手机**不能**用库存调整报损：必须在调货单上处理（"Lost"），这样调货单的数量和 IMEI 状态才会一致。
 
-> **同一个 IMEI 可以再回来**：如果顾客把以前买的手机卖回给店里（回收），收货时系统发现该 IMEI 已存在且是 `SOLD` / `WRITTEN_OFF`，会**重新启用同一条记录**（可以改成二手 SKU、新的成本），所以一个 IMEI 的完整历史（第一次进货 → 卖出 → 回收 → 再卖）都在同一页。
+> **同一个 IMEI 可以再回来**：如果顾客把以前买的手机卖回给店里（回收），收货时系统发现该 IMEI 已存在且是 `SOLD` / `WRITTEN_OFF` / `RETURNED`，会**重新启用同一条记录**（可以改成二手 SKU、新的成本），所以一个 IMEI 的完整历史（第一次进货 → 卖出 → 回收 → 再卖）都在同一页。
 
 ## 2. 库存流水类型（InventoryMovement.type）
 
@@ -74,6 +86,10 @@ stateDiagram-v2
 | `RELEASE` | + | 回到可售库存（IMEI 或留着的配件，`releaseStock`） | `ADJUSTMENT` / `RESERVATION` / `REPAIR` |
 | `REPAIR_PART` | − | 零件用在顾客的维修单（按数量的商品，从技师所在门店扣） | `REPAIR` |
 | `REPAIR_PART_RETURN` | + | 维修单删掉零件（没用到），退回原门店 | `REPAIR` |
+| `SUPPLIER_RETURN` | − | 退货给供应商（可售的 IMEI / 配件离开库存；暂扣、故障的 IMEI 本来就不算可售，不写） | `SUPPLIER_RETURN` |
+| `SUPPLIER_RETURN_CANCEL` | + | 供应商拒收 / 取消退货，货回到库存 | `SUPPLIER_RETURN` |
+| `SUPPLIER_REPLACEMENT` | + | 供应商换货：新货入库，成本 = 退回那件的成本 | `SUPPLIER_RETURN` |
+| `SKU_CHANGE` | −/+ | 改型号 / 成色：旧 SKU −1、新 SKU +1（同一台机，成本不变） | `ADJUSTMENT` |
 
 - IMEI 商品：**每台一条**流水（`stockUnitId` 有值，数量 ±1）。
 - 配件：每张单据每个 SKU 一条流水（数量 ±N）。
@@ -94,7 +110,8 @@ stateDiagram-v2
 3. `StockLevel.quantity ≥ 0`（v1 不允许负库存）
 4. 在途数量 = 未完成调货单（`IN_TRANSIT` / `PARTIALLY_RECEIVED`）明细的 `quantity − receivedQuantity − lostQuantity − returnedQuantity` 之和；每条明细的已收 + 遗失 + 退回 ≤ 发出数量
 5. 状态为 `IN_TRANSIT` 的 IMEI 一定在一张未完成的调货单上，而且那一行还没收货 / 处理
-6. 每一次 `StockUnit.status` 变化都有一条 `StockUnitEvent`
+6. 每一次 `StockUnit.status` 变化都有一条 `StockUnitEvent`（改型号也有一条，状态前后相同）
+7. 状态为 `RETURNED` 的 IMEI 一定在一张退货单上：还在等供应商（`SENT`），或已结算且那一行是退款 / 换货
 
 `npm run inventory:check -- --tenant <店铺代码>` 会自动检查以上全部。
 

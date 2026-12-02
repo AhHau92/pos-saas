@@ -69,6 +69,16 @@ const CHECKS: { name: string; sql: string }[] = [
               WHERE i."stockUnitId" = u.id AND o.status = 'OPEN')`,
   },
   {
+    name: "RETURNED units are on a supplier return (waiting, or credited / replaced)",
+    sql: `SELECT u.id, u.imei, u."serialNumber"
+          FROM "StockUnit" u
+          WHERE u.status = 'RETURNED'
+            AND NOT EXISTS (
+              SELECT 1 FROM "SupplierReturnItem" i JOIN "SupplierReturn" r ON r.id = i."returnId"
+              WHERE i."stockUnitId" = u.id
+                AND (r.status = 'SENT' OR (r.status = 'SETTLED' AND i.outcome IN ('CREDIT', 'REPLACEMENT'))))`,
+  },
+  {
     name: "Quantity products set aside for open orders = HOLD − RELEASE in the ledger",
     sql: `WITH ledger AS (
             SELECT m."outletId", m."variantId", (-SUM(m.quantity))::int AS held

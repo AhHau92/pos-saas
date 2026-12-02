@@ -13,3 +13,18 @@ export {
   type PurchaseOrderDetail,
   type PurchaseOrderStatusValue,
 } from "./purchasing.queries";
+export {
+  createSupplierReturn,
+  settleSupplierReturn,
+  cancelSupplierReturn,
+  lookupReturnUnit,
+  type ReturnUnitLookup,
+} from "./supplier-returns.service";
+export {
+  listSupplierReturns,
+  countOpenSupplierReturns,
+  getSupplierReturnDetail,
+  type SupplierReturnListItem,
+  type SupplierReturnDetail,
+} from "./supplier-returns.queries";
+export * from "./supplier-returns";

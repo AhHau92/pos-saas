@@ -273,9 +273,9 @@ function SalesTab({ report, money }: { report: SalesReport; money: (c: number) =
           </Table>
         </Card>
         <Card>
-          <CardHeader title="By staff" description="Sales made by each cashier (their refunds included)" />
+          <CardHeader title="By staff" description="Sales credited to each salesperson (“Sold by” at the POS), their refunds included" />
           <Table>
-            <FigureHead first="Staff" />
+            <FigureHead first="Salesperson" />
             <tbody className="divide-y divide-slate-100">
               {report.byStaff.map((s) => (
                 <tr key={s.name}>

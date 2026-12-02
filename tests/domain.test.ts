@@ -11,7 +11,8 @@ import {
   parseBatteryHealth,
   parseIdentifierInput,
 } from "../src/modules/inventory/imei";
-import { canTransition, UNIT_STATUSES } from "../src/modules/inventory/unit-state";
+import { canBeReacquired, canTransition, UNIT_STATUSES } from "../src/modules/inventory/unit-state";
+import { expectedCreditFor, SUPPLIER_RETURN_OUTCOMES } from "../src/modules/purchasing/supplier-returns";
 import { outstandingQuantity, transferStatusAfter } from "../src/modules/transfers/transfer-status";
 import { suggestSku, variantLabel } from "../src/modules/products/sku";
 import { normalizeCatalogName, sameCatalogName } from "../src/modules/products/catalog";
@@ -217,6 +218,31 @@ test("unit state machine", () => {
   assert.equal(canTransition("IN_REPAIR", "SOLD"), false);
   assert.equal(canTransition("ON_HOLD", "WRITTEN_OFF"), true);
   assert.equal(canTransition("ON_HOLD", "IN_TRANSIT"), false);
+  // sent back to the supplier (supplier return), and back if the supplier rejects it
+  for (const from of ["IN_STOCK", "ON_HOLD", "DEFECTIVE"] as const) assert.equal(canTransition(from, "RETURNED"), true);
+  for (const from of ["SOLD", "IN_TRANSIT", "RESERVED", "IN_REPAIR", "WRITTEN_OFF"] as const) assert.equal(canTransition(from, "RETURNED"), false);
+  for (const to of ["IN_STOCK", "ON_HOLD", "DEFECTIVE"] as const) assert.equal(canTransition("RETURNED", to), true);
+  assert.equal(canTransition("RETURNED", "SOLD"), false);
+  assert.equal(canTransition("RETURNED", "IN_TRANSIT"), false);
+  // a phone that went back (credited) can be bought in again later; one in our stock cannot
+  assert.equal(canBeReacquired("RETURNED"), true);
+  assert.equal(canBeReacquired("SOLD"), true);
+  assert.equal(canBeReacquired("IN_STOCK"), false);
+  assert.equal(canBeReacquired("ON_HOLD"), false);
+});
+
+test("supplier return: credit expected for the lines answered with credit", () => {
+  assert.equal(
+    expectedCreditFor([
+      { quantity: 1, creditCents: 140000, outcome: "CREDIT" },
+      { quantity: 3, creditCents: 1200, outcome: "CREDIT" },
+      { quantity: 1, creditCents: 150000, outcome: "REPLACEMENT" },
+      { quantity: 2, creditCents: 500, outcome: "REJECTED" },
+      { quantity: 2, creditCents: 500, outcome: null },
+    ]),
+    143600,
+  );
+  assert.deepEqual([...SUPPLIER_RETURN_OUTCOMES], ["CREDIT", "REPLACEMENT", "REJECTED"]);
 });
 
 test("transfer status: partial receipt, losses and returns", () => {

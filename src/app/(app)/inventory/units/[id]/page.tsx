@@ -24,6 +24,8 @@ function refLink(refType: string, refId: string, refNo: string) {
             ? `/orders/${refId}`
             : refType === "REPAIR"
               ? `/repairs/${refId}`
+              : refType === "SUPPLIER_RETURN"
+                ? `/purchasing/returns/${refId}`
           : `/inventory/movements?q=${encodeURIComponent(refNo)}&outlet=all&from=2000-01-01`;
   return (
     <Link href={href} className="text-indigo-600 hover:underline">
@@ -41,7 +43,11 @@ const REF_LABELS: Record<string, string> = {
   TRADE_IN: "Trade-in",
   RESERVATION: "Reservation",
   REPAIR: "Repair",
+  SUPPLIER_RETURN: "Supplier return",
 };
+
+/** Statuses whose model / condition (SKU) can be changed with an adjustment */
+const MODEL_CHANGEABLE = ["IN_STOCK", "ON_HOLD", "DEFECTIVE", "IN_REPAIR"];
 
 export default async function UnitDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireTenantContext();
@@ -66,10 +72,22 @@ export default async function UnitDetailPage({ params }: { params: Promise<{ id:
         }
         description={unit.label}
         actions={
-          can(ctx.access, "inventory.adjust") && unit.status !== "SOLD" && unit.status !== "IN_TRANSIT" && unit.status !== "RESERVED" ? (
-            <Link href={`/inventory/adjustments/new?unit=${encodeURIComponent(unit.imei ?? unit.serialNumber ?? "")}`} className={buttonClass("secondary")}>
-              Change status
-            </Link>
+          can(ctx.access, "inventory.adjust") ? (
+            <div className="flex flex-wrap gap-2">
+              {MODEL_CHANGEABLE.includes(unit.status) ? (
+                <Link
+                  href={`/inventory/adjustments/new?kind=CHANGE_SKU&unit=${encodeURIComponent(unit.imei ?? unit.serialNumber ?? "")}`}
+                  className={buttonClass("secondary")}
+                >
+                  Change model / condition
+                </Link>
+              ) : null}
+              {unit.status !== "SOLD" && unit.status !== "IN_TRANSIT" && unit.status !== "RESERVED" && unit.status !== "RETURNED" ? (
+                <Link href={`/inventory/adjustments/new?unit=${encodeURIComponent(unit.imei ?? unit.serialNumber ?? "")}`} className={buttonClass("secondary")}>
+                  Change status
+                </Link>
+              ) : null}
+            </div>
           ) : null
         }
       />
@@ -108,8 +126,9 @@ export default async function UnitDetailPage({ params }: { params: Promise<{ id:
               <span className="absolute -left-1.5 mt-1.5 h-3 w-3 rounded-full border-2 border-white bg-indigo-500" />
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-medium text-slate-900">
-                  {e.fromStatus ? `${UNIT_STATUS_LABELS[e.fromStatus]} → ` : ""}
-                  {UNIT_STATUS_LABELS[e.toStatus]}
+                  {e.fromStatus === e.toStatus
+                    ? `${UNIT_STATUS_LABELS[e.toStatus]} (details changed)`
+                    : `${e.fromStatus ? `${UNIT_STATUS_LABELS[e.fromStatus]} → ` : ""}${UNIT_STATUS_LABELS[e.toStatus]}`}
                 </span>
                 <span className="text-slate-500">
                   {REF_LABELS[e.refType] ?? e.refType} {refLink(e.refType, e.refId, e.refNo)}

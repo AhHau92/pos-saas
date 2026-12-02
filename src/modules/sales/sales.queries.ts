@@ -12,6 +12,8 @@ export type SaleListItem = {
   status: SaleStatusValue;
   outletCode: string;
   cashier: string;
+  /** Salespeople of the lines other than the cashier (empty: the cashier sold it all) */
+  soldBy: string[];
   customer: string | null;
   itemCount: number;
   totalCents: number;
@@ -44,7 +46,7 @@ export async function listSales(
   };
   const rows = await db.sale.findMany({
     where,
-    include: { outlet: true, cashier: true, customer: true, items: true },
+    include: { outlet: true, cashier: true, customer: true, items: { include: { salesperson: { select: { name: true } } } } },
     orderBy: { createdAt: "desc" },
     take: options.take ?? 200,
   });
@@ -54,6 +56,7 @@ export async function listSales(
     status: s.status,
     outletCode: s.outlet.code,
     cashier: s.cashier.name,
+    soldBy: [...new Set(s.items.map((i) => i.salesperson?.name ?? s.cashier.name))].filter((name) => name !== s.cashier.name),
     customer: s.customer ? s.customer.name : null,
     itemCount: s.items.reduce((sum, i) => sum + i.quantity, 0),
     totalCents: s.totalCents,
@@ -100,6 +103,8 @@ export type SaleDetail = {
     unitCostCents: number;
     refundedQuantity: number;
     refundedCents: number;
+    /** Who got the credit for the line (older sales: the cashier) */
+    salesperson: string;
   }[];
   payments: { id: string; methodName: string; amountCents: number; tenderedCents: number | null; reference: string | null }[];
   refunds: {
@@ -125,7 +130,7 @@ export async function getSaleDetail(db: TenantTx, id: string): Promise<SaleDetai
       outlet: true,
       cashier: true,
       customer: true,
-      items: { orderBy: { id: "asc" } },
+      items: { orderBy: { id: "asc" }, include: { salesperson: { select: { name: true } } } },
       payments: { orderBy: { createdAt: "asc" } },
       refunds: {
         orderBy: { createdAt: "asc" },
@@ -173,6 +178,7 @@ export async function getSaleDetail(db: TenantTx, id: string): Promise<SaleDetai
       unitCostCents: i.unitCostCents,
       refundedQuantity: i.refundedQuantity,
       refundedCents: i.refundedCents,
+      salesperson: i.salesperson?.name ?? s.cashier.name,
     })),
     payments: s.payments.map((p) => ({
       id: p.id,

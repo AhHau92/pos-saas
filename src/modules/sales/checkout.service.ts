@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { TenantTx } from "@/lib/db/tenant";
 import { nextSaleNumber } from "@/lib/doc-number";
 import { ValidationError } from "@/lib/errors";
 import { assertCan, type ServiceContext } from "@/lib/service-context";
@@ -7,6 +8,7 @@ import { centsSchema, emptyToNull, idSchema, optionalEmail, optionalText, parseI
 import { issueStock, type DocumentRef } from "@/modules/inventory";
 import { getOutletTax } from "@/modules/outlets";
 import { getBusinessProfile } from "@/modules/settings";
+import { listSalespeople } from "@/modules/users";
 import { cashSessionFor } from "./cash.service";
 import { resolveSaleCustomer, saleCustomerSchema } from "./customers.service";
 import { completeOrderCollection, prepareOrderCollection } from "./orders.service";
@@ -27,6 +29,8 @@ const checkoutSchema = z.object({
         quantity: quantitySchema,
         unitPriceCents: centsSchema,
         discountCents: centsSchema.optional(),
+        /** Who gets the credit for this line (sales by staff). Default: the cashier. */
+        salespersonId: idSchema.optional().nullable(),
       }),
     )
     .min(1, "The cart is empty")
@@ -78,6 +82,15 @@ export async function checkout(
       const tax = await getOutletTax(tx, outlet.id, profile);
       // The outlet's open cash drawer (required to sell unless turned off in Settings)
       const cashSessionId = await cashSessionFor(tx, outlet.id, { kind: "sale", isCash: true });
+
+      // the salesperson of a line must be active staff of this outlet
+      const others = [...new Set(data.lines.map((l) => l.salespersonId ?? ctx.userId))].filter((id) => id !== ctx.userId);
+      if (others.length > 0) {
+        const allowed = new Set((await listSalespeople(tx, outlet.id)).map((p) => p.id));
+        if (others.some((id) => !allowed.has(id))) {
+          throw new ValidationError(`The salesperson does not work at ${outlet.code} (or is inactive) — choose again`);
+        }
+      }
 
       const variantIds = [...new Set(data.lines.map((l) => l.variantId))];
       const variants = await tx.productVariant.findMany({
@@ -203,6 +216,7 @@ export async function checkout(
             taxCents: priced.taxCents,
             totalCents: priced.totalCents,
             unitCostCents: repairLine ? repair.costCents : issued.unitCostCents,
+            salespersonId: line.salespersonId ?? ctx.userId,
           },
         });
       }
@@ -264,4 +278,25 @@ export async function checkout(
     },
     { timeout: 30000, maxWait: 10000 },
   );
+}
+
+/**
+ * Dec 2026: sale lines have a salesperson ("Sold by"). Older lines are credited to the sale's cashier.
+ * Safe to run again (only lines without a salesperson are touched). Run by tenants:sync.
+ */
+export async function backfillSalespeople(db: TenantTx): Promise<number> {
+  const cashiers = await db.sale.findMany({
+    where: { items: { some: { salespersonId: null } } },
+    distinct: ["cashierId"],
+    select: { cashierId: true },
+  });
+  let updated = 0;
+  for (const { cashierId } of cashiers) {
+    const result = await db.saleItem.updateMany({
+      where: { salespersonId: null, sale: { cashierId } },
+      data: { salespersonId: cashierId },
+    });
+    updated += result.count;
+  }
+  return updated;
 }
