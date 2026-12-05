@@ -1,5 +1,6 @@
 export { checkout, backfillSalespeople } from "./checkout.service";
 export { refundSale } from "./refund.service";
+export { soldUnitCostLines, correctSoldUnitCosts } from "./cost-corrections";
 export { findExchangeSale, getUnitWarranty, type ExchangeSaleView, type ExchangeLine, type UnitWarranty } from "./exchange.queries";
 export type { CheckoutResult } from "./checkout.service";
 export * from "./warranty";

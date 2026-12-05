@@ -2,4 +2,5 @@
 export * from "./supplier-returns";
 export type { SupplierReturnListItem, SupplierReturnDetail } from "./supplier-returns.queries";
 export type { ReturnUnitLookup } from "./supplier-returns.service";
-export type { PurchaseOrderStatusValue } from "./purchasing.queries";
+export type { PurchaseOrderStatusValue, PurchaseOrderDetail } from "./purchasing.queries";
+export type { InvoiceCostsResult, InvoiceCostLine } from "./invoice-costs.service";

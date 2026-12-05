@@ -212,6 +212,15 @@ export function PurchaseOrderForm({
             </table>
           </div>
         )}
+        {lines.some((l) => l.unitCostCents === 0) ? (
+          <div className="px-5 pb-4">
+            <Alert tone="amber">
+              No cost yet on: {lines.filter((l) => l.unitCostCents === 0).map((l) => l.label).join(", ")}. Fine if the invoice has not
+              come — when it does, open the goods receipt and use <strong>Enter invoice costs</strong>. Until then the profit of
+              these items is wrong.
+            </Alert>
+          </div>
+        ) : null}
       </Card>
 
       <div className="flex justify-end gap-2">

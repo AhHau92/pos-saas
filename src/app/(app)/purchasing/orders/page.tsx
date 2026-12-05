@@ -5,7 +5,7 @@ import { NoAccess } from "@/components/no-access";
 import { buttonClass } from "@/components/ui/button";
 import { inputClass, selectClass } from "@/components/ui/form";
 import { Icon } from "@/components/ui/icons";
-import { Card, EmptyState, PageHeader, StatusBadge, Table, Td, Th } from "@/components/ui/primitives";
+import { Badge, Card, EmptyState, PageHeader, StatusBadge, Table, Td, Th } from "@/components/ui/primitives";
 import { requireTenantContext } from "@/lib/auth/context";
 import { can } from "@/lib/auth/permissions";
 import { formatMoney } from "@/lib/money";
@@ -89,7 +89,10 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
                   <Td>{po.supplierName}</Td>
                   <Td>{po.outletCode}</Td>
                   <Td>
-                    <StatusBadge status={po.status} />
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <StatusBadge status={po.status} />
+                      {po.missingCost ? <Badge tone="red">No cost</Badge> : null}
+                    </span>
                   </Td>
                   <Td className="text-right tabular-nums">
                     {po.receivedQuantity} / {po.orderedQuantity}

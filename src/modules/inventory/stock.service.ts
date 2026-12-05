@@ -9,6 +9,7 @@ import type { TenantTx } from "@/lib/db/tenant";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { setVariantCost, variantLabel, type ProductTypeValue } from "@/modules/products";
 import { isValidImei, isValidSerial, normalizeGrade, normalizeIdentifier, parseBatteryHealth } from "./imei";
+import { deliveryStillInStock } from "./costing";
 import { canBeReacquired, canTransition, COST_CHANGEABLE, isSellable, UNIT_STATUS_LABELS, type UnitStatus } from "./unit-state";
 
 export type DocumentRef = {
@@ -1170,6 +1171,132 @@ export async function setUnitCost(
     note: `${(unit.costCents / 100).toFixed(2)} → ${(input.costCents / 100).toFixed(2)}${input.note ? ` · ${input.note}` : ""}`,
   });
   return { fromCents: unit.costCents, toCents: input.costCents };
+}
+
+/**
+ * "Enter invoice costs" (IMEI): the cost of a delivery was wrong from the start, so every unit of the list that still
+ * has `fromCents` gets `toCents`, whatever its status (in stock, in transit, sold, written off …). Units with another
+ * cost were changed separately and are left alone. Each changed unit: a same-status event (no amounts — staff
+ * without cost access see it) and a COST_CHANGE ledger line (quantity 0). Sale / transfer lines are corrected by
+ * their own modules.
+ */
+export async function correctDeliveryUnitCosts(
+  tx: TenantTx,
+  input: { stockUnitIds: string[]; fromCents: number; toCents: number; ref: DocumentRef; userId: string; note?: string | null },
+): Promise<{ changed: string[]; skipped: { stockUnitId: string; identifier: string; costCents: number }[] }> {
+  if (!Number.isInteger(input.toCents) || input.toCents < 0) throw new ValidationError("Enter the cost");
+  const units = await tx.stockUnit.findMany({ where: { id: { in: input.stockUnitIds } }, orderBy: { createdAt: "asc" } });
+  const changed: string[] = [];
+  const skipped: { stockUnitId: string; identifier: string; costCents: number }[] = [];
+  for (const unit of units) {
+    const identifier = unit.imei ?? unit.serialNumber ?? unit.id;
+    if (unit.costCents !== input.fromCents || input.fromCents === input.toCents) {
+      skipped.push({ stockUnitId: unit.id, identifier, costCents: unit.costCents });
+      continue;
+    }
+    const result = await tx.stockUnit.updateMany({
+      where: { id: unit.id, costCents: input.fromCents },
+      data: { costCents: input.toCents },
+    });
+    if (result.count !== 1) {
+      throw new ConflictError(`${unitName(unit)} was just changed by someone else. Please refresh and try again.`);
+    }
+    await tx.stockUnitEvent.create({
+      data: {
+        stockUnitId: unit.id,
+        fromStatus: unit.status,
+        toStatus: unit.status,
+        outletId: unit.outletId,
+        refType: input.ref.refType,
+        refId: input.ref.refId,
+        refNo: input.ref.refNo,
+        note: input.note ? `Cost corrected · ${input.note}` : "Cost corrected",
+        userId: input.userId,
+      },
+    });
+    const level = await tx.stockLevel.findUnique({ where: { outletId_variantId: { outletId: unit.outletId, variantId: unit.variantId } } });
+    await recordMovement(tx, {
+      outletId: unit.outletId,
+      variantId: unit.variantId,
+      stockUnitId: unit.id,
+      type: "COST_CHANGE",
+      quantity: 0,
+      balanceAfter: level?.quantity ?? 0,
+      unitCostCents: input.toCents,
+      ref: input.ref,
+      userId: input.userId,
+      note: `${(input.fromCents / 100).toFixed(2)} → ${(input.toCents / 100).toFixed(2)}${unit.status === "IN_STOCK" ? "" : ` (${UNIT_STATUS_LABELS[unit.status].toLowerCase()})`}${input.note ? ` · ${input.note}` : ""}`,
+    });
+    changed.push(unit.id);
+  }
+  return { changed, skipped };
+}
+
+/** Movements that bring goods into the shop as a whole (transfers, holds and model changes only move them around). */
+const INCOMING_MOVEMENTS: MovementTypeValue[] = [
+  "PURCHASE_RECEIPT",
+  "ADJUSTMENT_IN",
+  "TRADE_IN",
+  "SUPPLIER_REPLACEMENT",
+  "SALE_RETURN",
+  "REPAIR_PART_RETURN",
+  "SUPPLIER_RETURN_CANCEL",
+];
+
+/**
+ * "Enter invoice costs" (quantity items): how much of a delivery is (estimated) still in stock — on hand now (all
+ * outlets) minus what came in after it, at most what it brought — and the variant's average cost now.
+ */
+export async function deliveryInStock(
+  tx: TenantTx,
+  input: { variantId: string; refType: DocumentRef["refType"]; refId: string; received: number },
+): Promise<{ inStock: number; onHand: number; averageCents: number }> {
+  const variant = await loadVariant(tx, input.variantId);
+  const [arrival, levels] = await Promise.all([
+    tx.inventoryMovement.findFirst({
+      where: { variantId: input.variantId, refType: input.refType, refId: input.refId, quantity: { gt: 0 } },
+      orderBy: { createdAt: "asc" },
+    }),
+    tx.stockLevel.aggregate({ where: { variantId: input.variantId }, _sum: { quantity: true } }),
+  ]);
+  const onHand = Math.max(0, Number(levels._sum?.quantity ?? 0));
+  let laterIncoming = 0;
+  if (arrival) {
+    const later = await tx.inventoryMovement.aggregate({
+      where: { variantId: input.variantId, type: { in: INCOMING_MOVEMENTS }, quantity: { gt: 0 }, createdAt: { gt: arrival.createdAt } },
+      _sum: { quantity: true },
+    });
+    laterIncoming = Number(later._sum?.quantity ?? 0);
+  }
+  return { inStock: deliveryStillInStock({ received: input.received, onHand, laterIncoming }), onHand, averageCents: variant.costCents };
+}
+
+/**
+ * "Enter invoice costs" (quantity items): part of the stock is re-valued, so the variant's average cost changes
+ * (compare-and-set) and the ledger gets one COST_CHANGE line (quantity 0, no unit, unitCostCents = new average).
+ */
+export async function setAverageCost(
+  tx: TenantTx,
+  input: { variantId: string; outletId: string; fromCents: number; toCents: number; ref: DocumentRef; userId: string; note?: string | null },
+): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM "ProductVariant" WHERE id = ${input.variantId} FOR UPDATE`;
+  const variant = await loadVariant(tx, input.variantId);
+  if (variant.costCents !== input.fromCents) {
+    throw new ConflictError(`The average cost of ${variant.label} was just changed (a delivery or a sale). Please check again.`);
+  }
+  await setVariantCost(tx, variant.id, input.toCents);
+  const level = await tx.stockLevel.findUnique({ where: { outletId_variantId: { outletId: input.outletId, variantId: variant.id } } });
+  await recordMovement(tx, {
+    outletId: input.outletId,
+    variantId: variant.id,
+    type: "COST_CHANGE",
+    quantity: 0,
+    balanceAfter: level?.quantity ?? 0,
+    unitCostCents: input.toCents,
+    ref: input.ref,
+    userId: input.userId,
+    note: `Average ${(input.fromCents / 100).toFixed(2)} → ${(input.toCents / 100).toFixed(2)}${input.note ? ` · ${input.note}` : ""}`,
+  });
 }
 
 /** Where is this unit? Used by adjustments to stamp the right outlet on the document. */

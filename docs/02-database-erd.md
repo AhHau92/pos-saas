@@ -244,6 +244,8 @@ erDiagram
     GOODS_RECEIPT ||--|{ GOODS_RECEIPT_ITEM : ""
     PURCHASE_ORDER_ITEM ||--o{ GOODS_RECEIPT_ITEM : ""
     GOODS_RECEIPT_ITEM ||--o{ STOCK_UNIT : "IMEI 入库"
+    GOODS_RECEIPT ||--o{ GOODS_RECEIPT_COST_CHANGE : "补发票成本"
+    GOODS_RECEIPT_ITEM ||--o{ GOODS_RECEIPT_COST_CHANGE : ""
 
     PURCHASE_ORDER {
         string number UK "PO-2026-00001"
@@ -263,16 +265,32 @@ erDiagram
         string purchaseOrderId FK
         string outletId FK
         datetime receivedAt
+        string supplierInvoiceNo "供应商发票号码（补发票成本时填）"
     }
     GOODS_RECEIPT_ITEM {
         string purchaseOrderItemId FK
         string variantId FK
         int quantity
-        int unitCostCents
+        int unitCostCents "补发票成本后 = 发票成本"
+    }
+    GOODS_RECEIPT_COST_CHANGE {
+        string goodsReceiptItemId FK
+        int fromCents "旧成本"
+        int toCents "发票成本"
+        int unitsChanged "改了几台手机"
+        int salesChanged "更正了几行销售（毛利）"
+        int transfersChanged "更正了几行调货"
+        int unitsSkipped "另外改过成本、没动的手机"
+        int quantityInStock "配件：估算还在库存的数量"
+        int averageFromCents "配件：平均成本 旧"
+        int averageToCents "配件：平均成本 新"
+        string invoiceNo
+        string adjustmentNo "库存那边的调整单 ADJ-"
     }
 ```
 
-一张采购单可以分多次收货（每次一张 GRN），支持"部分到货"。
+一张采购单可以分多次收货（每次一张 GRN），支持"部分到货"。货先到、发票后到：先用成本 0 收货，之后在收货单补发票成本
+（04 §26）——还是旧成本的手机、已卖出那几行销售的成本、调货单那一行都改成发票成本，配件只重算还在库存那部分的平均成本。
 
 **退货给供应商**（`SR-2026-00001`，流程见 04 §16）：
 

@@ -12,7 +12,7 @@
 
 - **① 商品**：品牌 / 分类 / 型号，SKU = 颜色 × 容量 × RAM × 成色（新机 / 二手 / 翻新）；“颜色 × 容量”一键生成多个 SKU
 - **② 库存**：每台手机按 IMEI / 序列号追踪（完整生命周期）、各门店库存矩阵、库存流水、低库存提醒、库存调整（期初入库 / 报损 / 故障）、改型号 / 成色（新机激活转二手、收错型号）、
-  改成本（还在手上的机：供应商降价补偿、收货输错）
+  改成本（还在手上的机：供应商降价补偿、收货输错）；货先到、发票后到：收货单补发票成本，已卖出的毛利也一起更正
 - **盘点（Stocktake）**：扫 IMEI、配件扫条码或输入数量（员工盲点），系统列出找不到的、不该在的、配件差异，经理决定报损 / 暂扣 / 入库，一张调整单完成
 - **③ 采购**：供应商、采购单、分批收货（扫描或一次贴上多个 IMEI，确认前有预览清单；二手机逐台填成色和电池健康）、移动加权平均成本、
   退货给供应商（DOA / 故障 / 送错货 → 供应商回复退款、换货或拒收；Return note 打印）
@@ -145,7 +145,7 @@ npm run dev
     回到 Products 列表，所有 Apple 的商品都显示 Apple 1；加一个「Aple」并给一个商品用，再用 **Merge…** 合并到 Apple 1
 21. **报表按类型**：Reports → Sales & profit 最上面的 **By type**：新机、二手机、配件、维修各卖了多少、占多少销售和毛利（Excel 也有 By type 工作表）。
     报表没数据的话，先执行 `npm run demo:activity`：给 demo 店铺加上最近 30 天的示范营业数据（进货、各分店销售、回收、维修、退款、
-    换机，今天还有一张预留和一张预购），再选 **Last 30 days**
+    换机、一批先到货后补发票成本的手机，今天还有一张预留和一张预购），再选 **Last 30 days**
 22. **员工与门店**：owner 登录 → **Settings → Users** → 新增一个人（登录 ID `tina`，角色 Cashier，只勾 ORC）→ 登出，用 `tina` 登录：
     左上角只有 ORC、Sales / 报表只看到 ORC 的单；Inventory → Stock by outlet 还是看得到每间店的库存。
     再用 `mandy`（只管 HQ）登录 → Purchasing → New purchase order：收货门店只能选 HQ；Sales、Reports 只有 HQ 的资料。
@@ -190,7 +190,11 @@ npm run dev
     下面显示 Last sold → 不输入不能结账；输入后完成。预留单也要输入价钱
 35. **改成本**：Inventory → IMEI / Serial → 点一台在库存的手机 → **Change cost** → 输入新成本、原因（例如 Supplier price protection）→ Save：
     下面出现 **Cost changes**，Inventory → Stock ledger 多一条 Cost changed（数量 —）；卖出去的手机没有这个按钮
-36. 终端执行 `npm run inventory:check`，确认库存数据全部一致
+36. **货先到、发票后到**：Purchasing → New purchase order → 加一款手机，成本填 0（显示黄色提醒）→ 收货扫两台 IMEI（会再问一次成本 0）→
+    POS 卖掉其中一台 → 回到进货单（清单和详情显示红色 **No cost**）→ 收货单按 **Enter invoice costs** → 输入发票成本和发票号码 →
+    **Check**（显示：1 台在库存、1 张销售单的毛利会更正）→ **Save costs**：收货单下面出现 Cost corrections 记录，
+    那张销售单的成本已经是发票成本（Reports 的毛利跟着变），两台手机的 IMEI 页 Cost changes 都有记录
+37. 终端执行 `npm run inventory:check`，确认库存数据全部一致
 
 ## 电子收据（Email）设定
 

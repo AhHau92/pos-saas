@@ -40,6 +40,7 @@ export function ReceiveForm({ purchaseOrderId, currency, items }: { purchaseOrde
   const quantityOf = (item: Item) => (item.serialized ? lines[item.id].units.length : lines[item.id].quantity);
   const totalQuantity = items.reduce((sum, item) => sum + quantityOf(item), 0);
   const total = items.reduce((sum, item) => sum + quantityOf(item) * lines[item.id].unitCostCents, 0);
+  const noCostLabels = items.filter((item) => quantityOf(item) > 0 && lines[item.id].unitCostCents === 0).map((i) => i.label);
 
   async function submit() {
     setError(null);
@@ -65,6 +66,15 @@ export function ReceiveForm({ purchaseOrderId, currency, items }: { purchaseOrde
       if (payload.length === 0) throw new Error("Enter quantities or scan IMEIs for at least one item");
     } catch (err) {
       setError(errorMessage(err));
+      return;
+    }
+    const noCost = items.filter((item) => quantityOf(item) > 0 && lines[item.id].unitCostCents === 0);
+    if (
+      noCost.length > 0 &&
+      !window.confirm(
+        `No cost on: ${noCost.map((i) => i.label).join(", ")}.\n\nReceive them at cost 0? When the supplier's invoice comes, open this goods receipt and use "Enter invoice costs" — until then their profit is wrong.`,
+      )
+    ) {
       return;
     }
     setBusy(true);
@@ -143,6 +153,12 @@ export function ReceiveForm({ purchaseOrderId, currency, items }: { purchaseOrde
           </Card>
         );
       })}
+      {noCostLabels.length > 0 ? (
+        <Alert tone="amber">
+          No cost on: {noCostLabels.join(", ")}. If the supplier&apos;s invoice has not come yet, receive them now and enter the cost later
+          on this goods receipt (<strong>Enter invoice costs</strong>) — until then their profit is wrong.
+        </Alert>
+      ) : null}
       <Card className="px-5 py-4">
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-slate-700">Notes (delivery order no., etc.)</span>

@@ -66,7 +66,7 @@ src/
 | users | `User`、`Role`、`UserOutlet` | – |
 | products | `Brand`、`Category`、`Product`、`ProductVariant` | – |
 | inventory | `StockLevel`、`StockUnit`、`StockUnitEvent`、`InventoryMovement`、`StockAdjustment`、`Stocktake`、`StocktakeScan`、`StocktakeCount`、`StocktakeLine`（盘点，见 04 §22） | products |
-| purchasing | `Supplier`、`PurchaseOrder(+Item)`、`GoodsReceipt(+Item)` | inventory、products |
+| purchasing | `Supplier`、`PurchaseOrder(+Item)`、`GoodsReceipt(+Item)`、`GoodsReceiptCostChange`（补发票成本，见 04 §26） | inventory、products、sales（更正已卖出的成本）、transfers（更正调货单的成本） |
 | transfers | `StockTransfer(+Item)`、`IntercompanyInvoice(+Line)`（公司之间的调货发票，见 04 §21） | inventory、products、outlets、settings |
 | sales | `Customer`、`PaymentMethod`、`Sale`、`SaleItem`、`Payment`、`Refund`、`RefundItem`、`ReceiptEmail`、`TradeIn`、`TradeInItem`、`CashSession`、`CashMovement`、`CashSettlementLine`（钱箱 / 每日结算，见 04 §7）、`CustomerOrder`、`CustomerOrderItem`、`OrderPayment`、`OrderChange`（订金，见 04 §12）、`RepairJob`、`RepairLine`、`RepairUpdate`（维修单，见 04 §13）、`CustomerPayment`、`PaymentAllocation`（公司发票收款，见 04 §20；公司发票本身是 `Sale` kind INVOICE） | inventory、products、settings、outlets |
 | expenses | `ExpenseCategory`、`Expense`、`ExpenseReceipt`（支出，见 04 §19）。现金支出通过 sales 的 `takeCashForExpenseTx` / `putBackExpenseCashTx` 在同一个交易里写钱箱 | sales |

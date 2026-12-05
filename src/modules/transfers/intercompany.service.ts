@@ -77,16 +77,23 @@ export async function issueIntercompanyInvoice(ctx: ServiceContext, transferId: 
       orderBy: { createdAt: "asc" },
     });
     if (moves.length === 0) throw new ValidationError("Nothing from this transfer arrived — there is nothing to invoice");
+    // an IMEI unit at its transfer line's cost: "Enter invoice costs" on its goods receipt corrects that line, not the ledger
+    const unitLines = await tx.stockTransferItem.findMany({
+      where: { transferId: transfer.id, stockUnitId: { not: null } },
+      select: { stockUnitId: true, unitCostCents: true },
+    });
+    const unitCost = new Map(unitLines.map((l) => [l.stockUnitId!, l.unitCostCents]));
     const lines = new Map<string, { variantId: string; description: string; sku: string; imeis: string[]; quantity: number; unitCostCents: number }>();
     for (const m of moves) {
-      const key = `${m.variantId}|${m.unitCostCents}`;
+      const costCents = (m.stockUnitId ? unitCost.get(m.stockUnitId) : undefined) ?? m.unitCostCents ?? 0;
+      const key = `${m.variantId}|${costCents}`;
       const line = lines.get(key) ?? {
         variantId: m.variantId,
         description: variantLabel(m.variant.product.name, m.variant),
         sku: m.variant.sku,
         imeis: [],
         quantity: 0,
-        unitCostCents: m.unitCostCents ?? 0,
+        unitCostCents: costCents,
       };
       line.quantity += m.quantity;
       const id = m.stockUnit?.imei ?? m.stockUnit?.serialNumber;

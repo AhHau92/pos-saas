@@ -53,6 +53,13 @@ runCli(async () => {
   );
   if (s.supplierReturns > 0) console.log(`  ${s.supplierReturns} supplier returns (Purchasing → Supplier returns)`);
   if (s.invoices.length > 0) console.log(`  company invoices: ${s.invoices.join(", ")} (Company invoices)`);
+  if (s.invoiceCostsEntered.length > 0 || s.waitingForInvoice.length > 0) {
+    const before = [
+      ...s.invoiceCostsEntered.map((n) => `${n} (invoice costs entered later)`),
+      ...s.waitingForInvoice.map((n) => `${n} (still waiting — No cost)`),
+    ];
+    console.log(`  goods before the invoice: ${before.join(", ")} (Purchasing → Purchase orders)`);
+  }
   if (s.expenses > 0) console.log(`  ${s.expenses} expenses (Expenses), ${formatMoney(s.expensesCents, profile?.currency ?? "SGD")}`);
   if (s.orders.length > 0) console.log(`  open today: ${s.orders.join(", ")}`);
   console.log("\nOpen Reports and choose Last 30 days (or All dates). Check stock with: npm run inventory:check");

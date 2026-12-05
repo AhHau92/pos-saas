@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { NoAccess } from "@/components/no-access";
-import { Badge, Card, CardHeader, DetailList, PageHeader, StatusBadge, Table, Td, Th } from "@/components/ui/primitives";
+import { InvoiceCostsButton } from "@/components/purchasing/invoice-costs-button";
+import { Alert, Badge, Card, CardHeader, DetailList, PageHeader, StatusBadge, Table, Td, Th } from "@/components/ui/primitives";
 import { requireTenantContext } from "@/lib/auth/context";
 import { can } from "@/lib/auth/permissions";
 import { formatMoney } from "@/lib/money";
@@ -20,6 +21,9 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
   const [profile, po] = await Promise.all([getBusinessProfile(ctx.db), getPurchaseOrderDetail(ctx.db, id)]);
   const money = (c: number) => formatMoney(c, profile.currency);
   if (!worksAt(ctx, po.outletId)) return <NoAccess />;
+  // the supplier's invoice came after the goods / a cost was typed wrong
+  const canEnterCosts = can(ctx.access, "purchasing.manage") && can(ctx.access, "reports.view");
+  const missingCost = po.receipts.some((r) => r.lines.some((l) => l.unitCostCents === 0));
 
   return (
     <div className="space-y-6">
@@ -37,6 +41,12 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
         description={`${po.supplierName} → ${po.outletName}`}
         actions={can(ctx.access, "purchasing.manage") ? <PurchaseOrderActions id={po.id} status={po.status} /> : null}
       />
+      {missingCost ? (
+        <Alert tone="amber">
+          Some goods were received at cost 0 (no invoice yet?). When the supplier&apos;s invoice comes, use{" "}
+          <strong>Enter invoice costs</strong> on the goods receipt below — until then their profit is wrong.
+        </Alert>
+      ) : null}
       <Card>
         <DetailList
           items={[
@@ -88,22 +98,51 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
           <ul className="divide-y divide-slate-100">
             {po.receipts.map((r) => (
               <li key={r.id} className="px-5 py-3 text-sm">
-                <div className="flex justify-between">
-                  <span className="font-medium">{r.number}</span>
-                  <span className="tabular-nums">{money(r.totalCents)}</span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium">
+                    {r.number}
+                    {r.supplierInvoiceNo ? <span className="font-normal text-slate-500"> · invoice {r.supplierInvoiceNo}</span> : null}
+                  </span>
+                  <span className="flex items-center gap-3">
+                    <span className="tabular-nums">{money(r.totalCents)}</span>
+                    {canEnterCosts ? <InvoiceCostsButton receipt={r} currency={profile.currency} /> : null}
+                  </span>
                 </div>
                 <div className="text-xs text-slate-500">
                   {formatDateTime(r.receivedAt)} · by {r.receivedBy}
                   {r.notes ? ` · ${r.notes}` : ""}
                 </div>
                 <ul className="mt-1 space-y-0.5 text-xs text-slate-600">
-                  {r.lines.map((l, index) => (
-                    <li key={index}>
-                      {l.quantity} × {l.label}
+                  {r.lines.map((l) => (
+                    <li key={l.id}>
+                      {l.quantity} × {l.label} @{" "}
+                      {l.unitCostCents === 0 ? <Badge tone="red">No cost</Badge> : <span className="tabular-nums">{money(l.unitCostCents)}</span>}
                       {l.identifiers.length > 0 ? <span className="font-mono text-slate-400"> · {l.identifiers.join(", ")}</span> : null}
                     </li>
                   ))}
                 </ul>
+                {r.costChanges.length > 0 ? (
+                  <div className="mt-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                    <div className="mb-1 font-medium text-slate-700">Cost corrections</div>
+                    <ul className="space-y-1">
+                      {r.costChanges.map((c) => (
+                        <li key={c.id}>
+                          {formatDateTime(c.at)} · {c.by} · {c.label}: {money(c.fromCents)} → <strong>{money(c.toCents)}</strong>
+                          {c.unitsChanged > 0 ? ` · ${c.unitsChanged} phone${c.unitsChanged === 1 ? "" : "s"}` : ""}
+                          {c.salesChanged > 0 ? ` · profit corrected on ${c.salesChanged} sale line${c.salesChanged === 1 ? "" : "s"}` : ""}
+                          {c.transfersChanged > 0 ? ` · ${c.transfersChanged} transfer line${c.transfersChanged === 1 ? "" : "s"}` : ""}
+                          {c.unitsSkipped > 0 ? ` · ${c.unitsSkipped} left alone (cost changed separately)` : ""}
+                          {c.averageFromCents !== null && c.averageToCents !== null && c.averageFromCents !== c.averageToCents
+                            ? ` · ${c.quantityInStock} in stock, average ${money(c.averageFromCents)} → ${money(c.averageToCents)}`
+                            : ""}
+                          {c.invoiceNo ? ` · invoice ${c.invoiceNo}` : ""}
+                          {c.note ? ` · ${c.note}` : ""}
+                          {c.adjustmentNo ? ` · ${c.adjustmentNo}` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>

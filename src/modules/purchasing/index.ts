@@ -6,6 +6,7 @@ export {
   cancelPurchaseOrder,
   receivePurchaseOrder,
 } from "./purchase-orders.service";
+export { enterInvoiceCosts, type InvoiceCostsResult, type InvoiceCostLine } from "./invoice-costs.service";
 export {
   listPurchaseOrders,
   getPurchaseOrderDetail,

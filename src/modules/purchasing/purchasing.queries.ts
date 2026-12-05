@@ -17,6 +17,8 @@ export type PurchaseOrderListItem = {
   receivedQuantity: number;
   expectedAt: string | null;
   createdAt: string;
+  /** Something was received at cost 0 (no invoice yet?) — "Enter invoice costs" on the goods receipt */
+  missingCost: boolean;
 };
 
 export async function listPurchaseOrders(
@@ -37,7 +39,7 @@ export async function listPurchaseOrders(
           }
         : {}),
     },
-    include: { supplier: true, outlet: true, items: true },
+    include: { supplier: true, outlet: true, items: true, receipts: { select: { items: { select: { unitCostCents: true } } } } },
     orderBy: { createdAt: "desc" },
     take: options.take ?? 200,
   });
@@ -53,6 +55,7 @@ export async function listPurchaseOrders(
     receivedQuantity: po.items.reduce((s, i) => s + i.receivedQuantity, 0),
     expectedAt: po.expectedAt ? po.expectedAt.toISOString() : null,
     createdAt: po.createdAt.toISOString(),
+    missingCost: po.receipts.some((r) => r.items.some((i) => i.unitCostCents === 0)),
   }));
 }
 
@@ -88,7 +91,27 @@ export type PurchaseOrderDetail = {
     receivedBy: string;
     totalCents: number;
     notes: string | null;
-    lines: { sku: string; label: string; quantity: number; unitCostCents: number; identifiers: string[] }[];
+    supplierInvoiceNo: string | null;
+    lines: { id: string; sku: string; label: string; serialized: boolean; quantity: number; unitCostCents: number; identifiers: string[] }[];
+    /** "Enter invoice costs" history, newest first */
+    costChanges: {
+      id: string;
+      at: string;
+      by: string;
+      label: string;
+      fromCents: number;
+      toCents: number;
+      unitsChanged: number;
+      unitsSkipped: number;
+      salesChanged: number;
+      transfersChanged: number;
+      quantityInStock: number | null;
+      averageFromCents: number | null;
+      averageToCents: number | null;
+      invoiceNo: string | null;
+      note: string | null;
+      adjustmentNo: string | null;
+    }[];
   }[];
 };
 
@@ -105,6 +128,10 @@ export async function getPurchaseOrderDetail(db: TenantTx, id: string): Promise<
         include: {
           receivedBy: true,
           items: { include: { variant: { include: { product: true } }, stockUnits: true } },
+          costChanges: {
+            include: { user: { select: { name: true } }, goodsReceiptItem: { include: { variant: { include: { product: true } } } } },
+            orderBy: { createdAt: "desc" },
+          },
         },
       },
     },
@@ -142,12 +169,33 @@ export async function getPurchaseOrderDetail(db: TenantTx, id: string): Promise<
       receivedBy: r.receivedBy.name,
       totalCents: r.totalCents,
       notes: r.notes,
+      supplierInvoiceNo: r.supplierInvoiceNo,
       lines: r.items.map((ri) => ({
+        id: ri.id,
         sku: ri.variant.sku,
         label: variantLabel(ri.variant.product.name, ri.variant),
+        serialized: ri.variant.product.type === "SERIALIZED",
         quantity: ri.quantity,
         unitCostCents: ri.unitCostCents,
         identifiers: ri.stockUnits.map((u) => u.imei ?? u.serialNumber ?? u.id),
+      })),
+      costChanges: r.costChanges.map((c) => ({
+        id: c.id,
+        at: c.createdAt.toISOString(),
+        by: c.user.name,
+        label: variantLabel(c.goodsReceiptItem.variant.product.name, c.goodsReceiptItem.variant),
+        fromCents: c.fromCents,
+        toCents: c.toCents,
+        unitsChanged: c.unitsChanged,
+        unitsSkipped: c.unitsSkipped,
+        salesChanged: c.salesChanged,
+        transfersChanged: c.transfersChanged,
+        quantityInStock: c.quantityInStock,
+        averageFromCents: c.averageFromCents,
+        averageToCents: c.averageToCents,
+        invoiceNo: c.invoiceNo,
+        note: c.note,
+        adjustmentNo: c.adjustmentNo,
       })),
     })),
   };

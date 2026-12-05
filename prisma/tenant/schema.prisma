@@ -381,6 +381,7 @@ model User {
   stocktakesClosed    Stocktake[]         @relation("StocktakeClosedBy")
   stocktakeScans      StocktakeScan[]     @relation("StocktakeScannedBy")
   stocktakeCounts     StocktakeCount[]    @relation("StocktakeCountedBy")
+  receiptCostChanges  GoodsReceiptCostChange[] @relation("GoodsReceiptCostChangedBy")
   /// Outlets this user works at (ignored when allOutlets)
   outlets             UserOutlet[]
 }
@@ -859,10 +860,13 @@ model GoodsReceipt {
   outlet          Outlet             @relation(fields: [outletId], references: [id])
   notes           String?
   totalCents      Int                @default(0)
+  /// The supplier's invoice no. (entered with the invoice costs — goods often come before the invoice)
+  supplierInvoiceNo String?
   receivedById    String
   receivedBy      User               @relation("GoodsReceiptReceivedBy", fields: [receivedById], references: [id])
   receivedAt      DateTime           @default(now())
   items           GoodsReceiptItem[]
+  costChanges     GoodsReceiptCostChange[]
 
   @@index([purchaseOrderId])
 }
@@ -878,6 +882,39 @@ model GoodsReceiptItem {
   quantity            Int
   unitCostCents       Int
   stockUnits          StockUnit[]
+  costChanges         GoodsReceiptCostChange[]
+}
+
+/// "Enter invoice costs" on a goods receipt: one row per line whose cost was corrected (purchasing owns it).
+/// Everything that still carried the old cost gets the new one: IMEI units (any status), the sale lines of sold
+/// ones, transfer lines; accessories: the average cost, for the part estimated to be still in stock.
+model GoodsReceiptCostChange {
+  id                 String           @id @default(cuid())
+  goodsReceiptId     String
+  goodsReceipt       GoodsReceipt     @relation(fields: [goodsReceiptId], references: [id], onDelete: Cascade)
+  goodsReceiptItemId String
+  goodsReceiptItem   GoodsReceiptItem @relation(fields: [goodsReceiptItemId], references: [id], onDelete: Cascade)
+  fromCents          Int
+  toCents            Int
+  /// IMEI units that got the new cost / sale lines (profit) corrected / transfer lines corrected
+  unitsChanged       Int              @default(0)
+  salesChanged       Int              @default(0)
+  transfersChanged   Int              @default(0)
+  /// IMEI units left alone (their cost had already been changed separately)
+  unitsSkipped       Int              @default(0)
+  /// Accessories: how many of this receipt were (estimated) still in stock, and the average cost before → after
+  quantityInStock    Int?
+  averageFromCents   Int?
+  averageToCents     Int?
+  invoiceNo          String?
+  note               String?
+  /// The ADJ document (reason COST_CHANGE) of the stock side
+  adjustmentNo       String?
+  userId             String
+  user               User             @relation("GoodsReceiptCostChangedBy", fields: [userId], references: [id])
+  createdAt          DateTime         @default(now())
+
+  @@index([goodsReceiptId])
 }
 
 // ───────────── ④ Stock transfers ─────────────

@@ -153,6 +153,13 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
   (a unit with its own `priceCents` keeps it). `lastSoldPrice` is only a guide.
 - Change cost: `changeUnitCost` (ADJ reason COST_CHANGE; `inventory.adjust` + `reports.view`) only for `COST_CHANGEABLE`
   units; `setUnitCost` writes a same-status `StockUnitEvent` without amounts and a `COST_CHANGE` movement (quantity 0).
+- Invoice costs (`src/modules/purchasing/invoice-costs.service.ts`, `purchasing.manage` + `reports.view`): goods often come
+  before the supplier's invoice (received at cost 0 — the receive / PO forms warn). `enterInvoiceCosts` (with `check` first)
+  corrects everything that still carries the GRN line's old cost: IMEI units in any status (`correctDeliveryUnitCosts`), sale
+  lines of sold ones (`correctSoldUnitCosts`, sales), transfer lines (`correctTransferredUnitCosts`, transfers — inter-company
+  invoices use the transfer line cost for IMEI units; live ones are listed to void and reissue); quantity items: only the
+  part estimated still in stock (`deliveryInStock`, FIFO) re-values the average (`setAverageCost`). One ADJ document +
+  `GoodsReceiptCostChange` history rows.
 - This is a SaaS for many phone shops: shop-specific rules are settings with sensible Singapore defaults, not code.
 - Prisma 7: import the client and types from `@/generated/tenant/client`, enums from `@/generated/tenant/enums`.
   Clients use the `@prisma/adapter-pg` driver adapter. Generated code is in `src/generated/` (git-ignored).

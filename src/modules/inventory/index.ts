@@ -13,6 +13,9 @@ export {
   returnToSupplier,
   undoReturnToSupplier,
   changeUnitVariant,
+  correctDeliveryUnitCosts,
+  deliveryInStock,
+  setAverageCost,
   type DocumentRef,
   type ReturnedToSupplier,
   type IncomingUnit,
@@ -93,3 +96,4 @@ export {
   unitStatusText,
   type UnitStatus,
 } from "./unit-state";
+export { deliveryStillInStock, revaluedAverage } from "./costing";

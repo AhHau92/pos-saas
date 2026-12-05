@@ -18,6 +18,7 @@ export {
   type TransferStatusValue,
   type TransferItemCounts,
 } from "./transfer-status";
+export { transferredUnitCostLines, correctTransferredUnitCosts, type LiveIntercompanyInvoice } from "./cost-corrections";
 // Inter-company invoices (transfers between outlets of different companies)
 export { issueIntercompanyInvoice, voidIntercompanyInvoice, type IntercompanyParty } from "./intercompany.service";
 export {

@@ -3,7 +3,8 @@
  * history have something to show: deliveries, sales at every outlet (new / refurbished / used phones, accessories,
  * services) credited to the outlet's salespeople, buy-backs, repairs (collected and still open), a few refunds and
  * warranty exchanges (a faulty accessory swapped for a new one), supplier returns (a DOA phone replaced, faulty
- * accessories credited, one still waiting), shop expenses (PayNow / card) and an open reservation and pre-order today.
+ * accessories credited, one still waiting), shop expenses (PayNow / card), phone deliveries that came before the
+ * supplier's invoice (costs entered later; the last one still waiting) and an open reservation and pre-order today.
  *
  * Every document is made through the module services, so stock, ledger, IMEI history and documents stay consistent
  * (`npm run inventory:check` passes). Then — demo tool only, real code never does this — the dates of what was just
@@ -24,6 +25,7 @@ import {
   createPurchaseOrder,
   createSupplier,
   createSupplierReturn,
+  enterInvoiceCosts,
   receivePurchaseOrder,
   settleSupplierReturn,
 } from "@/modules/purchasing";
@@ -112,7 +114,7 @@ type PhoneKind = "NEW" | "REFURBISHED" | "USED";
 type OwnUnit = { id: string; imei: string; variantId: string; outletId: string; kind: PhoneKind; priceCents: number };
 type SaleLine = { variantId: string; stockUnitId?: string; quantity: number; unitPriceCents: number; discountCents?: number };
 type PlannedEvent = { at: Date; run: (at: Date) => Promise<void> };
-type LedgerRef = "GOODS_RECEIPT" | "SALE" | "REFUND" | "TRADE_IN" | "SUPPLIER_RETURN";
+type LedgerRef = "GOODS_RECEIPT" | "SALE" | "REFUND" | "TRADE_IN" | "SUPPLIER_RETURN" | "ADJUSTMENT";
 
 export type DemoActivitySummary = {
   from: string;
@@ -132,6 +134,9 @@ export type DemoActivitySummary = {
   expensesCents: number;
   invoices: string[];
   orders: string[];
+  /** Goods received before the supplier's invoice (cost 0): invoice costs entered later / still waiting (GRN numbers) */
+  invoiceCostsEntered: string[];
+  waitingForInvoice: string[];
 };
 
 export async function addDemoActivity(
@@ -213,6 +218,8 @@ export async function addDemoActivity(
     expenses: 0,
     expensesCents: 0,
     invoices: [],
+    invoiceCostsEntered: [],
+    waitingForInvoice: [],
     orders: [],
   };
 
@@ -334,11 +341,32 @@ export async function addDemoActivity(
   const accessorySupplier = suppliers.find((s) => /accessor/i.test(s.name)) ?? phoneSupplier;
   const priceById = new Map(variants.map((v) => [v.id, v.priceCents]));
 
+  /** Goods that came before the supplier's invoice: its costs are entered on that day */
+  const invoiceCostPlan: { dayIndex: number; run: (at: Date) => Promise<void> }[] = [];
+  const enterCostsLater = async (goodsReceiptId: string, outletId: string, costs: Map<string, number>, at: Date) => {
+    const person = staff.find(
+      (p) => can(p.access, "purchasing.manage") && can(p.access, "reports.view") && (p.outletIds === null || p.outletIds.includes(outletId)),
+    );
+    const items = await db.goodsReceiptItem.findMany({ where: { goodsReceiptId } });
+    const result = await enterInvoiceCosts(ctxFor(outletId, person ?? owner), goodsReceiptId, {
+      lines: items.map((i) => ({ goodsReceiptItemId: i.id, unitCostCents: costs.get(i.variantId) ?? i.unitCostCents })),
+      supplierInvoiceNo: `INV-${between(100000, 999999)}`,
+    });
+    if (result.adjustmentNumber) {
+      const adjustment = await db.stockAdjustment.update({ where: { number: result.adjustmentNumber }, data: { createdAt: at } });
+      await moveLedger("ADJUSTMENT", adjustment.id, at);
+    }
+    await db.goodsReceiptCostChange.updateMany({ where: { goodsReceiptId }, data: { createdAt: at } });
+    summary.invoiceCostsEntered.push(result.goodsReceiptNumber);
+  };
+
   const receive = async (
     outletId: string,
     supplierId: string,
     at: Date,
     items: { variantId: string; quantity: number; unitCostCents: number; kind: PhoneKind | null }[],
+    /** the supplier's invoice comes later: received at cost 0, costs entered on that day (null = still waiting) */
+    invoiceLater?: { dayIndex: number | null },
   ) => {
     const lines = items.filter((i) => i.quantity > 0);
     if (lines.length === 0) return;
@@ -347,8 +375,8 @@ export async function addDemoActivity(
       supplierId,
       outletId,
       submit: true,
-      notes: DEMO_ACTIVITY_NOTE,
-      items: lines.map(({ variantId, quantity, unitCostCents }) => ({ variantId, quantity, unitCostCents })),
+      notes: invoiceLater ? `${DEMO_ACTIVITY_NOTE} · no invoice yet` : DEMO_ACTIVITY_NOTE,
+      items: lines.map(({ variantId, quantity, unitCostCents }) => ({ variantId, quantity, unitCostCents: invoiceLater ? 0 : unitCostCents })),
     });
     const kindOf = new Map(lines.map((l) => [l.variantId, l.kind]));
     const poItems = await db.purchaseOrderItem.findMany({ where: { purchaseOrderId: po.id } });
@@ -371,11 +399,31 @@ export async function addDemoActivity(
     }
     for (const l of lines) if (!l.kind) addQty(outletId, l.variantId, l.quantity);
     summary.deliveries += 1;
+    if (invoiceLater) {
+      const costs = new Map(lines.map((l) => [l.variantId, l.unitCostCents]));
+      const number = (await db.goodsReceipt.findUnique({ where: { id: receipt.goodsReceiptId }, select: { number: true } }))!.number;
+      if (invoiceLater.dayIndex === null) summary.waitingForInvoice.push(number);
+      else invoiceCostPlan.push({ dayIndex: invoiceLater.dayIndex, run: (when) => enterCostsLater(receipt.goodsReceiptId, outletId, costs, when) });
+    }
   };
   const ownUnitsOf = (outletId: string, variantId: string) => ownUnits.filter((u) => u.outletId === outletId && u.variantId === variantId).length;
-  /** First delivery: a full shelf. Weekly after that: top up the models / items running low. */
-  const deliverPhones = (outletId: string, at: Date, first: boolean) =>
-    receive(outletId, phoneSupplier.id, at, [
+  /**
+   * First delivery: a full shelf. Weekly after that: top up the models / items running low. At the first outlet, the
+   * second phone delivery comes before its invoice (costs entered 3 days later) and so does the last one (still waiting).
+   */
+  const lastWeekly = Math.floor((days - 1) / 7) * 7;
+  const invoiceLaterFor = (outletId: string, index: number): { dayIndex: number | null } | undefined => {
+    if (outletId !== outlets[0].id || days < 10) return undefined;
+    if (index === 7) return { dayIndex: Math.min(10, days - 1) };
+    if (index === lastWeekly && lastWeekly > 7) return { dayIndex: null };
+    return undefined;
+  };
+  const deliverPhones = (outletId: string, at: Date, index: number, first = index === 0) =>
+    receive(
+      outletId,
+      phoneSupplier.id,
+      at,
+      [
       ...newPhones.map((v) => {
         const have = ownUnitsOf(outletId, v.id);
         return { variantId: v.id, quantity: first ? between(4, 6) : have < 2 ? between(3, 5) - have : 0, unitCostCents: costOf(v, 0.86), kind: "NEW" as const };
@@ -384,7 +432,9 @@ export async function addDemoActivity(
         const have = ownUnitsOf(outletId, v.id);
         return { variantId: v.id, quantity: first ? between(2, 3) : have < 1 ? between(1, 2) : 0, unitCostCents: costOf(v, 0.72), kind: "REFURBISHED" as const };
       }),
-    ]);
+      ],
+      invoiceLaterFor(outletId, index),
+    );
   const deliverAccessories = (outletId: string, at: Date, first: boolean) =>
     receive(
       outletId,
@@ -819,7 +869,7 @@ export async function addDemoActivity(
     for (const outlet of outlets) {
       // deliveries come before opening: the first day, then every 7 days for what is running low
       if (index % 7 === 0) {
-        events.push({ at: timeOn(index, 540, 570), run: (at) => deliverPhones(outlet.id, at, index === 0) });
+        events.push({ at: timeOn(index, 540, 570), run: (at) => deliverPhones(outlet.id, at, index) });
         events.push({ at: timeOn(index, 575, 600), run: (at) => deliverAccessories(outlet.id, at, index === 0) });
       }
       const salesToday = weekend ? between(3, 7) : between(1, 5);
@@ -833,6 +883,7 @@ export async function addDemoActivity(
     for (const c of collections.filter((c) => c.dayIndex === index)) events.push({ at: c.at, run: (at) => collectRepair(c.jobId, c.outletId, at) });
     for (const r of returnPlan.filter((r) => r.dayIndex === index)) events.push({ at: timeOn(index, 900, 1080), run: r.run });
     for (const r of invoicePlan.filter((r) => r.dayIndex === index)) events.push({ at: timeOn(index, 600, 840), run: r.run });
+    for (const r of invoiceCostPlan.filter((r) => r.dayIndex === index)) events.push({ at: timeOn(index, 600, 700), run: r.run });
     events.sort((a, b) => a.at.getTime() - b.at.getTime());
     const salesBefore = summary.sales;
     for (const event of events) await event.run(event.at);
