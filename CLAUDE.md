@@ -151,8 +151,13 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
   (cash drawer, reports). Needs `sales.refund`; not with trade-in / order / repair; RETAIL sales only.
 - Price at sale: `Product.priceAtSale` → the POS / orders / invoices start with an empty price and refuse 0
   (a unit with its own `priceCents` keeps it). `lastSoldPrice` is only a guide.
-- Change cost: `changeUnitCost` (ADJ reason COST_CHANGE; `inventory.adjust` + `reports.view`) only for `COST_CHANGEABLE`
-  units; `setUnitCost` writes a same-status `StockUnitEvent` without amounts and a `COST_CHANGE` movement (quantity 0).
+- Change cost (IMEI page → `changePhoneCost` in `src/modules/costs`, `inventory.adjust` + `reports.view`): FROM_NOW = inventory's
+  `changeUnitCost` (only `COST_CHANGEABLE` units; `setUnitCost` writes a same-status `StockUnitEvent` without amounts and a
+  `COST_CHANGE` movement, quantity 0); FROM_START = "typed wrong" for any status (also sold) through the costs engine.
+- Costs module (`src/modules/costs`, owns `CostCorrection`): the correction engine (`planUnits` / `applyUnits`,
+  `planQuantity` / `applyQuantity`) used by invoice costs, `changePhoneCost` and `correctAdjustmentCosts` (lines of a
+  stock-in ADJ = variant + the cost it came in with, `stockInLines`). It writes only through inventory / sales / transfers tx
+  functions. Never rewrite ledger history: the ADJ / GRN / sale / transfer lines carry the corrected costs.
 - Invoice costs (`src/modules/purchasing/invoice-costs.service.ts`, `purchasing.manage` + `reports.view`): goods often come
   before the supplier's invoice (received at cost 0 — the receive / PO forms warn). `enterInvoiceCosts` (with `check` first)
   corrects everything that still carries the GRN line's old cost: IMEI units in any status (`correctDeliveryUnitCosts`), sale

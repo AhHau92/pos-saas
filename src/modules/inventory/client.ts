@@ -20,6 +20,7 @@ export {
   UNIT_TRANSITIONS,
   NOT_FOR_SALE,
   COST_CHANGEABLE,
+  MOVEMENT_TYPE_LABELS,
   HOLD_REASONS,
   unitStatusText,
 } from "./unit-state";

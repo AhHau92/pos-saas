@@ -41,6 +41,7 @@ src/
     ├── transfers/          #   ④ 调货：门店调拨、在途库存、收货确认
     ├── sales/              #   ⑤ POS：收银、付款、退款、收据、客户、公司发票（B2B）
     ├── expenses/           #   店里的支出（类别、收据照片；现金的从钱箱拿）
+    ├── costs/              #   成本更正（打错的成本：一台手机、调整单的行；收货单的补发票成本也用同一套）
     ├── reports/            #   只读报表（Dashboard、销售 / 库存 / Trade-in 报表、Excel 导出）
     └── imports/            #   Excel 导入（商品、期初库存、顾客）
 ```
@@ -66,7 +67,8 @@ src/
 | users | `User`、`Role`、`UserOutlet` | – |
 | products | `Brand`、`Category`、`Product`、`ProductVariant` | – |
 | inventory | `StockLevel`、`StockUnit`、`StockUnitEvent`、`InventoryMovement`、`StockAdjustment`、`Stocktake`、`StocktakeScan`、`StocktakeCount`、`StocktakeLine`（盘点，见 04 §22） | products |
-| purchasing | `Supplier`、`PurchaseOrder(+Item)`、`GoodsReceipt(+Item)`、`GoodsReceiptCostChange`（补发票成本，见 04 §26） | inventory、products、sales（更正已卖出的成本）、transfers（更正调货单的成本） |
+| purchasing | `Supplier`、`PurchaseOrder(+Item)`、`GoodsReceipt(+Item)`、`GoodsReceiptCostChange`（补发票成本，见 04 §26） | inventory、products、costs（补发票成本用 costs 的更正引擎） |
+| costs | `CostCorrection`（一台手机 / 调整单的行的成本更正记录，见 04 §25、§27）。写入都通过各模块的交易函数：inventory（`correctDeliveryUnitCosts`、`setAverageCost`、`changeUnitCost`）、sales（`correctSoldUnitCosts`）、transfers（`correctTransferredUnitCosts`） | inventory、products、sales、transfers |
 | transfers | `StockTransfer(+Item)`、`IntercompanyInvoice(+Line)`（公司之间的调货发票，见 04 §21） | inventory、products、outlets、settings |
 | sales | `Customer`、`PaymentMethod`、`Sale`、`SaleItem`、`Payment`、`Refund`、`RefundItem`、`ReceiptEmail`、`TradeIn`、`TradeInItem`、`CashSession`、`CashMovement`、`CashSettlementLine`（钱箱 / 每日结算，见 04 §7）、`CustomerOrder`、`CustomerOrderItem`、`OrderPayment`、`OrderChange`（订金，见 04 §12）、`RepairJob`、`RepairLine`、`RepairUpdate`（维修单，见 04 §13）、`CustomerPayment`、`PaymentAllocation`（公司发票收款，见 04 §20；公司发票本身是 `Sale` kind INVOICE） | inventory、products、settings、outlets |
 | expenses | `ExpenseCategory`、`Expense`、`ExpenseReceipt`（支出，见 04 §19）。现金支出通过 sales 的 `takeCashForExpenseTx` / `putBackExpenseCashTx` 在同一个交易里写钱箱 | sales |

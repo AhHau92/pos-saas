@@ -292,6 +292,36 @@ erDiagram
 一张采购单可以分多次收货（每次一张 GRN），支持"部分到货"。货先到、发票后到：先用成本 0 收货，之后在收货单补发票成本
 （04 §26）——还是旧成本的手机、已卖出那几行销售的成本、调货单那一行都改成发票成本，配件只重算还在库存那部分的平均成本。
 
+**成本更正**（costs 模块，04 §25、§27）：一台手机（IMEI 页「打错了」）或调整单的一行（期初库存、Found、盘点补入库）成本打错了，
+更正后留一条 `CostCorrection`：
+
+```mermaid
+erDiagram
+    STOCK_UNIT ||--o{ COST_CORRECTION : "UNIT"
+    STOCK_ADJUSTMENT ||--o{ COST_CORRECTION : "ADJUSTMENT_LINE"
+    PRODUCT_VARIANT ||--o{ COST_CORRECTION : ""
+
+    COST_CORRECTION {
+        enum kind "UNIT / ADJUSTMENT_LINE"
+        string stockUnitId FK "UNIT：哪一台"
+        string adjustmentId FK "ADJUSTMENT_LINE：哪一张调整单"
+        string variantId FK
+        int lineCostCents "调整单那一行入库时的成本（= 哪一行）"
+        int fromCents
+        int toCents
+        int unitsChanged
+        int unitsSkipped "另外改过成本、没动的手机"
+        int salesChanged "更正了几行销售（毛利）"
+        string_array saleNumbers
+        int transfersChanged
+        int quantityInStock "配件：估算还在库存的数量"
+        int averageFromCents
+        int averageToCents
+        string reason
+        string correctionNo "库存那边的调整单 ADJ-"
+    }
+```
+
 **退货给供应商**（`SR-2026-00001`，流程见 04 §16）：
 
 ```mermaid

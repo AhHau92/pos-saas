@@ -188,13 +188,20 @@ npm run dev
     **Complete exchange**：收据有 EXCHANGE 一段，旧单变成 Refunded（换机），钱箱只少退回的现金。也可以在销售单按 **Exchange at the POS**
 34. **卖的时候才定价**：Products → 打开 iPhone 16 Pro → 勾 **Price at sale** → Save → POS 加一台：价钱是空的、红框 Enter price，
     下面显示 Last sold → 不输入不能结账；输入后完成。预留单也要输入价钱
-35. **改成本**：Inventory → IMEI / Serial → 点一台在库存的手机 → **Change cost** → 输入新成本、原因（例如 Supplier price protection）→ Save：
-    下面出现 **Cost changes**，Inventory → Stock ledger 多一条 Cost changed（数量 —）；卖出去的手机没有这个按钮
+35. **改成本**：Inventory → IMEI / Serial → 点一台在库存的手机 → **Change cost** → 选 **The cost changes from now on** → 输入新成本 →
+    **Check**（只改这台机）→ 写原因（例如 Supplier price protection）→ **Save cost**：下面出现 **Cost changes**，
+    Inventory → Stock ledger 多一条 Cost changed（数量 —）。再打开一台**已卖出**的 trade-in 手机（Trade-ins → 打开一张 → 点 IMEI）→
+    **Change cost** 只能选 **The cost was wrong from the start** → **Check** 显示那张销售单的毛利会更正 → 写原因 → Save：
+    销售单的成本跟着变，trade-in 单上付给顾客的钱不变
 36. **货先到、发票后到**：Purchasing → New purchase order → 加一款手机，成本填 0（显示黄色提醒）→ 收货扫两台 IMEI（会再问一次成本 0）→
     POS 卖掉其中一台 → 回到进货单（清单和详情显示红色 **No cost**）→ 收货单按 **Enter invoice costs** → 输入发票成本和发票号码 →
     **Check**（显示：1 台在库存、1 张销售单的毛利会更正）→ **Save costs**：收货单下面出现 Cost corrections 记录，
     那张销售单的成本已经是发票成本（Reports 的毛利跟着变），两台手机的 IMEI 页 Cost changes 都有记录
-37. 终端执行 `npm run inventory:check`，确认库存数据全部一致
+37. **期初库存打错成本**：Inventory → Adjustments → New adjustment → Stock in（原因 Opening stock）→ 一款手机扫 2 台、成本打错（例如 100）→
+    Save → POS 卖掉其中一台 → Inventory → Adjustments → 点那张调整单的号码（有自己的页面：做了什么、哪几台 IMEI）→ **Correct costs** →
+    输入正确的成本、原因 → **Check**（1 台在库存、1 张销售单的毛利会更正）→ **Save costs**：**Cost each** 显示新成本和「came in at 100」，
+    下面有 **Cost corrections** 记录。配件也一样：估算还在库存的部分重算平均成本
+38. 终端执行 `npm run inventory:check`，确认库存数据全部一致
 
 ## 电子收据（Email）设定
 

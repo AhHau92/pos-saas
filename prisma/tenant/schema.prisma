@@ -382,6 +382,7 @@ model User {
   stocktakeScans      StocktakeScan[]     @relation("StocktakeScannedBy")
   stocktakeCounts     StocktakeCount[]    @relation("StocktakeCountedBy")
   receiptCostChanges  GoodsReceiptCostChange[] @relation("GoodsReceiptCostChangedBy")
+  costCorrections     CostCorrection[]    @relation("CostCorrectedBy")
   /// Outlets this user works at (ignored when allOutlets)
   outlets             UserOutlet[]
 }
@@ -477,6 +478,7 @@ model ProductVariant {
   repairLines        RepairLine[]
   supplierReturnItems SupplierReturnItem[]
   stocktakeCounts    StocktakeCount[]
+  costCorrections    CostCorrection[]
 
   @@index([productId])
 }
@@ -533,6 +535,7 @@ model StockUnit {
   orderItems    CustomerOrderItem[]
   supplierReturnItems SupplierReturnItem[]
   stocktakeScans StocktakeScan[]
+  costCorrections CostCorrection[]
 
   @@index([variantId, outletId, status])
   @@index([outletId, status])
@@ -599,6 +602,51 @@ model StockAdjustment {
   createdAt   DateTime         @default(now())
   /// The stocktake whose differences this adjustment records
   stocktake   Stocktake?
+  /// Cost corrections of this (stock-in) adjustment's lines
+  costCorrections CostCorrection[]
+}
+
+enum CostCorrectionKind {
+  /// one phone (IMEI page → Change cost → "wrong from the start")
+  UNIT
+  /// a line of a stock-in adjustment (opening stock, found, stocktake extras)
+  ADJUSTMENT_LINE
+}
+
+/// "The cost was wrong from the start" (a typo on receiving, a trade-in, opening stock …): everything that still carried the
+/// old cost got the new one — the phones, the sale lines of sold ones (profit), transfer lines; quantity items: the average
+/// for the part still in stock. Goods receipts keep their own GoodsReceiptCostChange. Owned by the costs module.
+model CostCorrection {
+  id               String             @id @default(cuid())
+  kind             CostCorrectionKind
+  stockUnitId      String?
+  stockUnit        StockUnit?         @relation(fields: [stockUnitId], references: [id])
+  /// ADJUSTMENT_LINE: the adjustment, and its line = variant + the cost it came in with
+  adjustmentId     String?
+  adjustment       StockAdjustment?   @relation(fields: [adjustmentId], references: [id])
+  variantId        String
+  variant          ProductVariant     @relation(fields: [variantId], references: [id])
+  lineCostCents    Int?
+  fromCents        Int
+  toCents          Int
+  unitsChanged     Int                @default(0)
+  unitsSkipped     Int                @default(0)
+  salesChanged     Int                @default(0)
+  transfersChanged Int                @default(0)
+  saleNumbers      String[]           @default([])
+  /// quantity items: how many were (estimated) still in stock, the average cost before → after
+  quantityInStock  Int?
+  averageFromCents Int?
+  averageToCents   Int?
+  reason           String
+  /// The ADJ document (reason COST_CHANGE) of the stock side
+  correctionNo     String?
+  userId           String
+  user             User               @relation("CostCorrectedBy", fields: [userId], references: [id])
+  createdAt        DateTime           @default(now())
+
+  @@index([adjustmentId])
+  @@index([stockUnitId])
 }
 
 enum StocktakeStatus {

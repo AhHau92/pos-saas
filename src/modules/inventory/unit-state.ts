@@ -93,3 +93,25 @@ export const UNIT_STATUS_LABELS: Record<UnitStatus, string> = {
 export function unitStatusText(status: UnitStatus, statusNote?: string | null): string {
   return statusNote && status !== "IN_STOCK" ? `${UNIT_STATUS_LABELS[status]} (${statusNote})` : UNIT_STATUS_LABELS[status];
 }
+
+/** Stock ledger line types, as staff read them */
+export const MOVEMENT_TYPE_LABELS: Record<string, string> = {
+  PURCHASE_RECEIPT: "Purchase receipt",
+  SALE: "Sale",
+  SALE_RETURN: "Customer return",
+  TRANSFER_OUT: "Transfer out",
+  TRANSFER_IN: "Transfer in",
+  TRANSFER_RETURN: "Transfer returned",
+  TRADE_IN: "Trade-in",
+  ADJUSTMENT_IN: "Adjustment +",
+  ADJUSTMENT_OUT: "Adjustment −",
+  HOLD: "Off sale (reserved / repair / hold)",
+  RELEASE: "Back on sale",
+  REPAIR_PART: "Used in repair",
+  REPAIR_PART_RETURN: "Repair part returned",
+  SUPPLIER_RETURN: "Returned to supplier",
+  SUPPLIER_RETURN_CANCEL: "Supplier return undone",
+  SUPPLIER_REPLACEMENT: "Supplier replacement",
+  SKU_CHANGE: "Model / condition changed",
+  COST_CHANGE: "Cost changed",
+};

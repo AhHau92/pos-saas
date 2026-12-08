@@ -61,6 +61,7 @@ stateDiagram-v2
   （`statusNote` = 供应商 · 单号）；供应商拒收或取消退货 → 回到寄出前的状态（暂扣 / 故障的原因也一起恢复）。
 - **改成本**（IMEI 页面 → Change cost，04 §25）：`IN_STOCK` / `RESERVED` / `IN_REPAIR` / `ON_HOLD` / `DEFECTIVE`（`COST_CHANGEABLE`）
   可以改；状态不变，写一条 `StockUnitEvent`（不写金额）和一条 `COST_CHANGE` 流水（数量 0）。
+- **成本打错了**（IMEI 页「打错了」04 §25、调整单 Correct costs 04 §27，costs 模块）：跟补发票成本同一个做法。
 - **补发票成本**（收货单 → Enter invoice costs，04 §26，`correctDeliveryUnitCosts`）：这批货里成本还是旧成本的 IMEI，**任何状态**
   （包括已卖出、在途、报损）都改成发票成本（compare-and-set），一样写事件 + `COST_CHANGE` 流水；销售单 / 调货单那一行由
   sales / transfers 自己更正。配件：`deliveryInStock` 估算这批还剩多少（先进先出），`setAverageCost` 重算平均成本。

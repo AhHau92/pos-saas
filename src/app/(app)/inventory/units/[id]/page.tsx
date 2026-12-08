@@ -29,6 +29,8 @@ function refLink(refType: string, refId: string, refNo: string) {
               ? `/repairs/${refId}`
               : refType === "SUPPLIER_RETURN"
                 ? `/purchasing/returns/${refId}`
+                : refType === "ADJUSTMENT" && refId
+                  ? `/inventory/adjustments/${refId}`
           : `/inventory/movements?q=${encodeURIComponent(refNo)}&outlet=all&from=2000-01-01`;
   return (
     <Link href={href} className="text-indigo-600 hover:underline">
@@ -61,8 +63,8 @@ export default async function UnitDetailPage({ params }: { params: Promise<{ id:
   const money = (c: number) => formatMoney(c, profile.currency);
   const showCost = can(ctx.access, "reports.view");
   const costChanges = showCost ? await listUnitCostChanges(ctx.db, unit.id) : [];
-  // cost of stock we still have (not sold / written off / returned / in transit), at an outlet the user works at
-  const canChangeCost = showCost && can(ctx.access, "inventory.adjust") && COST_CHANGEABLE.includes(unit.status) && worksAt(ctx, unit.outletId);
+  // a wrong cost can be corrected in any status (also sold); "from now on" only for stock we still have
+  const canChangeCost = showCost && can(ctx.access, "inventory.adjust") && worksAt(ctx, unit.outletId);
 
   return (
     <div className="space-y-6">
@@ -95,7 +97,13 @@ export default async function UnitDetailPage({ params }: { params: Promise<{ id:
                 </Link>
               ) : null}
               {canChangeCost ? (
-                <ChangeCostButton unitId={unit.id} identifier={unit.imei ?? unit.serialNumber ?? ""} currency={profile.currency} costCents={unit.costCents} />
+                <ChangeCostButton
+                  unitId={unit.id}
+                  identifier={unit.imei ?? unit.serialNumber ?? ""}
+                  currency={profile.currency}
+                  costCents={unit.costCents}
+                  fromNowAllowed={COST_CHANGEABLE.includes(unit.status)}
+                />
               ) : null}
             </div>
           ) : null
@@ -138,7 +146,7 @@ export default async function UnitDetailPage({ params }: { params: Promise<{ id:
                   {c.note ?? `Cost ${money(c.costCents)}`}
                   <span className="text-slate-500">
                     {" "}
-                    · {refLink("ADJUSTMENT", "", c.refNo)} · {formatDateTime(c.at)}
+                    · {refLink("ADJUSTMENT", c.refId, c.refNo)} · {formatDateTime(c.at)}
                     {c.user ? ` · ${c.user}` : ""}
                   </span>
                 </span>

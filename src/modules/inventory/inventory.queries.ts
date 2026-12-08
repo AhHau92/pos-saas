@@ -255,6 +255,7 @@ export type UnitDetail = UnitListItem & {
 export type UnitCostChange = {
   id: string;
   at: string;
+  refId: string;
   refNo: string;
   /** "1200.00 → 1150.00 · supplier price protection" */
   note: string | null;
@@ -273,6 +274,7 @@ export async function listUnitCostChanges(db: TenantTx, stockUnitId: string): Pr
   return rows.map((m) => ({
     id: m.id,
     at: m.createdAt.toISOString(),
+    refId: m.refId,
     refNo: m.refNo,
     note: m.note,
     costCents: m.unitCostCents,
@@ -411,6 +413,76 @@ export type AdjustmentListItem = {
   note: string | null;
   user: string;
 };
+
+export type AdjustmentDetail = {
+  id: string;
+  number: string;
+  at: string;
+  outletId: string;
+  outletCode: string;
+  reason: string;
+  note: string | null;
+  user: string;
+  stocktake: { id: string; number: string } | null;
+  /** What the document did: per movement type, variant and cost */
+  lines: {
+    key: string;
+    type: string;
+    label: string;
+    sku: string;
+    serialized: boolean;
+    quantity: number;
+    unitCostCents: number | null;
+    identifiers: { stockUnitId: string; identifier: string }[];
+    /** Ledger notes (cost changes: "old → new") */
+    notes: string[];
+  }[];
+};
+
+/** A stock adjustment document with what it did (its ledger lines grouped). */
+export async function getAdjustmentDetail(db: TenantTx, id: string): Promise<AdjustmentDetail> {
+  const adjustment = await db.stockAdjustment.findUnique({
+    where: { id },
+    include: { outlet: true, createdBy: { select: { name: true } }, stocktake: { select: { id: true, number: true } } },
+  });
+  if (!adjustment) throw new NotFoundError("Adjustment not found");
+  const moves = await db.inventoryMovement.findMany({
+    where: { refType: "ADJUSTMENT", refId: adjustment.id },
+    include: { variant: { include: { product: true } }, stockUnit: { select: { id: true, imei: true, serialNumber: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  const lines = new Map<string, AdjustmentDetail["lines"][number]>();
+  for (const m of moves) {
+    const key = `${m.type}|${m.variantId}|${m.unitCostCents ?? ""}`;
+    const line = lines.get(key) ?? {
+      key,
+      type: m.type,
+      label: variantLabel(m.variant.product.name, m.variant),
+      sku: m.variant.sku,
+      serialized: m.variant.product.type === "SERIALIZED",
+      quantity: 0,
+      unitCostCents: m.unitCostCents,
+      identifiers: [],
+      notes: [],
+    };
+    line.quantity += m.quantity;
+    if (m.stockUnit) line.identifiers.push({ stockUnitId: m.stockUnit.id, identifier: m.stockUnit.imei ?? m.stockUnit.serialNumber ?? m.stockUnit.id });
+    if (m.note && !line.notes.includes(m.note)) line.notes.push(m.note);
+    lines.set(key, line);
+  }
+  return {
+    id: adjustment.id,
+    number: adjustment.number,
+    at: adjustment.createdAt.toISOString(),
+    outletId: adjustment.outletId,
+    outletCode: adjustment.outlet.code,
+    reason: adjustment.reason,
+    note: adjustment.note,
+    user: adjustment.createdBy.name,
+    stocktake: adjustment.stocktake,
+    lines: [...lines.values()],
+  };
+}
 
 export async function listAdjustments(db: TenantTx, take = 50, outlets: OutletFilter = {}): Promise<AdjustmentListItem[]> {
   const rows = await db.stockAdjustment.findMany({

@@ -20,7 +20,7 @@ export default async function AdjustmentsPage() {
     <div>
       <PageHeader
         title="Stock adjustments"
-        description="Opening stock, stock counts, damaged / lost items and IMEI status changes. Details are in the stock ledger."
+        description="Opening stock, stock counts, damaged / lost items, IMEI status and cost changes. Open one to see what it did — or to correct costs typed wrong."
         actions={
           <Link href="/inventory/adjustments/new" className={buttonClass("primary")}>
             <Icon name="plus" className="h-4 w-4" /> New adjustment
@@ -48,7 +48,7 @@ export default async function AdjustmentsPage() {
               {adjustments.map((a) => (
                 <tr key={a.id}>
                   <Td>
-                    <Link href={`/inventory/movements?q=${encodeURIComponent(a.number)}&outlet=all&from=2000-01-01`} className="font-medium text-indigo-600 hover:underline">
+                    <Link href={`/inventory/adjustments/${a.id}`} className="font-medium text-indigo-600 hover:underline">
                       {a.number}
                     </Link>
                   </Td>

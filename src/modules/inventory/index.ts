@@ -60,6 +60,7 @@ export {
   listUnitCostChanges,
   listMovements,
   listAdjustments,
+  getAdjustmentDetail,
   type StockMatrix,
   type StockMatrixRow,
   type LowStockItem,
@@ -70,6 +71,7 @@ export {
   type UnitCostChange,
   type MovementListItem,
   type AdjustmentListItem,
+  type AdjustmentDetail,
 } from "./inventory.queries";
 // Pure helpers
 export {
@@ -92,6 +94,7 @@ export {
   UNIT_TRANSITIONS,
   NOT_FOR_SALE,
   COST_CHANGEABLE,
+  MOVEMENT_TYPE_LABELS,
   HOLD_REASONS,
   unitStatusText,
   type UnitStatus,

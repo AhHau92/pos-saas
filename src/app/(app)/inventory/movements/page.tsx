@@ -8,32 +8,11 @@ import { requireTenantContext } from "@/lib/auth/context";
 import { can } from "@/lib/auth/permissions";
 import { firstParam, type SearchParams } from "@/lib/page";
 import { addDays, formatDateTime, parseDateInput, toDateInputValue } from "@/lib/time";
-import { listMovements } from "@/modules/inventory";
+import { MOVEMENT_TYPE_LABELS, listMovements } from "@/modules/inventory";
 import { OutletFilterField } from "@/components/outlet-filter-field";
 import { outletScope } from "@/lib/outlet-filter";
 
 export const metadata: Metadata = { title: "Stock ledger" };
-
-const TYPE_LABELS: Record<string, string> = {
-  PURCHASE_RECEIPT: "Purchase receipt",
-  SALE: "Sale",
-  SALE_RETURN: "Customer return",
-  TRANSFER_OUT: "Transfer out",
-  TRANSFER_IN: "Transfer in",
-  TRANSFER_RETURN: "Transfer returned",
-  TRADE_IN: "Trade-in",
-  ADJUSTMENT_IN: "Adjustment +",
-  ADJUSTMENT_OUT: "Adjustment −",
-  HOLD: "Off sale (reserved / repair / hold)",
-  RELEASE: "Back on sale",
-  REPAIR_PART: "Used in repair",
-  REPAIR_PART_RETURN: "Repair part returned",
-  SUPPLIER_RETURN: "Returned to supplier",
-  SUPPLIER_RETURN_CANCEL: "Supplier return undone",
-  SUPPLIER_REPLACEMENT: "Supplier replacement",
-  SKU_CHANGE: "Model / condition changed",
-  COST_CHANGE: "Cost changed",
-};
 
 export default async function MovementsPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requireTenantContext();
@@ -46,6 +25,7 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
   // the ledger of the outlets the user works at (stock levels of every outlet are on "Stock by outlet")
   const scope = outletScope(ctx, firstParam(sp.outlet));
   const q = firstParam(sp.q);
+  const canAdjust = can(ctx.access, "inventory.adjust");
   const movements = await listMovements(ctx.db, {
     ...scope.filter,
     q,
@@ -93,7 +73,7 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
                   <Td className="whitespace-nowrap text-xs">{formatDateTime(m.at)}</Td>
                   <Td>{m.outletCode}</Td>
                   <Td>
-                    <Badge tone={m.quantity > 0 ? "green" : m.quantity < 0 ? "red" : "gray"}>{TYPE_LABELS[m.type] ?? m.type}</Badge>
+                    <Badge tone={m.quantity > 0 ? "green" : m.quantity < 0 ? "red" : "gray"}>{MOVEMENT_TYPE_LABELS[m.type] ?? m.type}</Badge>
                   </Td>
                   <Td className="text-xs">
                     {m.refType === "REPAIR" ? (
@@ -106,6 +86,10 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
                       </Link>
                     ) : m.refType === "SUPPLIER_RETURN" ? (
                       <Link href={`/purchasing/returns/${m.refId}`} className="text-indigo-600 hover:underline">
+                        {m.refNo}
+                      </Link>
+                    ) : m.refType === "ADJUSTMENT" && canAdjust ? (
+                      <Link href={`/inventory/adjustments/${m.refId}`} className="text-indigo-600 hover:underline">
                         {m.refNo}
                       </Link>
                     ) : (
