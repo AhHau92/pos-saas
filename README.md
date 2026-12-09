@@ -201,7 +201,11 @@ npm run dev
     Save → POS 卖掉其中一台 → Inventory → Adjustments → 点那张调整单的号码（有自己的页面：做了什么、哪几台 IMEI）→ **Correct costs** →
     输入正确的成本、原因 → **Check**（1 台在库存、1 张销售单的毛利会更正）→ **Save costs**：**Cost each** 显示新成本和「came in at 100」，
     下面有 **Cost corrections** 记录。配件也一样：估算还在库存的部分重算平均成本
-38. 终端执行 `npm run inventory:check`，确认库存数据全部一致
+38. **进货记录和平均成本**：Products → 打开一款配件（例如手机壳）→ 下面 **Stock & costs** 显示库存、平均成本、最近一次进货；
+    **Purchase history** 列出每一批的日期、供应商、GRN、每件成本（补过发票成本的显示「came in at」）→ 表单里这款的 Cost 是只读的（average）→
+    按 **Change average cost** → 输入新成本 → **Check**（库存价值 旧 → 新）→ 写原因 → Save：下面 **Average cost changes** 多一行，
+    Inventory → Stock ledger 多一条 Cost changed。用 cathy（收银员）打开同一个产品：看不到任何成本
+39. 终端执行 `npm run inventory:check`，确认库存数据全部一致
 
 ## 电子收据（Email）设定
 

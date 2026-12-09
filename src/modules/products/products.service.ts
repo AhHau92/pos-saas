@@ -20,6 +20,10 @@ const variantSchema = z.object({
   ram: optionalText(20),
   condition: z.enum(CONDITIONS),
   priceCents: centsSchema,
+  /**
+   * Leave out to keep the cost. Only for people who see costs (reports.view). A quantity item that has had stock has an
+   * average cost: it changes only with "Change average cost" (costs module, with a reason), never here.
+   */
   costCents: centsSchema.optional(),
   minStock: z.number().int().min(0).max(100000).optional(),
   isActive: z.boolean().optional(),
@@ -136,6 +140,7 @@ export async function createProduct(ctx: ServiceContext, input: unknown): Promis
   assertCan(ctx, "products.manage");
   const data = parseInput(productSchema, input);
   assertNoDuplicatesInInput(data.variants);
+  if (data.variants.some((v) => (v.costCents ?? 0) !== 0)) assertCan(ctx, "reports.view");
 
   return ctx.db.$transaction(async (tx) => {
     const { brandName, categoryName } = await resolveCatalogNames(tx, data);
@@ -240,13 +245,15 @@ export async function updateProduct(ctx: ServiceContext, id: string, input: unkn
       },
     });
 
-    const existingIds = new Set(product.variants.map((v) => v.id));
+    const existing = new Map(product.variants.map((v) => [v.id, v]));
     const keptIds = new Set<string>();
     for (const v of data.variants) {
       const values = variantValues(v);
       if (v.id) {
-        if (!existingIds.has(v.id)) throw new ValidationError("Variant does not belong to this product");
+        const before = existing.get(v.id);
+        if (!before) throw new ValidationError("Variant does not belong to this product");
         keptIds.add(v.id);
+        if (v.costCents !== undefined && v.costCents !== before.costCents) await assertCostEditable(tx, ctx, product.type, before);
         await assertBarcodeFree(tx, values.barcode, v.id);
         await tx.productVariant.update({
           where: { id: v.id },
@@ -257,6 +264,7 @@ export async function updateProduct(ctx: ServiceContext, id: string, input: unkn
           },
         });
       } else {
+        if ((v.costCents ?? 0) !== 0) assertCan(ctx, "reports.view");
         await assertBarcodeFree(tx, values.barcode);
         await tx.productVariant.create({
           data: {
@@ -268,12 +276,33 @@ export async function updateProduct(ctx: ServiceContext, id: string, input: unkn
         });
       }
     }
-    const removed = [...existingIds].filter((variantId) => !keptIds.has(variantId));
+    const removed = [...existing.keys()].filter((variantId) => !keptIds.has(variantId));
     if (removed.length > 0) {
       await tx.productVariant.updateMany({ where: { id: { in: removed } }, data: { isActive: false } });
     }
     return { id };
   });
+}
+
+/**
+ * The product form may change a variant's cost only for people who see costs, and not the average cost of a quantity
+ * item that has had stock (that goes through "Change average cost": a reason and a stock ledger line).
+ * Phones: the variant's cost is only the usual cost (each IMEI has its own); services have none.
+ */
+async function assertCostEditable(
+  tx: TenantTx,
+  ctx: ServiceContext,
+  type: (typeof TYPES)[number],
+  variant: { id: string; sku: string },
+): Promise<void> {
+  assertCan(ctx, "reports.view");
+  if (type !== "NON_SERIALIZED") return;
+  const moved = await tx.inventoryMovement.count({ where: { variantId: variant.id } });
+  if (moved > 0) {
+    throw new ValidationError(
+      `${variant.sku}: this is the average cost of its stock — change it with Change average cost (Stock & costs, below the form), with a reason`,
+    );
+  }
 }
 
 /**

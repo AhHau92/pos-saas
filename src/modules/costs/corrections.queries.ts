@@ -64,6 +64,72 @@ export async function stockInLines(db: TenantTx, adjustmentId: string): Promise<
   return [...lines.values()];
 }
 
+export type StockInHistoryRow = {
+  /** `${adjustmentId}|${variantId}|${lineCostCents}` */
+  key: string;
+  at: string;
+  adjustmentId: string;
+  adjustmentNo: string;
+  /** The adjustment's reason (OPENING_STOCK, FOUND, STOCK_COUNT …) */
+  reason: string;
+  outletCode: string;
+  variantId: string;
+  quantity: number;
+  /** The cost it came in with, and the cost it has now (after corrections) */
+  lineCostCents: number;
+  costCents: number;
+};
+
+/**
+ * Product page: what stock-in adjustments (opening stock, found, stocktake extras …) brought in of these variants,
+ * newest first — next to the goods receipts in the purchase history.
+ */
+export async function listStockInHistory(db: TenantTx, variantIds: string[], take = 100): Promise<StockInHistoryRow[]> {
+  if (variantIds.length === 0) return [];
+  const moves = await db.inventoryMovement.findMany({
+    where: { variantId: { in: variantIds }, refType: "ADJUSTMENT", type: "ADJUSTMENT_IN", quantity: { gt: 0 } },
+    select: { refId: true, refNo: true, variantId: true, unitCostCents: true, quantity: true, createdAt: true, outlet: { select: { code: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 5000,
+  });
+  const rows = new Map<string, StockInHistoryRow>();
+  for (const m of moves) {
+    const key = `${m.refId}|${m.variantId}|${m.unitCostCents}`;
+    const row = rows.get(key);
+    if (row) {
+      row.quantity += m.quantity;
+      continue;
+    }
+    if (rows.size >= take) continue;
+    rows.set(key, {
+      key,
+      at: m.createdAt.toISOString(),
+      adjustmentId: m.refId,
+      adjustmentNo: m.refNo,
+      reason: "",
+      outletCode: m.outlet.code,
+      variantId: m.variantId,
+      quantity: m.quantity,
+      lineCostCents: m.unitCostCents,
+      costCents: m.unitCostCents,
+    });
+  }
+  if (rows.size === 0) return [];
+  const ids = [...new Set([...rows.values()].map((r) => r.adjustmentId))];
+  const [adjustments, corrections] = await Promise.all([
+    db.stockAdjustment.findMany({ where: { id: { in: ids } }, select: { id: true, reason: true } }),
+    db.costCorrection.findMany({
+      where: { kind: "ADJUSTMENT_LINE", adjustmentId: { in: ids }, variantId: { in: variantIds } },
+      orderBy: { createdAt: "asc" },
+      select: { adjustmentId: true, variantId: true, lineCostCents: true, toCents: true },
+    }),
+  ]);
+  const reasons = new Map(adjustments.map((a) => [a.id, a.reason as string]));
+  const current = new Map<string, number>();
+  for (const c of corrections) current.set(`${c.adjustmentId}|${c.variantId}|${c.lineCostCents}`, c.toCents);
+  return [...rows.values()].map((r) => ({ ...r, reason: reasons.get(r.adjustmentId) ?? "", costCents: current.get(r.key) ?? r.lineCostCents }));
+}
+
 export type CostCorrectionItem = {
   id: string;
   kind: "UNIT" | "ADJUSTMENT_LINE";

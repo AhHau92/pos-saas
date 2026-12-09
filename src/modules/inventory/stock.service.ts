@@ -1299,6 +1299,23 @@ export async function setAverageCost(
   });
 }
 
+/** A variant's average cost and how many are in stock (all outlets) — "Change average cost" on the product page. */
+export async function averageCostOf(
+  tx: TenantTx,
+  variantId: string,
+): Promise<{ variantId: string; sku: string; label: string; type: ProductTypeValue; costCents: number; onHand: number }> {
+  const variant = await loadVariant(tx, variantId);
+  const levels = await tx.stockLevel.aggregate({ where: { variantId }, _sum: { quantity: true } });
+  return {
+    variantId: variant.id,
+    sku: variant.sku,
+    label: variant.label,
+    type: variant.type,
+    costCents: variant.costCents,
+    onHand: Math.max(0, Number(levels._sum?.quantity ?? 0)),
+  };
+}
+
 /** Where is this unit? Used by adjustments to stamp the right outlet on the document. */
 export async function getUnitOutletId(tx: TenantTx, stockUnitId: string): Promise<string> {
   return (await loadUnit(tx, stockUnitId)).outletId;

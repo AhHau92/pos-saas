@@ -154,6 +154,11 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
 - Change cost (IMEI page → `changePhoneCost` in `src/modules/costs`, `inventory.adjust` + `reports.view`): FROM_NOW = inventory's
   `changeUnitCost` (only `COST_CHANGEABLE` units; `setUnitCost` writes a same-status `StockUnitEvent` without amounts and a
   `COST_CHANGE` movement, quantity 0); FROM_START = "typed wrong" for any status (also sold) through the costs engine.
+- Product page costs (only with `reports.view`; the form gets no costs otherwise): Purchase history = goods receipt lines
+  (`listPurchaseHistory`, purchasing; corrected cost + "came in at") + stock-in adjustments (`listStockInHistory`, costs).
+  A quantity item that has had stock: its average cost changes only via `changeAverageCost` (costs; `inventory.adjust` +
+  `reports.view`; ADJ COST_CHANGE + `setAverageCost` ledger line with the reason) — `updateProduct` refuses it. Phones: the
+  variant's cost is only the usual cost (PO pre-fill); each IMEI has its own.
 - Costs module (`src/modules/costs`, owns `CostCorrection`): the correction engine (`planUnits` / `applyUnits`,
   `planQuantity` / `applyQuantity`) used by invoice costs, `changePhoneCost` and `correctAdjustmentCosts` (lines of a
   stock-in ADJ = variant + the cost it came in with, `stockInLines`). It writes only through inventory / sales / transfers tx

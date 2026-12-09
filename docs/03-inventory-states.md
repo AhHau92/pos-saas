@@ -154,9 +154,13 @@ HAVING sl.quantity <> COUNT(u.id);
 ## 5. 成本（毛利计算用）
 
 - **IMEI 商品**：每台的真实进货成本存在 `StockUnit.costCents`，卖出时复制到 `SaleItem.unitCostCents`。
-  还在手上的（不是已卖 / 报损 / 已退 / 在途）可以在 IMEI 页改成本（`setUnitCost`，04 §25）；已卖出的成本不再改。
+  IMEI 页改成本（04 §25）：「成本变了」只限还在手上的（`setUnitCost`）；「打错了」任何状态都可以（包括已卖出），
+  还是旧成本的销售单那一行、调货单那一行一起更正。`ProductVariant.costCents` 对手机只是「平常的成本」（新采购单预填用）。
 - **配件**：移动加权平均成本，存在 `ProductVariant.costCents`，每次采购收货时更新：
   `新平均成本 = (原总数量 × 原平均成本 + 本次数量 × 本次成本) ÷ (原总数量 + 本次数量)`
+  有过库存之后，平均成本只会这样改：收货 / 入库（上面的公式）、补发票成本（04 §26）、调整单的成本更正（04 §27）、
+  产品页 **Change average cost**（要写原因，04 §28）。每次都是一条 `COST_CHANGE` 流水（没有 IMEI，`unitCostCents` = 新的平均成本，
+  备注「Average 旧 → 新 · 原因」）。产品表单不能直接改。每一批进货自己的价钱看产品页的 **Purchase history**。
 - 调货不改变成本。
 
 ## 6. 门店库存查询

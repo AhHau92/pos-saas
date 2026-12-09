@@ -8,6 +8,7 @@ import { Icon } from "@/components/ui/icons";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Alert, Card, CardHeader } from "@/components/ui/primitives";
 import { apiRequest, errorMessage } from "@/lib/client-api";
+import { formatMoney } from "@/lib/money";
 import {
   CATALOG_LABELS,
   CONDITION_LABELS,
@@ -34,7 +35,12 @@ type VariantRow = {
   costCents: number;
   minStock: number;
   isActive: boolean;
+  /** An accessory that has had stock: its cost is the average cost — changed only with Change average cost (a reason) */
+  costLocked: boolean;
 };
+
+/** Costs in the form: hidden from people who do not see costs; the average cost of stocked accessories is read-only. */
+export type ProductFormCosts = { show: boolean; currency: string; lockedVariantIds: string[] };
 
 let rowSeq = 0;
 const rowKey = () => `v${++rowSeq}`;
@@ -52,6 +58,7 @@ function emptyRow(condition: ConditionValue = "NEW"): VariantRow {
     costCents: 0,
     minStock: 0,
     isActive: true,
+    costLocked: false,
   };
 }
 
@@ -155,11 +162,13 @@ export function ProductForm({
   product,
   brands: initialBrands,
   categories: initialCategories,
+  costs,
 }: {
   product?: ProductDetail;
   /** Products → Brands / Categories */
   brands: Option[];
   categories: Option[];
+  costs: ProductFormCosts;
 }) {
   const router = useRouter();
   const [name, setName] = useState(product?.name ?? "");
@@ -188,6 +197,7 @@ export function ProductForm({
           costCents: v.costCents,
           minStock: v.minStock,
           isActive: v.isActive,
+          costLocked: costs.lockedVariantIds.includes(v.id),
         }))
       : [emptyRow()],
   );
@@ -237,7 +247,8 @@ export function ProductForm({
         ram: r.ram || null,
         condition: r.condition,
         priceCents: r.priceCents,
-        costCents: r.costCents,
+        // left out = unchanged: not shown to this user, or an average cost (changed only with a reason)
+        costCents: !costs.show || (r.id && r.costLocked) ? undefined : r.costCents,
         minStock: r.minStock,
         isActive: r.isActive,
       })),
@@ -318,7 +329,14 @@ export function ProductForm({
       <Card>
         <CardHeader
           title="Variants (SKU)"
-          description="Leave SKU blank to generate one automatically. Removing a saved variant deactivates it."
+          description={
+            <>
+              Leave SKU blank to generate one automatically. Removing a saved variant deactivates it.
+              {costs.show && rows.some((r) => r.costLocked) ? (
+                <span className="block">Accessories that have had stock show their average cost — change it below in Stock &amp; costs (with a reason).</span>
+              ) : null}
+            </>
+          }
           actions={
             <Button variant="secondary" size="sm" onClick={() => setRows((list) => [...list, emptyRow()])}>
               <Icon name="plus" className="h-4 w-4" /> Add variant
@@ -354,7 +372,7 @@ export function ProductForm({
                 <th className="px-3 py-2">SKU</th>
                 <th className="px-3 py-2">Barcode</th>
                 <th className="px-3 py-2 text-right">Price</th>
-                <th className="px-3 py-2 text-right">Cost</th>
+                {costs.show ? <th className="px-3 py-2 text-right">Cost</th> : null}
                 <th className="px-3 py-2 text-right">Min stock</th>
                 <th className="px-3 py-2">Active</th>
                 <th className="px-3 py-2" />
@@ -395,9 +413,18 @@ export function ProductForm({
                   <td className="px-3 py-2">
                     <MoneyInput className="w-28" value={r.priceCents} onChange={(c) => updateRow(r.key, { priceCents: c })} ariaLabel="Price" />
                   </td>
-                  <td className="px-3 py-2">
-                    <MoneyInput className="w-28" value={r.costCents} onChange={(c) => updateRow(r.key, { costCents: c })} ariaLabel="Cost" />
-                  </td>
+                  {costs.show ? (
+                    <td className="px-3 py-2">
+                      {r.costLocked ? (
+                        <div className="w-28 text-right tabular-nums" title="Average cost — change it in Stock & costs below (with a reason)">
+                          {formatMoney(r.costCents, costs.currency)}
+                          <span className="block text-[11px] text-slate-500">average</span>
+                        </div>
+                      ) : (
+                        <MoneyInput className="w-28" value={r.costCents} onChange={(c) => updateRow(r.key, { costCents: c })} ariaLabel="Cost" />
+                      )}
+                    </td>
+                  ) : null}
                   <td className="px-3 py-2">
                     <input
                       type="number"

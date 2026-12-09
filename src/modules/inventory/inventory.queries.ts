@@ -501,3 +501,63 @@ export async function listAdjustments(db: TenantTx, take = 50, outlets: OutletFi
     user: a.createdBy.name,
   }));
 }
+
+// ───────────── product page: stock and average cost ─────────────
+
+export type VariantStockSummary = {
+  variantId: string;
+  /** In stock now, all outlets */
+  onHand: number;
+  /** Has had stock (any ledger line): a quantity item's cost is then the average cost of its stock */
+  hasHistory: boolean;
+};
+
+export async function variantStockSummary(db: TenantTx, variantIds: string[]): Promise<VariantStockSummary[]> {
+  if (variantIds.length === 0) return [];
+  const [levels, moved] = await Promise.all([
+    db.stockLevel.groupBy({ by: ["variantId"], where: { variantId: { in: variantIds } }, _sum: { quantity: true } }),
+    db.inventoryMovement.groupBy({ by: ["variantId"], where: { variantId: { in: variantIds } }, _count: { _all: true } }),
+  ]);
+  const onHand = new Map(levels.map((l) => [l.variantId, Number(l._sum.quantity ?? 0)]));
+  const withHistory = new Set(moved.map((m) => m.variantId));
+  return variantIds.map((variantId) => ({ variantId, onHand: onHand.get(variantId) ?? 0, hasHistory: withHistory.has(variantId) }));
+}
+
+export type AverageCostChange = {
+  id: string;
+  at: string;
+  variantId: string;
+  outletCode: string;
+  refId: string;
+  refNo: string;
+  /** "Average 4.50 → 5.00 · why" */
+  note: string | null;
+  /** The average cost after the change */
+  costCents: number;
+  user: string | null;
+};
+
+/**
+ * Changes of quantity items' average cost, newest first: COST_CHANGE ledger lines without a unit — "Change average cost",
+ * invoice costs entered later, a stock-in adjustment's costs corrected. For users who may see costs.
+ */
+export async function listAverageCostChanges(db: TenantTx, variantIds: string[], take = 50): Promise<AverageCostChange[]> {
+  if (variantIds.length === 0) return [];
+  const rows = await db.inventoryMovement.findMany({
+    where: { variantId: { in: variantIds }, type: "COST_CHANGE", stockUnitId: null },
+    include: { outlet: { select: { code: true } }, user: { select: { name: true } } },
+    orderBy: { createdAt: "desc" },
+    take,
+  });
+  return rows.map((m) => ({
+    id: m.id,
+    at: m.createdAt.toISOString(),
+    variantId: m.variantId,
+    outletCode: m.outlet.code,
+    refId: m.refId,
+    refNo: m.refNo,
+    note: m.note,
+    costCents: m.unitCostCents,
+    user: m.user?.name ?? null,
+  }));
+}

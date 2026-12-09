@@ -14,6 +14,7 @@ export {
   type PurchaseOrderDetail,
   type PurchaseOrderStatusValue,
 } from "./purchasing.queries";
+export { listPurchaseHistory, type PurchaseHistoryRow } from "./purchase-history.queries";
 export {
   createSupplierReturn,
   settleSupplierReturn,

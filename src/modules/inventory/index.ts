@@ -16,6 +16,7 @@ export {
   correctDeliveryUnitCosts,
   deliveryInStock,
   setAverageCost,
+  averageCostOf,
   type DocumentRef,
   type ReturnedToSupplier,
   type IncomingUnit,
@@ -61,6 +62,8 @@ export {
   listMovements,
   listAdjustments,
   getAdjustmentDetail,
+  variantStockSummary,
+  listAverageCostChanges,
   type StockMatrix,
   type StockMatrixRow,
   type LowStockItem,
@@ -72,6 +75,8 @@ export {
   type MovementListItem,
   type AdjustmentListItem,
   type AdjustmentDetail,
+  type VariantStockSummary,
+  type AverageCostChange,
 } from "./inventory.queries";
 // Pure helpers
 export {

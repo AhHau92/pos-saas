@@ -97,7 +97,7 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
         ) : (
           <ul className="divide-y divide-slate-100">
             {po.receipts.map((r) => (
-              <li key={r.id} className="px-5 py-3 text-sm">
+              <li key={r.id} id={r.number} className="scroll-mt-20 px-5 py-3 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-medium">
                     {r.number}
