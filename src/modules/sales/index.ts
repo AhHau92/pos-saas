@@ -36,6 +36,7 @@ export {
   buildReceiptHeader,
   parseReceiptHeader,
   receiptOutlets,
+  addressOneLine,
   receiptTitle,
   receiptText,
   formatTaxRate,

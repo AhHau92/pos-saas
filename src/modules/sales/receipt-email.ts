@@ -4,7 +4,7 @@
  */
 import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/time";
-import { formatTaxRate, maskPhone, receiptTitle, type ReceiptData } from "./receipt";
+import { addressOneLine, formatTaxRate, maskPhone, receiptTitle, type ReceiptData } from "./receipt";
 
 export function escapeHtml(value: string): string {
   return value
@@ -40,18 +40,21 @@ function row(label: string, value: string, options: { bold?: boolean; size?: num
   return `<tr><td style="${style}">${label}</td><td align="right" style="${style};white-space:nowrap">${value}</td></tr>`;
 }
 
-/** "Our outlets" at the bottom (receipts that list all outlets) */
+/** "Our outlets" at the bottom (receipts that list all outlets): one row per outlet — name + address, phone on the right */
 function outletsHtml(receipt: ReceiptData): string {
   const outlets = receipt.header.outlets;
   if (outlets.length === 0) return "";
-  const cells = outlets
+  const rows = outlets
     .map(
-      (o) =>
-        `<div style="margin-top:8px"><strong style="color:#334155">${escapeHtml(o.name)}</strong>${o.address ? `<br>${multiline(o.address)}` : ""}${o.phone ? `<br>Tel: ${escapeHtml(o.phone)}` : ""}</div>`,
+      (o) => `<tr>
+  <td style="padding:5px 0;vertical-align:top"><strong style="color:#334155">${escapeHtml(o.name)}</strong>${o.address ? `<br>${escapeHtml(addressOneLine(o.address))}` : ""}</td>
+  <td align="right" style="padding:5px 0 5px 12px;vertical-align:top;white-space:nowrap">${o.phone ? `Tel ${escapeHtml(o.phone)}` : ""}</td>
+</tr>`,
     )
-    .join("");
-  return `<tr><td style="padding:16px 24px 0;font-size:12px;${MUTED};text-align:center;line-height:1.5;border-top:1px solid #e2e8f0">
-    <div style="font-weight:700;color:#334155;letter-spacing:0.05em">OUR OUTLETS</div>${cells}
+    .join("\n");
+  return `<tr><td style="padding:16px 24px 0">
+    <div style="border-top:1px solid #e2e8f0;padding-top:12px;font-size:11px;font-weight:700;color:#64748b;letter-spacing:0.05em">OUR OUTLETS</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:12px;${MUTED};line-height:1.5;margin-top:2px">${rows}</table>
   </td></tr>`;
 }
 
@@ -192,7 +195,7 @@ export function receiptEmailText(receipt: ReceiptData, options: { link?: string 
   if (h.outlets.length > 0) {
     lines.push("");
     lines.push("Our outlets:");
-    for (const o of h.outlets) lines.push([o.name, o.address?.replace(/\s*\r?\n\s*/g, ", "), o.phone ? `Tel: ${o.phone}` : null].filter(Boolean).join(" · "));
+    for (const o of h.outlets) lines.push([o.name, o.address ? addressOneLine(o.address) : null, o.phone ? `Tel ${o.phone}` : null].filter(Boolean).join(" · "));
   }
   if (options.pdfAttached) {
     lines.push("");

@@ -1,6 +1,6 @@
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/time";
-import { formatTaxRate, maskPhone, receiptTitle, type ReceiptData } from "@/modules/sales";
+import { addressOneLine, formatTaxRate, maskPhone, receiptTitle, type ReceiptData } from "@/modules/sales";
 
 /**
  * 80 mm receipt layout. Used for printing (/receipt/[id]) and for the customer's
@@ -150,19 +150,22 @@ export function ReceiptView({
 
       <div className="my-2 border-t border-dashed border-black" />
       {h.receiptFooter ? <div className="whitespace-pre-line text-center">{h.receiptFooter}</div> : null}
+      <div className="mt-2 text-center">Thank you!</div>
       {h.outlets.length > 0 ? (
-        <div className="mt-2 text-center">
-          <div className="font-bold">OUR OUTLETS</div>
+        <>
+          <div className="my-2 border-t border-dashed border-black" />
+          <div className="text-center font-bold">OUR OUTLETS</div>
           {h.outlets.map((o, index) => (
-            <div key={index} className="mt-1">
-              <div className="font-bold">{o.name}</div>
-              {o.address ? <div className="whitespace-pre-line">{o.address}</div> : null}
-              {o.phone ? <div>Tel: {o.phone}</div> : null}
+            <div key={index} className="mt-1.5">
+              <div className="flex justify-between gap-2">
+                <span className="font-bold">{o.name}</span>
+                {o.phone ? <span className="shrink-0">Tel {o.phone}</span> : null}
+              </div>
+              {o.address ? <div>{addressOneLine(o.address)}</div> : null}
             </div>
           ))}
-        </div>
+        </>
       ) : null}
-      <div className="mt-2 text-center">Thank you!</div>
     </div>
   );
 }

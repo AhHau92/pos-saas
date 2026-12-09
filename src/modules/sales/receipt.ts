@@ -36,6 +36,15 @@ export type ReceiptHeader = {
   outlets: ReceiptOutlet[];
 };
 
+/** "10 Anson Road\n#01-23\nSingapore 079903" → "10 Anson Road, #01-23, Singapore 079903" (tidy lists of outlets) */
+export function addressOneLine(address: string): string {
+  return address
+    .split(/\s*\r?\n\s*/)
+    .map((part) => part.trim().replace(/,$/, ""))
+    .filter(Boolean)
+    .join(", ");
+}
+
 /**
  * The outlets listed on receipts: all active outlets when the shop has two or more (one outlet is already in the
  * header). `listOutlets` order (by code).

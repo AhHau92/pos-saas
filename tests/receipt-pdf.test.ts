@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { inflateSync } from "node:zlib";
 import { PdfDocument, textWidth, winAnsiBytes, wrapText } from "../src/lib/pdf";
-import { buildReceiptHeader, parseReceiptHeader, receiptOutlets, type ReceiptData } from "../src/modules/sales/receipt";
+import { addressOneLine, buildReceiptHeader, parseReceiptHeader, receiptOutlets, type ReceiptData } from "../src/modules/sales/receipt";
 import { receiptEmailHtml, receiptEmailText } from "../src/modules/sales/receipt-email";
 import { receiptPdf, receiptPdfFileName } from "../src/modules/sales/receipt-pdf";
 
@@ -29,7 +29,7 @@ function receipt(overrides: Partial<ReceiptData> = {}): ReceiptData {
         address: null,
         phone: null,
         email: "hello@example.com",
-        receiptFooter: "Exchange within 7 days (with receipt)",
+        receiptFooter: "Thank you for shopping with us (come again)",
       },
       outlet: { code: "HQ", name: "Main Store", address: "10 Anson Road", phone: "6000 0000" },
       cashierName: "Mandy",
@@ -119,7 +119,7 @@ test("PDF file: header, cross-reference offsets, trailer", () => {
 test("receipt PDF: what the printed receipt has, phone masked, outlets listed", () => {
   const r = receipt();
   const text = pdfText(receiptPdf(r));
-  for (const s of ["TAX INVOICE", "HQ-2026-000123", "GST Reg No: M2-1234567-8", "Served by", "Mandy", "IMEI/SN: 356789012345678", "Discount", "TOTAL", "Incl. GST 9%", "NETS", "OUR OUTLETS", "Main Store", "Orchard Road, Singapore", "Tel: 6000 0001", "Toa Payoh", "Exchange within 7 days \\(with receipt\\)"]) {
+  for (const s of ["TAX INVOICE", "HQ-2026-000123", "UEN 201912345K \\267 GST Reg No M2-1234567-8", "Served by", "Mandy", "IMEI/SN: 356789012345678", "Discount", "TOTAL", "Incl. GST 9%", "NETS", "OUR OUTLETS", "Main Store", "10 Anson Road, #01-23, Singapore 079903", "Orchard Road, Singapore", "Tel 6000 0001", "Toa Payoh", "Thank you for shopping with us \\(come again\\)"]) {
     assert.ok(text.includes(`${s}`), s);
   }
   assert.ok(text.includes("Caf\\351 edition"), "é as WinAnsi");
@@ -161,14 +161,22 @@ test("outlets on receipts: only with 2 or more; old snapshots have none", () => 
   assert.deepEqual(parseReceiptHeader({ ...stored, outlets: [{ name: "A", address: 5 }, "x", null] })?.outlets, [{ name: "A", address: null, phone: null }]);
 });
 
+test("addresses on one line for the outlet list", () => {
+  assert.equal(addressOneLine("10 Anson Road\n#01-23 International Plaza\nSingapore 079903"), "10 Anson Road, #01-23 International Plaza, Singapore 079903");
+  assert.equal(addressOneLine("Blk 1,\r\n  Street 2 \n\n"), "Blk 1, Street 2");
+  assert.equal(addressOneLine("One line already"), "One line already");
+});
+
 test("e-receipt email: outlets and the attached PDF mentioned", () => {
   const r = receipt();
   const html = receiptEmailHtml(r, { link: null, pdfAttached: true });
   assert.ok(html.includes("OUR OUTLETS"));
   assert.ok(html.includes("Orchard Road, Singapore"));
+  assert.ok(html.includes("10 Anson Road, #01-23, Singapore 079903"));
+  assert.ok(html.includes("Tel 6000 0001"));
   assert.ok(html.includes("attached as a PDF"));
   const text = receiptEmailText(r, { link: null, pdfAttached: true });
   assert.ok(text.includes("Our outlets:"));
-  assert.ok(text.includes("Main Store · 10 Anson Road, #01-23, Singapore 079903 · Tel: 6000 0000"));
+  assert.ok(text.includes("Main Store · 10 Anson Road, #01-23, Singapore 079903 · Tel 6000 0000"));
   assert.ok(!receiptEmailHtml(receipt({ header: { ...r.header, outlets: [] } })).includes("OUR OUTLETS"));
 });

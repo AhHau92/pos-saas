@@ -6,7 +6,7 @@
 import { formatMoney } from "@/lib/money";
 import { A4, PdfDocument, wrapText, type PdfColor, type PdfFont } from "@/lib/pdf";
 import { formatDate, formatDateTime } from "@/lib/time";
-import { formatTaxRate, maskPhone, receiptTitle, type ReceiptData } from "./receipt";
+import { addressOneLine, formatTaxRate, maskPhone, receiptTitle, type ReceiptData } from "./receipt";
 
 const MARGIN = 42;
 const RIGHT = A4.width - MARGIN;
@@ -63,17 +63,22 @@ export function receiptPdf(
     y += size * 1.45;
   };
 
-  // ── our business (left) and the document (right)
+  // ── our business (left) and the document (right): brand, one grey line with the company details, this outlet
   const top = y;
-  write(MARGIN, h.legalName ?? h.businessName, { font: "bold", size: 15, gap: 1.3 });
-  if (h.legalName) write(MARGIN, h.businessName, { size: 9.5 });
-  if (h.registrationNo) write(MARGIN, `UEN: ${h.registrationNo}`, { size: 9, color: GREY });
-  if (h.taxRegistrationNo) write(MARGIN, `${receipt.taxName} Reg No: ${h.taxRegistrationNo}`, { size: 9, color: GREY });
-  y += 4;
-  write(MARGIN, h.outletName, { font: "bold", size: 9.5 });
-  for (const line of h.outletAddress ? wrapText(h.outletAddress, "regular", 9, 280) : []) write(MARGIN, line, { size: 9 });
-  if (h.outletPhone) write(MARGIN, `Tel: ${h.outletPhone}`, { size: 9 });
-  if (h.businessEmail) write(MARGIN, h.businessEmail, { size: 9 });
+  write(MARGIN, h.businessName, { font: "bold", size: 16, gap: 1.35 });
+  const company = [
+    h.legalName,
+    h.registrationNo ? `UEN ${h.registrationNo}` : null,
+    h.taxRegistrationNo ? `${receipt.taxName} Reg No ${h.taxRegistrationNo}` : null,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(" · ");
+  for (const line of company ? wrapText(company, "regular", 8.5, 300) : []) write(MARGIN, line, { size: 8.5, color: GREY });
+  y += 8;
+  write(MARGIN, h.outletName, { font: "bold", size: 10 });
+  for (const line of h.outletAddress ? wrapText(addressOneLine(h.outletAddress), "regular", 9, 290) : []) write(MARGIN, line, { size: 9 });
+  const contact = [h.outletPhone ? `Tel ${h.outletPhone}` : null, h.businessEmail].filter((part): part is string => part !== null).join(" · ");
+  if (contact) write(MARGIN, contact, { size: 9 });
   const leftEnd = y;
 
   y = top;
@@ -182,31 +187,36 @@ export function receiptPdf(
   for (const line of footer) write(A4.width / 2, line, { size: 9, color: GREY, align: "center" });
   write(A4.width / 2, "Thank you!", { font: "bold", size: 10, align: "center" });
 
-  // ── our outlets (snapshot at the time of sale)
+  // ── our outlets (snapshot at the time of sale): a table at the bottom of the last page
   if (h.outlets.length > 0) {
-    const columns = Math.min(3, h.outlets.length);
-    const gap = 14;
-    const cellWidth = (WIDTH - gap * (columns - 1)) / columns;
-    const cells = h.outlets.map((o) => ({
-      name: wrapText(o.name, "bold", 8.5, cellWidth),
-      lines: [...(o.address ? wrapText(o.address, "regular", 8, cellWidth) : []), ...(o.phone ? [`Tel: ${o.phone}`] : [])],
+    const addressX = MARGIN + 110;
+    const addressWidth = RIGHT - 90 - addressX;
+    const rows = h.outlets.map((o) => ({
+      name: wrapText(o.name, "bold", 8.5, addressX - MARGIN - 8),
+      address: o.address ? wrapText(addressOneLine(o.address), "regular", 8.5, addressWidth) : [],
+      phone: o.phone,
     }));
-    const heightOf = (c: (typeof cells)[number]) => c.name.length * 11 + c.lines.length * 10.5;
-    ensure(30 + Math.max(...cells.slice(0, columns).map(heightOf)));
-    y += 12;
-    write(A4.width / 2, "OUR OUTLETS", { font: "bold", size: 8, color: GREY, align: "center", gap: 1.8 });
-    for (let start = 0; start < cells.length; start += columns) {
-      const row = cells.slice(start, start + columns);
-      const rowHeight = Math.max(...row.map(heightOf));
-      ensure(rowHeight + 6);
+    const rowHeight = (r: (typeof rows)[number]) => Math.max(r.name.length, r.address.length, 1) * 11 + 6;
+    const blockHeight = 26 + rows.reduce((sum, r) => sum + rowHeight(r), 0);
+    const pinned = blockHeight <= BOTTOM - MARGIN;
+    if (pinned) {
+      // room left on this page? otherwise the table goes to the bottom of a new page
+      ensure(12 + blockHeight);
+      y = BOTTOM - blockHeight;
+    } else {
+      ensure(60);
+      y += 12;
+    }
+    pdf.line(MARGIN, y, RIGHT, y, { color: RULE, width: 0.6 });
+    y += 10;
+    write(MARGIN, "OUR OUTLETS", { font: "bold", size: 7.5, color: GREY, gap: 2 });
+    for (const r of rows) {
+      if (!pinned) ensure(rowHeight(r));
       const rowTop = y;
-      row.forEach((cell, i) => {
-        y = rowTop;
-        const x = MARGIN + i * (cellWidth + gap);
-        for (const line of cell.name) write(x, line, { font: "bold", size: 8.5, gap: 1.3 });
-        for (const line of cell.lines) write(x, line, { size: 8, color: GREY, gap: 1.3 });
-      });
-      y = rowTop + rowHeight + 8;
+      r.name.forEach((line, i) => pdf.text(MARGIN, rowTop + 6.8 + i * 11, line, { font: "bold", size: 8.5 }));
+      r.address.forEach((line, i) => pdf.text(addressX, rowTop + 6.8 + i * 11, line, { size: 8.5, color: 0.25 }));
+      if (r.phone) pdf.text(RIGHT, rowTop + 6.8, `Tel ${r.phone}`, { size: 8.5, align: "right" });
+      y = rowTop + rowHeight(r);
     }
   }
 
