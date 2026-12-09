@@ -70,13 +70,16 @@ export function ReceiptPanel({
 
   return (
     <Card>
-      <CardHeader title="Receipt" description="Print, email or WhatsApp the receipt. The content never changes after the sale." />
+      <CardHeader title="Receipt" description="Print, download as PDF, email or WhatsApp the receipt. The content never changes after the sale." />
       <div className="space-y-4 px-5 py-4">
         {message ? <Alert tone={message.tone}>{message.text}</Alert> : null}
 
         <div className="flex flex-wrap items-center gap-2">
           <a href={`/receipt/${saleId}?print=1`} target="_blank" rel="noreferrer" className={buttonClass("secondary")}>
             <Icon name="printer" className="h-4 w-4" /> {printCount > 0 ? "Reprint" : "Print"}
+          </a>
+          <a href={`/api/sales/${saleId}/receipt/pdf`} download className={buttonClass("secondary")}>
+            <Icon name="download" className="h-4 w-4" /> PDF (A4)
           </a>
           <a href={whatsappUrl} target="_blank" rel="noreferrer" className={buttonClass("secondary")}>
             <Icon name="chat" className="h-4 w-4" /> WhatsApp

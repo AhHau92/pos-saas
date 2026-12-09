@@ -61,7 +61,11 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
 - Document numbers via `nextDocumentNumber` / `nextSaleNumber` (`src/lib/doc-number.ts`) inside the transaction.
 - Receipts are documents: render them only from the sale's snapshot (`getReceiptData` / `ReceiptData` in
   `src/modules/sales/receipt.ts`; header in `Sale.receiptHeader`, plus `currency`, `taxName`). Never read live settings
-  for an issued receipt. `Sale.printCount` > 0 → print "REPRINT".
+  for an issued receipt. `Sale.printCount` > 0 → print "REPRINT". The header snapshot includes `outlets` (all active
+  outlets when `BusinessProfile.receiptListOutlets` and 2+ outlets — `receiptOutlets`); old snapshots have none.
+  A4 PDF: `receiptPdf` (`src/modules/sales/receipt-pdf.ts`) on `src/lib/pdf.ts` (own writer, no dependency, standard
+  Helvetica — WinAnsi only); served at `/api/sales/[id]/receipt/pdf` (staff) and `/r/<shop>/<token>/pdf` (customer),
+  attached to the e-receipt email. Customer phone masked in every PDF.
 - Email: `src/lib/mail.ts` (nodemailer, SMTP from `SMTP_*` env). Never commit or log SMTP passwords. Public e-receipt page
   `/r/<shop>/<token>` is the only business page without login — keep it read-only and mask phone numbers.
 - Transfers can be received in parts (`receivedQuantity`); items that never arrive are settled by a manager

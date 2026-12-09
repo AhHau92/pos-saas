@@ -2,11 +2,11 @@
 
 import { Button } from "@/components/ui/button";
 
-/** The browser's print dialog also offers "Save as PDF" (desktop and mobile). */
+/** Prints the 80 mm receipt (the A4 copy is "Download PDF") */
 export function SaveReceiptButton() {
   return (
-    <Button size="sm" onClick={() => window.print()}>
-      Save / print
+    <Button size="sm" variant="secondary" onClick={() => window.print()}>
+      Print
     </Button>
   );
 }

@@ -6,7 +6,7 @@ import { assertCan, type ServiceContext } from "@/lib/service-context";
 import { normalizeEmail } from "@/lib/contact";
 import { centsSchema, emptyToNull, idSchema, optionalEmail, optionalText, parseInput, quantitySchema } from "@/lib/validation";
 import { issueStock, type DocumentRef } from "@/modules/inventory";
-import { getOutletTax } from "@/modules/outlets";
+import { getOutletTax, listOutlets } from "@/modules/outlets";
 import { getBusinessProfile } from "@/modules/settings";
 import { listSalespeople } from "@/modules/users";
 import { cashSessionFor } from "./cash.service";
@@ -16,7 +16,7 @@ import { exchangeInputSchema, prepareExchange, recordExchangeRefund } from "./ex
 import { ensureDepositPaymentMethod, ensureExchangePaymentMethod, ensureTradeInPaymentMethod, loadTenderMethod } from "./payment-methods.service";
 import { completeRepairCollection, prepareRepairCollection } from "./repairs.service";
 import { allocatePayments, priceLines } from "./pricing";
-import { buildReceiptHeader } from "./receipt";
+import { buildReceiptHeader, receiptOutlets } from "./receipt";
 import { newReceiptToken } from "./receipt.service";
 import { tradeInTotal } from "./tradein";
 import { recordTradeIn, tradeInInputSchema } from "./tradein.service";
@@ -212,7 +212,13 @@ export async function checkout(ctx: ServiceContext, input: unknown): Promise<Che
           // receipt snapshot: later changes to settings / outlet / user do not change this receipt
           currency: profile.currency,
           taxName: profile.taxName,
-          receiptHeader: buildReceiptHeader({ profile, outlet, cashierName: cashier?.name ?? "", legal: tax }),
+          receiptHeader: buildReceiptHeader({
+            profile,
+            outlet,
+            cashierName: cashier?.name ?? "",
+            legal: tax,
+            outlets: profile.receiptListOutlets ? receiptOutlets(await listOutlets(tx)) : [],
+          }),
           receiptToken: newReceiptToken(),
           receiptEmail,
           notes: emptyToNull(data.notes),

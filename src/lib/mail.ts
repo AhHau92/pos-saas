@@ -72,6 +72,8 @@ export type OutgoingMail = {
   /** Display name, e.g. the shop's business name */
   fromName?: string | null;
   replyTo?: string | null;
+  /** Files sent with the email, e.g. the receipt PDF */
+  attachments?: { filename: string; content: Uint8Array; contentType: string }[];
 };
 
 export async function sendMail(message: OutgoingMail): Promise<{ messageId: string }> {
@@ -86,6 +88,7 @@ export async function sendMail(message: OutgoingMail): Promise<{ messageId: stri
     subject: message.subject,
     text: message.text,
     html: message.html,
+    attachments: message.attachments?.map((a) => ({ filename: a.filename, content: Buffer.from(a.content), contentType: a.contentType })),
   });
   return { messageId: info.messageId };
 }

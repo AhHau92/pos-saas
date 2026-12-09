@@ -9,7 +9,7 @@ export type { CustomerDTO } from "./customers.service";
 export type { PaymentMethodDTO } from "./payment-methods.service";
 export type { SaleDetail, SaleListItem, SaleStatusValue, LastSoldPrice } from "./sales.queries";
 export { receiptTitle, receiptText, formatTaxRate, maskPhone, maskEmail } from "./receipt";
-export type { ReceiptData, ReceiptHeader } from "./receipt";
+export type { ReceiptData, ReceiptHeader, ReceiptOutlet } from "./receipt";
 export type { ReceiptShare } from "./receipt.service";
 export {
   SELLER_ID_TYPES,

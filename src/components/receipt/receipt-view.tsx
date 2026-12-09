@@ -150,6 +150,18 @@ export function ReceiptView({
 
       <div className="my-2 border-t border-dashed border-black" />
       {h.receiptFooter ? <div className="whitespace-pre-line text-center">{h.receiptFooter}</div> : null}
+      {h.outlets.length > 0 ? (
+        <div className="mt-2 text-center">
+          <div className="font-bold">OUR OUTLETS</div>
+          {h.outlets.map((o, index) => (
+            <div key={index} className="mt-1">
+              <div className="font-bold">{o.name}</div>
+              {o.address ? <div className="whitespace-pre-line">{o.address}</div> : null}
+              {o.phone ? <div>Tel: {o.phone}</div> : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
       <div className="mt-2 text-center">Thank you!</div>
     </div>
   );

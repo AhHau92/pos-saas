@@ -40,7 +40,22 @@ function row(label: string, value: string, options: { bold?: boolean; size?: num
   return `<tr><td style="${style}">${label}</td><td align="right" style="${style};white-space:nowrap">${value}</td></tr>`;
 }
 
-export function receiptEmailHtml(receipt: ReceiptData, options: { link?: string | null } = {}): string {
+/** "Our outlets" at the bottom (receipts that list all outlets) */
+function outletsHtml(receipt: ReceiptData): string {
+  const outlets = receipt.header.outlets;
+  if (outlets.length === 0) return "";
+  const cells = outlets
+    .map(
+      (o) =>
+        `<div style="margin-top:8px"><strong style="color:#334155">${escapeHtml(o.name)}</strong>${o.address ? `<br>${multiline(o.address)}` : ""}${o.phone ? `<br>Tel: ${escapeHtml(o.phone)}` : ""}</div>`,
+    )
+    .join("");
+  return `<tr><td style="padding:16px 24px 0;font-size:12px;${MUTED};text-align:center;line-height:1.5;border-top:1px solid #e2e8f0">
+    <div style="font-weight:700;color:#334155;letter-spacing:0.05em">OUR OUTLETS</div>${cells}
+  </td></tr>`;
+}
+
+export function receiptEmailHtml(receipt: ReceiptData, options: { link?: string | null; pdfAttached?: boolean } = {}): string {
   const money = (cents: number) => escapeHtml(formatMoney(cents, receipt.currency));
   const h = receipt.header;
   const rate = formatTaxRate(receipt.taxRateBps);
@@ -123,9 +138,10 @@ export function receiptEmailHtml(receipt: ReceiptData, options: { link?: string 
   </td></tr>
   ${button}
   ${h.receiptFooter ? `<tr><td style="padding:16px 24px 0;font-size:13px;${MUTED};text-align:center;line-height:1.5">${multiline(h.receiptFooter)}</td></tr>` : ""}
+  ${outletsHtml(receipt)}
   <tr><td style="padding:16px 24px 24px;font-size:12px;color:#94a3b8;text-align:center;line-height:1.5">
     Thank you for shopping with us! Keep this email as proof of purchase (the IMEI is your warranty reference).<br>
-    Questions? Just reply to this email.
+    ${options.pdfAttached ? `Your ${title === "TAX INVOICE" ? "tax invoice" : "receipt"} is attached as a PDF.<br>` : ""}Questions? Just reply to this email.
   </td></tr>
 </table>
 </td></tr>
@@ -134,7 +150,7 @@ export function receiptEmailHtml(receipt: ReceiptData, options: { link?: string 
 </html>`;
 }
 
-export function receiptEmailText(receipt: ReceiptData, options: { link?: string | null } = {}): string {
+export function receiptEmailText(receipt: ReceiptData, options: { link?: string | null; pdfAttached?: boolean } = {}): string {
   const money = (cents: number) => formatMoney(cents, receipt.currency);
   const h = receipt.header;
   const rate = formatTaxRate(receipt.taxRateBps);
@@ -172,6 +188,15 @@ export function receiptEmailText(receipt: ReceiptData, options: { link?: string 
   if (h.receiptFooter) {
     lines.push("");
     lines.push(h.receiptFooter);
+  }
+  if (h.outlets.length > 0) {
+    lines.push("");
+    lines.push("Our outlets:");
+    for (const o of h.outlets) lines.push([o.name, o.address?.replace(/\s*\r?\n\s*/g, ", "), o.phone ? `Tel: ${o.phone}` : null].filter(Boolean).join(" · "));
+  }
+  if (options.pdfAttached) {
+    lines.push("");
+    lines.push("Your receipt is attached as a PDF.");
   }
   lines.push("");
   lines.push("Thank you for shopping with us!");

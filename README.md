@@ -205,7 +205,11 @@ npm run dev
     **Purchase history** 列出每一批的日期、供应商、GRN、每件成本（补过发票成本的显示「came in at」）→ 表单里这款的 Cost 是只读的（average）→
     按 **Change average cost** → 输入新成本 → **Check**（库存价值 旧 → 新）→ 写原因 → Save：下面 **Average cost changes** 多一行，
     Inventory → Stock ledger 多一条 Cost changed。用 cathy（收银员）打开同一个产品：看不到任何成本
-39. 终端执行 `npm run inventory:check`，确认库存数据全部一致
+39. **PDF 收据和所有门店地址**：POS 卖一样东西 → Sales → 打开这张单 → **PDF (A4)**：下载一个 A4 PDF（店名、单号、产品、IMEI、总数、付款，
+    最下面 **OUR OUTLETS** 列出三间门店）→ **Print** 的热敏收据最下面也有 OUR OUTLETS → **Copy e-receipt link** → 在浏览器打开 →
+    **Download PDF** 拿到同一个 PDF（电话只显示后 4 位）。Settings → Receipt → 取消 **List all our outlets on receipts** → 再卖一张：新收据没有门店列表，
+    旧收据不变
+40. 终端执行 `npm run inventory:check`，确认库存数据全部一致
 
 ## 电子收据（Email）设定
 

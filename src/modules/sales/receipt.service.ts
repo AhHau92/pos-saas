@@ -4,11 +4,13 @@ import { normalizeEmail, whatsappLink, whatsappNumber } from "@/lib/contact";
 import type { TenantTx } from "@/lib/db/tenant";
 import { AppError, NotFoundError, ValidationError } from "@/lib/errors";
 import { describeMailError, isMailConfigured, sendMail } from "@/lib/mail";
+import { PDF_CONTENT_TYPE } from "@/lib/pdf";
 import { assertCan, assertWorksAt, type ServiceContext } from "@/lib/service-context";
 import { optionalEmail, parseInput } from "@/lib/validation";
 import { getBusinessProfile } from "@/modules/settings";
 import { receiptText } from "./receipt";
 import { receiptEmailHtml, receiptEmailSubject, receiptEmailText } from "./receipt-email";
+import { receiptPdf, receiptPdfFileName } from "./receipt-pdf";
 import { getReceiptData } from "./receipt.queries";
 
 /** Unguessable token for the customer's e-receipt link (128 bits, URL-safe). */
@@ -45,6 +47,14 @@ export async function recordReceiptPrint(ctx: ServiceContext, saleId: string): P
   if (result.count !== 1) throw new NotFoundError("Sale not found");
   const sale = await ctx.db.sale.findUnique({ where: { id: saleId }, select: { printCount: true } });
   return { printCount: sale?.printCount ?? 1 };
+}
+
+/** A4 PDF of the receipt (sale page). Same content as the printed receipt; the customer's phone number is masked. */
+export async function getReceiptPdf(ctx: ServiceContext, saleId: string): Promise<{ bytes: Uint8Array<ArrayBuffer>; fileName: string }> {
+  assertCan(ctx, "sales.view");
+  await assertSaleOutlet(ctx, saleId);
+  const receipt = await getReceiptData(ctx.db, saleId);
+  return { bytes: receiptPdf(receipt), fileName: receiptPdfFileName(receipt) };
 }
 
 /** Where customer links point: `${origin}/r/${shop code}` — built by the caller (needs the request + tenant). */
@@ -109,10 +119,11 @@ export async function emailReceipt(
     const info = await sendMail({
       to,
       subject: receiptEmailSubject(receipt),
-      html: receiptEmailHtml(receipt, { link }),
-      text: receiptEmailText(receipt, { link }),
+      html: receiptEmailHtml(receipt, { link, pdfAttached: true }),
+      text: receiptEmailText(receipt, { link, pdfAttached: true }),
       fromName: receipt.header.businessName,
       replyTo: profile.email ?? receipt.header.businessEmail,
+      attachments: [{ filename: receiptPdfFileName(receipt), content: receiptPdf(receipt), contentType: PDF_CONTENT_TYPE }],
     });
     await ctx.db.receiptEmail.create({
       data: { saleId, toEmail: to, status: "SENT", messageId: info.messageId, sentById: ctx.userId },

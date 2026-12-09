@@ -35,19 +35,23 @@ export {
 export {
   buildReceiptHeader,
   parseReceiptHeader,
+  receiptOutlets,
   receiptTitle,
   receiptText,
   formatTaxRate,
   maskPhone,
   maskEmail,
   type ReceiptHeader,
+  type ReceiptOutlet,
   type ReceiptData,
 } from "./receipt";
 export { getReceiptData, getReceiptDataByToken } from "./receipt.queries";
+export { receiptPdf, receiptPdfFileName } from "./receipt-pdf";
 export {
   ensureReceiptToken,
   recordReceiptPrint,
   getReceiptShare,
+  getReceiptPdf,
   emailReceipt,
   type ReceiptShare,
 } from "./receipt.service";

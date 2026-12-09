@@ -5,7 +5,7 @@
 import type { TenantDb } from "@/lib/db/tenant";
 import { systemContext, type ServiceContext } from "@/lib/service-context";
 import { createAdjustment } from "@/modules/inventory";
-import { createOutlet } from "@/modules/outlets";
+import { createOutlet, updateOutlet } from "@/modules/outlets";
 import { createProduct } from "@/modules/products";
 import { createPurchaseOrder, createSupplier, receivePurchaseOrder } from "@/modules/purchasing";
 import { checkout, listPaymentMethods, openCashDrawer, refundSale } from "@/modules/sales";
@@ -32,7 +32,8 @@ export async function seedDemoData(db: TenantDb): Promise<void> {
   const ctx = ctxAt(hq.id);
   const roles = await ensureDefaultRoles(db);
 
-  // ── outlets & staff ──
+  // ── outlets & staff ── (made-up addresses: every receipt lists all outlets)
+  await updateOutlet(ctx, hq.id, { address: "1 Demo Street #01-01\nSingapore 000001", phone: "6000 0000" });
   const orchard = await createOutlet(ctx, { code: "ORC", name: "Orchard", address: "Orchard Road, Singapore", phone: "6000 0001" });
   const toaPayoh = await createOutlet(ctx, { code: "TPY", name: "Toa Payoh", address: "Toa Payoh Central, Singapore", phone: "6000 0002" });
   // staff belong to their outlets: Mandy runs HQ, Cathy works at Toa Payoh

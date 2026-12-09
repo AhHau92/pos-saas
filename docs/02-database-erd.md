@@ -453,7 +453,7 @@ erDiagram
         int refundedCents
         string currency "快照"
         string taxName "快照"
-        json receiptHeader "快照: 店名 / UEN / GST 号 / 门店地址 / 页脚 / 收银员"
+        json receiptHeader "快照: 店名 / UEN / GST 号 / 门店地址 / 页脚 / 收银员 / 所有门店"
         string receiptToken UK "顾客电子收据链接"
         string receiptEmail "最后寄送的 email"
         int printCount "打印次数（>0 再印 = REPRINT）"
@@ -814,7 +814,7 @@ erDiagram
 
 | 表 | 说明 |
 | --- | --- |
-| `BusinessProfile` | 只有一行（id=1）：品牌名、UEN、GST 注册号（门店没有公司时用）、email（顾客回复电子收据）、货币、税率、是否含税、收据页脚、电话国家码（WhatsApp 用，默认 65）、Trade-in 规则（必须填卖方证件 / 必须警方查询，预设开启）、钱箱规则（必须先开钱箱 / 盲点，预设开启）、公司发票的付款方式说明（`invoicePaymentInfo`） |
+| `BusinessProfile` | 只有一行（id=1）：品牌名、UEN、GST 注册号（门店没有公司时用）、email（顾客回复电子收据）、货币、税率、是否含税、收据页脚、收据要不要列出所有门店（`receiptListOutlets`，默认开）、电话国家码（WhatsApp 用，默认 65）、Trade-in 规则（必须填卖方证件 / 必须警方查询，预设开启）、钱箱规则（必须先开钱箱 / 盲点，预设开启）、公司发票的付款方式说明（`invoicePaymentInfo`） |
 | `Company` | 法律实体：公司名、UEN、是否 GST 登记、GST 号、地址（见 04 §8） |
 | `Outlet` | 门店，`code` 唯一（例：HQ、TPY、JUR），用于销售单号前缀；`companyId` 可选（没有 = 用 BusinessProfile 的资料） |
 | `User` | 员工：登录 ID `username`（唯一，小写）、email（可选，唯一）、角色 `roleId`、`allOutlets`（所有门店，含以后新开的）、登录后所在门店 `defaultOutletId`、是否启用。`role` 字段（旧的固定角色 OWNER / MANAGER / CASHIER，代码里叫 `legacyRole`）只给升级用，之后不用 |

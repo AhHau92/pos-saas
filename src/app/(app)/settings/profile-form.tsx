@@ -19,6 +19,7 @@ type Profile = {
   taxRateBps: number;
   taxInclusive: boolean;
   receiptFooter: string | null;
+  receiptListOutlets: boolean;
   invoicePaymentInfo: string | null;
   phoneCountryCode: string;
   tradeInRequireSellerId: boolean;
@@ -98,6 +99,7 @@ export function ProfileForm({ profile, defaultRepairTerms }: { profile: Profile;
           taxRateBps: Math.round(rate * 100),
           taxInclusive: form.taxInclusive,
           receiptFooter: form.receiptFooter || null,
+          receiptListOutlets: form.receiptListOutlets,
           invoicePaymentInfo: form.invoicePaymentInfo || null,
           phoneCountryCode: form.phoneCountryCode,
           tradeInRequireSellerId: form.tradeInRequireSellerId,
@@ -174,6 +176,21 @@ export function ProfileForm({ profile, defaultRepairTerms }: { profile: Profile;
           <Field label="Receipt footer" hint="e.g. warranty terms, return policy" className="md:col-span-3">
             <textarea className={inputClass} rows={4} value={form.receiptFooter} onChange={(e) => set({ receiptFooter: e.target.value })} />
           </Field>
+          <label className="flex items-start gap-2 text-sm md:col-span-3">
+            <input
+              type="checkbox"
+              className={`${checkboxClass} mt-0.5`}
+              checked={form.receiptListOutlets}
+              onChange={(e) => set({ receiptListOutlets: e.target.checked })}
+            />
+            <span>
+              List all our outlets on receipts
+              <span className="block text-xs text-slate-500">
+                Name, address and phone of every active outlet at the bottom of the printed receipt, the e-receipt and the PDF (only
+                when there are 2 or more outlets).
+              </span>
+            </span>
+          </label>
           <Field label="How to pay (company invoices)" hint="Printed on tax invoices and statements, e.g. bank account, PayNow UEN" className="md:col-span-3">
             <textarea
               className={inputClass}

@@ -222,6 +222,8 @@ model BusinessProfile {
   /// true = prices already include tax (Singapore retail default)
   taxInclusive      Boolean  @default(true)
   receiptFooter     String?
+  /// Receipts list every active outlet (name, address, phone) at the bottom — when there are 2 or more
+  receiptListOutlets Boolean @default(true)
   /// Printed on company invoices / statements: how to pay (bank account, PayNow UEN …)
   invoicePaymentInfo String?
   /// Country calling code for customer phone numbers without one (WhatsApp links), e.g. "65"

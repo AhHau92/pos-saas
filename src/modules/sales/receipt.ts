@@ -4,12 +4,15 @@
  *
  * A receipt is a document that was handed to the customer: it must show what was true at the
  * time of sale. Lines, prices and tax were always snapshotted on Sale / SaleItem; the header
- * (business name, UEN, GST no., outlet address, footer, cashier) is snapshotted in
- * Sale.receiptHeader at checkout. Sales made before snapshots existed fall back to the
+ * (business name, UEN, GST no., outlet address, footer, cashier, the list of all outlets) is
+ * snapshotted in Sale.receiptHeader at checkout. Sales made before snapshots existed fall back to the
  * current settings (ReceiptData.headerSnapshot = false).
  */
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/time";
+
+/** One of the shop's outlets in the list at the bottom of the receipt */
+export type ReceiptOutlet = { name: string; address: string | null; phone: string | null };
 
 export type ReceiptHeader = {
   /** Brand / trading name */
@@ -29,7 +32,18 @@ export type ReceiptHeader = {
   outletPhone: string | null;
   cashierName: string;
   receiptFooter: string | null;
+  /** Every active outlet at the time of sale ("Our outlets"); empty = not listed */
+  outlets: ReceiptOutlet[];
 };
+
+/**
+ * The outlets listed on receipts: all active outlets when the shop has two or more (one outlet is already in the
+ * header). `listOutlets` order (by code).
+ */
+export function receiptOutlets(outlets: readonly { name: string; address: string | null; phone: string | null }[]): ReceiptOutlet[] {
+  if (outlets.length < 2) return [];
+  return outlets.map((o) => ({ name: o.name, address: o.address, phone: o.phone }));
+}
 
 export function buildReceiptHeader(input: {
   profile: {
@@ -45,6 +59,8 @@ export function buildReceiptHeader(input: {
   cashierName: string;
   /** The outlet's company (GST registration). Omitted = the business profile's own details. */
   legal?: { legalName: string | null; registrationNo: string | null; taxRegistrationNo: string | null };
+  /** Sales receipts: all outlets (`receiptOutlets`) when the shop lists them */
+  outlets?: ReceiptOutlet[];
 }): ReceiptHeader {
   const { profile, outlet, legal } = input;
   return {
@@ -61,6 +77,7 @@ export function buildReceiptHeader(input: {
     outletPhone: outlet.phone,
     cashierName: input.cashierName,
     receiptFooter: profile.receiptFooter,
+    outlets: input.outlets ?? [],
   };
 }
 
@@ -86,6 +103,15 @@ export function parseReceiptHeader(value: unknown): ReceiptHeader | null {
     outletPhone: text("outletPhone"),
     cashierName: text("cashierName") ?? "",
     receiptFooter: text("receiptFooter"),
+    // receipts issued before the outlet list existed have none
+    outlets: Array.isArray(v.outlets)
+      ? v.outlets.flatMap((o): ReceiptOutlet[] => {
+          if (!o || typeof o !== "object") return [];
+          const r = o as Record<string, unknown>;
+          if (typeof r.name !== "string") return [];
+          return [{ name: r.name, address: typeof r.address === "string" ? r.address : null, phone: typeof r.phone === "string" ? r.phone : null }];
+        })
+      : [],
   };
 }
 

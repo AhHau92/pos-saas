@@ -16,6 +16,8 @@ export type BusinessProfileDTO = {
   taxRateBps: number;
   taxInclusive: boolean;
   receiptFooter: string | null;
+  /** Receipts list all active outlets at the bottom (shops with 2 or more outlets) */
+  receiptListOutlets: boolean;
   /** Company invoices: how to pay (bank, PayNow UEN) */
   invoicePaymentInfo: string | null;
   /** Calling code added to local customer numbers for WhatsApp links, e.g. "65" */
@@ -51,6 +53,7 @@ type ProfileRow = {
   taxRateBps: number;
   taxInclusive: boolean;
   receiptFooter: string | null;
+  receiptListOutlets: boolean;
   invoicePaymentInfo: string | null;
   phoneCountryCode: string;
   tradeInRequireSellerId: boolean;
@@ -78,6 +81,7 @@ function toDto(row: ProfileRow): BusinessProfileDTO {
     taxRateBps: row.taxRateBps,
     taxInclusive: row.taxInclusive,
     receiptFooter: row.receiptFooter,
+    receiptListOutlets: row.receiptListOutlets,
     invoicePaymentInfo: row.invoicePaymentInfo,
     phoneCountryCode: row.phoneCountryCode,
     tradeInRequireSellerId: row.tradeInRequireSellerId,
@@ -116,6 +120,7 @@ const businessProfileSchema = z.object({
   taxRateBps: z.number().int().min(0).max(5000),
   taxInclusive: z.boolean(),
   receiptFooter: optionalText(500),
+  receiptListOutlets: z.boolean().optional(),
   invoicePaymentInfo: optionalText(500),
   phoneCountryCode: z
     .string()
@@ -150,6 +155,7 @@ export async function updateBusinessProfile(ctx: ServiceContext, input: unknown)
     taxRateBps: data.taxRateBps,
     taxInclusive: data.taxInclusive,
     receiptFooter: emptyToNull(data.receiptFooter),
+    ...(data.receiptListOutlets === undefined ? {} : { receiptListOutlets: data.receiptListOutlets }),
     ...(data.invoicePaymentInfo === undefined ? {} : { invoicePaymentInfo: emptyToNull(data.invoicePaymentInfo) }),
     ...(data.phoneCountryCode ? { phoneCountryCode: data.phoneCountryCode } : {}),
     ...(data.tradeInRequireSellerId === undefined ? {} : { tradeInRequireSellerId: data.tradeInRequireSellerId }),
