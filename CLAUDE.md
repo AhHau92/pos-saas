@@ -154,6 +154,9 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
 - Change cost (IMEI page → `changePhoneCost` in `src/modules/costs`, `inventory.adjust` + `reports.view`): FROM_NOW = inventory's
   `changeUnitCost` (only `COST_CHANGEABLE` units; `setUnitCost` writes a same-status `StockUnitEvent` without amounts and a
   `COST_CHANGE` movement, quantity 0); FROM_START = "typed wrong" for any status (also sold) through the costs engine.
+- Costs in searches / lookups (`/api/variants/search`, IMEI lookup, units list / available, invoice lookup) go only to
+  `canSeeCosts` (reports, purchasing, adjustments, repair costs — `src/lib/auth/permissions.ts`); everyone else gets 0
+  (`withoutCosts`). Any new endpoint that returns costs does the same; screens still decide what they show.
 - Product page costs (only with `reports.view`; the form gets no costs otherwise): Purchase history = goods receipt lines
   (`listPurchaseHistory`, purchasing; corrected cost + "came in at") + stock-in adjustments (`listStockInHistory`, costs).
   A quantity item that has had stock: its average cost changes only via `changeAverageCost` (costs; `inventory.adjust` +

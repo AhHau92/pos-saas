@@ -1,4 +1,5 @@
 import { searchParam, tenantRoute } from "@/lib/api/handler";
+import { canSeeCosts } from "@/lib/auth/permissions";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { assertCan } from "@/lib/service-context";
 import { findUnitByIdentifier } from "@/modules/inventory";
@@ -22,7 +23,7 @@ export const GET = tenantRoute(async ({ req, ctx }) => {
     variantId: unit.variantId,
     sku: unit.variant.sku,
     label: variantLabel(unit.variant.product.name, unit.variant),
-    costCents: unit.costCents,
+    costCents: canSeeCosts(ctx.access) ? unit.costCents : 0,
     priceCents: unit.priceCents ?? unit.variant.priceCents,
   };
 });

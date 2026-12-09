@@ -119,6 +119,23 @@ export function can(access: Access | null | undefined, permission: Permission): 
   return access.owner || access.permissions.includes(permission);
 }
 
+/** Permissions whose work shows costs: reports / profit, purchasing, stock adjustments, repair costs */
+const COST_PERMISSIONS: readonly Permission[] = ["reports.view", "purchasing.view", "purchasing.manage", "inventory.adjust", "repairs.viewCost"];
+
+/**
+ * May this person receive costs from searches and lookups (product search, IMEI lookup, units at an outlet)? Everyone
+ * else — e.g. the default Cashier — gets cost 0, so costs never reach their browser. Screens decide what they show
+ * themselves (mostly `reports.view`).
+ */
+export function canSeeCosts(access: Access | null | undefined): boolean {
+  return COST_PERMISSIONS.some((p) => can(access, p));
+}
+
+/** Rows with their cost set to 0 for people who may not see costs (`canSeeCosts`). */
+export function withoutCosts<T extends { costCents: number }>(access: Access | null | undefined, rows: T[]): T[] {
+  return canSeeCosts(access) ? rows : rows.map((row) => ({ ...row, costCents: 0 }));
+}
+
 const startsWith = (who: Who): Permission[] =>
   ASSIGNABLE_PERMISSIONS.filter((p) => {
     const starts = PERMISSION_DEFS[p].starts as Who;

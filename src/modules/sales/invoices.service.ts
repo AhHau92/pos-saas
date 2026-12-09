@@ -5,6 +5,7 @@
  * See docs/04-business-flows.md §20.
  */
 import { z } from "zod";
+import { canSeeCosts } from "@/lib/auth/permissions";
 import { normalizeEmail } from "@/lib/contact";
 import { nextDocumentNumber } from "@/lib/doc-number";
 import { ConflictError, NotFoundError, ValidationError, isPrismaError } from "@/lib/errors";
@@ -423,7 +424,8 @@ export async function lookupInvoiceUnits(
         label: variantLabel(v.product.name, v),
         sku: v.sku,
         priceCents: unit.priceCents ?? v.priceCents,
-        costCents: unit.costCents,
+        // the invoice form shows profit only to people who see costs
+        costCents: canSeeCosts(ctx.access) ? unit.costCents : 0,
         priceAtSale: v.product.priceAtSale,
       });
     }

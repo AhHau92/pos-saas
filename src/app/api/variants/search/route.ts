@@ -1,4 +1,5 @@
 import { intParam, searchParam, tenantRoute } from "@/lib/api/handler";
+import { withoutCosts } from "@/lib/auth/permissions";
 import { assertCan } from "@/lib/service-context";
 import { searchVariants, type ProductTypeValue } from "@/modules/products";
 
@@ -10,10 +11,11 @@ export const GET = tenantRoute(async ({ req, ctx }) => {
   const types = searchParam(req, "types")
     ?.split(",")
     .filter((t): t is ProductTypeValue => (TYPES as readonly string[]).includes(t));
-  return searchVariants(ctx.db, {
+  const results = await searchVariants(ctx.db, {
     q: searchParam(req, "q"),
     outletId: searchParam(req, "outletId") ?? ctx.outletId,
     types: types && types.length > 0 ? types : undefined,
     take: intParam(req, "take", 20, 1, 50),
   });
+  return withoutCosts(ctx.access, results);
 });
