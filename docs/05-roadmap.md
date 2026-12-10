@@ -40,6 +40,9 @@
 ## 建议的下一步（按优先级）
 
 1. **上线准备**
+   - [x] 登录锁：同一个登录输错 5 次锁 15 分钟（不管哪个 IP）
+   - [x] `package-lock.json` 放进 git（正式打包用同样的套件版本）
+   - 确认 `npm run build`（正式打包）没有错误
    - 从 `prisma db push` 切换到 `prisma migrate`（baseline + 每租户 `migrate deploy`）；同时删掉旧的 `User.role` 字段（`legacyRole`，所有租户升级完后就不用了）
    - 自动化测试（Playwright 跑收银 / 退款 / 调货主流程）
    - 每日数据库备份（每个租户库）

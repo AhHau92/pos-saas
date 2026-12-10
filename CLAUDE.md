@@ -66,6 +66,9 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Tailwind 
   A4 PDF: `receiptPdf` (`src/modules/sales/receipt-pdf.ts`) on `src/lib/pdf.ts` (own writer, no dependency, standard
   Helvetica — WinAnsi only); served at `/api/sales/[id]/receipt/pdf` (staff) and `/r/<shop>/<token>/pdf` (customer),
   attached to the e-receipt email. Customer phone masked in every PDF.
+- Login lock (`src/lib/rate-limit.ts`): sign-ins run inside `withLoginLock(key, …)` — 5 wrong passwords (`WrongCredentialsError`)
+  in 15 minutes lock that login (shop + login ID / platform email) for 15 minutes from any IP; plus the per-IP `rateLimit`.
+  In memory per process. Throw `WrongCredentialsError` only for wrong shop / login / password, never for other refusals.
 - Email: `src/lib/mail.ts` (nodemailer, SMTP from `SMTP_*` env). Never commit or log SMTP passwords. Public e-receipt page
   `/r/<shop>/<token>` is the only business page without login — keep it read-only and mask phone numbers.
 - Transfers can be received in parts (`receivedQuantity`); items that never arrive are settled by a manager

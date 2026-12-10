@@ -100,6 +100,9 @@ flowchart TB
 
 1. 登录页输入 **店铺代码（Shop code，= `Tenant.slug`）+ Email + 密码**。
 2. 服务端在 Control DB 找到租户（必须是 `ACTIVE`），连接该租户的数据库，验证员工密码。
+   **防猜密码**：同一个登录（店铺代码 + 登录 ID；平台管理员 = email）15 分钟内输错 5 次，就锁 15 分钟，不管从哪个 IP 来
+   （IP 来自 `X-Forwarded-For`，可以造假，所以只按 IP 限制不够）；密码对了就重新计算。另外同一个 IP + 同一个登录 5 分钟最多试 10 次。
+   计数放在服务器内存（`src/lib/rate-limit.ts`），重开服务器会清零；以后开多台服务器要改放 Redis。
 3. 签发 Session Cookie（HMAC 签名、HttpOnly、SameSite=Lax），内容是 `{ 租户 slug, 用户 id, 过期时间 }`。
 4. 之后每个请求：验证 Cookie → 查租户（内存缓存 30 秒）→ 从连接池缓存拿到该租户的 Prisma Client → 读取用户（确认仍启用）→ 确定"当前门店"。
 

@@ -27,6 +27,14 @@ export class UnauthorizedError extends AppError {
   }
 }
 
+/** Wrong shop code / login ID / password at sign-in — counts towards the login lock (`src/lib/rate-limit.ts`) */
+export class WrongCredentialsError extends UnauthorizedError {
+  constructor(message: string) {
+    super(message);
+    this.name = "WrongCredentialsError";
+  }
+}
+
 export class ForbiddenError extends AppError {
   constructor(message = "You do not have permission to do this") {
     super(403, "FORBIDDEN", message);

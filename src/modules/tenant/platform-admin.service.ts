@@ -1,13 +1,13 @@
 import { getControlDb } from "@/lib/db/control";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
-import { UnauthorizedError } from "@/lib/errors";
+import { WrongCredentialsError } from "@/lib/errors";
 
 export type PlatformAdminDTO = { id: string; email: string; name: string };
 
 export async function authenticatePlatformAdmin(email: string, password: string): Promise<PlatformAdminDTO> {
   const admin = await getControlDb().platformAdmin.findUnique({ where: { email: email.trim().toLowerCase() } });
   if (!admin || !(await verifyPassword(password, admin.passwordHash))) {
-    throw new UnauthorizedError("Invalid email or password");
+    throw new WrongCredentialsError("Invalid email or password");
   }
   return { id: admin.id, email: admin.email, name: admin.name };
 }

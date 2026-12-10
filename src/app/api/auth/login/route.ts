@@ -9,7 +9,7 @@ import {
   signToken,
   TENANT_SESSION_COOKIE,
 } from "@/lib/auth/session";
-import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { clientIp, rateLimit, withLoginLock } from "@/lib/rate-limit";
 import { parseInput } from "@/lib/validation";
 import { signInTenantUser } from "@/modules/tenant";
 
@@ -30,7 +30,8 @@ export const POST = publicRoute(async ({ req }) => {
     limit: 10,
     windowMs: 5 * 60_000,
   });
-  const result = await signInTenantUser(data);
+  // wrong passwords lock this login ID for a while, whatever IP they come from
+  const result = await withLoginLock(`login:${data.shopCode.toLowerCase()}:${data.login.toLowerCase()}`, () => signInTenantUser(data));
   const ttl = sessionTtlSeconds();
   const token = signToken({ k: "t", t: result.tenant.slug, u: result.userId, exp: expiryFromNow(ttl) });
   const response = NextResponse.json({ ok: true });
